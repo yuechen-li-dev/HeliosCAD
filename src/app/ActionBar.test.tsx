@@ -16,8 +16,18 @@ function commands(run = vi.fn()): HeliosCommand[] {
 }
 
 describe('action bar', () => {
+  it('moves groups that do not fit under More and runs them from there', () => {
+    const run = vi.fn();
+    render(<ActionBar commands={commands(run)} gate={ready} width={200} measure={text => text.length * 6} onHide={() => {}} />);
+    expect(screen.queryByRole('group', { name: 'Finish' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More ▾' }));
+    const menu = screen.getByRole('menu', { name: 'More modeling commands' });
+    fireEvent.click(within(menu).getByRole('button', { name: 'Fillet an edge…' }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
   it('groups the bar commands under their sections and leaves the others to their surfaces', () => {
-    render(<ActionBar commands={commands()} gate={ready} onHide={() => {}} />);
+    render(<ActionBar commands={commands()} gate={ready} width={1200} measure={text => text.length * 6} onHide={() => {}} />);
     const features = screen.getByRole('group', { name: 'Features' });
     expect(within(features).getAllByRole('button').map(button => button.textContent)).toEqual(['Hole', 'Extrude']);
     expect(screen.queryByRole('button', { name: 'Grid seed hole…' })).not.toBeInTheDocument();
@@ -26,7 +36,7 @@ describe('action bar', () => {
   });
   it('names each button by its full label and explains why it cannot run', () => {
     const run = vi.fn();
-    render(<ActionBar commands={commands(run)} gate={{ ...ready, building: true }} onHide={() => {}} />);
+    render(<ActionBar commands={commands(run)} gate={{ ...ready, building: true }} width={1200} measure={text => text.length * 6} onHide={() => {}} />);
     const hole = screen.getByRole('button', { name: 'Add hole…' });
     expect(hole).toBeDisabled();
     expect(hole).toHaveAttribute('title', 'Add hole… · Wait for the current build to finish.');

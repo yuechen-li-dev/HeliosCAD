@@ -30,7 +30,14 @@ selected in the graph or the viewport. A command that cannot run now is greyed
 out; hover it to see why. The graph inspector, the **+ Add** menu and the command
 palette (**Ctrl+Shift+P**) offer the same commands and show the same reasons.
 The **▤** button at the top right, or **Ctrl+Shift+B**, shows or hides the bar.
-Graph and Label show it by default; Source hides it.
+Graph and Label show it by default; Source hides it. When the viewport is too
+narrow for every group, the last groups move, whole, under **More**.
+
+In Graph, an operation opens in the graph's side panel. In Source or Label, it
+opens beside the viewport, so you keep your place in the code or the labels. The
+viewport says what the operation waits for, such as the face to place a hole
+on. **Esc** backs out one step: it stops picking edges for a finish, then
+cancels the operation being authored, then clears the selection.
 
 The viewport toolbar's **Pick** control sets what a click selects. **Auto**, the
 default, takes the edge under the pointer and the face otherwise; hold **Alt** to
