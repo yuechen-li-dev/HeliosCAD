@@ -240,3 +240,5 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .authoring-dock { z-index: 4; display: flex; flex-direction: column; min-height: 0; overflow: auto; background: var(--panel-bg); border-left: 1px solid var(--border); }
 .authoring-dock > .authoring-panel { flex: 1; min-height: 0; }
 .step-prompt { margin: 0; padding: 7px 10px; max-width: min(520px, 100%); background: var(--panel-bg); border: 1px solid var(--gold); color: var(--text-primary); font-size: var(--type-ui); }
+.selection-name { display: flex; gap: 6px; align-items: center; }
+.selection-name input { width: 140px; padding: 7px 8px; background: var(--control-bg); color: var(--text-primary); border: 1px solid var(--border-strong); font: inherit; font-size: var(--type-ui); }

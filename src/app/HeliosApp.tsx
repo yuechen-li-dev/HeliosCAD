@@ -10,6 +10,7 @@ import { CommandButton, offered, unavailable as commandUnavailable, type HeliosC
 import { blocked, type Need, type WorkspaceGate } from '../commands/gates';
 import { usePickMode, type PickFilter } from '../viewport/pickMode';
 import { ActionBar } from './ActionBar';
+import { freshSelectionName, isHoleWall, keyedHole as findKeyedHole, namedSelection } from '../graph/keyedSelection';
 import { CommandPalette, type PaletteCommand } from '../commands/CommandPalette';
 import { ProjectExplorer } from '../explorer/ProjectExplorer';
 import { Inspector } from '../inspector/Inspector';
@@ -314,7 +315,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); shellLayout.setActionBarOpen(open => !open); }
       if (event.key.toLowerCase() === 'f' && !isTyping(event.target)) setViewCommand(`fit-${Date.now()}`);
       // Esc backs out one step: the finish being picked, then the operation being authored, then the selection.
-      if (event.key === 'Escape' && !isTyping(event.target) && !paletteOpen) {
+      // A dialog (IntelliDraft, the palette) owns its own Esc.
+      if (event.key === 'Escape' && !isTyping(event.target) && !paletteOpen && !intelliDraft && !event.defaultPrevented
+          && !(event.target instanceof Element && event.target.closest('dialog'))) {
         if (finishPick) pickMode.endFinish();
         else if (pendingAuthoring) { setPendingAuthoring(null); setPreviewModel(null); }
         else if (keptPicks.current.length) clearPicks();
@@ -324,7 +327,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       }
     };
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
-  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick]);
+  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick, intelliDraft]);
 
   const save = async () => {
     if (!canLeaveGraphFields()) return;
@@ -755,7 +758,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     })),
     ...palette.filter(item => item.id === 'fillet' || item.id === 'chamfer').map((item): HeliosCommand => ({
       id: `rim-${item.id}`, label: item.id === 'chamfer' ? 'Chamfer face rim…' : 'Fillet face rim…', short: item.id === 'chamfer' ? 'Chamfer rim' : 'Fillet rim', detail: item.description, group: 'finish',
-      surfaces: ['bar', 'node', 'palette'], needs: modeling, reason: authoredBodyProblem, run: () => beginAuthoring({ kind: 'feature', item }),
+      surfaces: ['node', 'palette'], needs: modeling, reason: authoredBodyProblem, run: () => beginAuthoring({ kind: 'feature', item }),
     })),
     { id: 'label', label: 'Label…', short: 'Label', detail: 'Datums, sizes, tolerances and notes on the selected faces.', group: 'label',
       surfaces: ['bar', 'palette'], needs: ['calm', 'fields'], reason: editorMode === 'label' ? 'Labeling is open in the editor.' : null,
@@ -843,13 +846,52 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       </div>}
       {nodeCommands.filter(command => ids.includes(command.id)).map(command => <CommandButton key={command.id} command={command} gate={gate} />)}</div>;
   };
+  // A picked hole wall made by a keyed Pattern: the reference a Firmament Selection can name (`mounts.left`), and the
+  // Selection already naming it. Asked of the language service once per pick and revision.
+  const [keyedHole, setKeyedHole] = useState<{ entity: string; reference: string; patternNode: string; revision: number } | null>(null);
+  const [selectionNameDraft, setSelectionNameDraft] = useState('');
+  const pickedWall = picks.length === 1 && isHoleWall(picks[0]) ? picks[0] : null;
+  useEffect(() => {
+    if (!pickedWall || !outlineCurrent) { setKeyedHole(null); return; }
+    let current = true;
+    const revision = sourceRevision, entity = pickedWall.semanticEntityId;
+    void runtime.patterns(source, sourceName, String(revision)).then(projection => {
+      if (!current) return;
+      const found = findKeyedHole(projection, entity);
+      setKeyedHole(found ? { entity, ...found, revision } : null);
+      if (found) setSelectionNameDraft(freshSelectionName(source, found.reference));
+    }).catch(() => { if (current) setKeyedHole(null); });
+    return () => { current = false; };
+  }, [pickedWall?.semanticEntityId, pickedWall?.faceId, outlineCurrent, sourceRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keyedSelection = keyedHole && keyedHole.revision === sourceRevision && pickedWall?.semanticEntityId === keyedHole.entity
+    ? { reference: keyedHole.reference, patternNode: keyedHole.patternNode, name: namedSelection(source, keyedHole.reference) } : null;
+  const nameKeyedSelection = () => {
+    if (!keyedSelection) return;
+    const name = selectionNameDraft.trim();
+    if (!/^[A-Za-z_]\w*$/.test(name)) { pushOutput(`Name refused · ${name || 'An empty name'} is not a name: use letters, digits and _.`); return; }
+    if (new RegExp(`\\b${name}\\b`).test(source)) { pushOutput(`Name refused · ${name} is already used in this file.`); return; }
+    // Declared in the Model right after the body that makes the hole, before anything that uses it.
+    const host = outline?.nodes.find(node => node.id === keyedSelection.patternNode)?.parentId ?? null;
+    const parent = bodyParent(outline, host);
+    if (!parent) { pushOutput('Name refused · there is no Model to hold the Selection.'); return; }
+    const after = host && outline?.nodes.some(node => node.id === host && node.parentId === parent) ? host : undefined;
+    void structuralEdit([{ kind: 'insertDeclaration', parent, ...(after ? { after } : {}), source: `Selection ${name} = ${keyedSelection.reference}` }],
+      { nodeId: parent, label: `Named the hole ${keyedSelection.reference} as the Selection ${name}`, select: null })
+      .then(refused => { if (refused) pushOutput(`Name refused · ${refused}`); });
+  };
+  const roundKeyedEntry = () => {
+    const item = palette.find(candidate => candidate.id === 'fillet');
+    if (!item || !keyedSelection?.name) return;
+    beginAuthoring({ kind: 'feature', selection: { name: keyedSelection.name, reference: keyedSelection.reference }, item: { ...item, nameStem: 'EntryRound',
+      source: `EdgeFinish<Fillet> EntryRound { target: ${keyedSelection.name}.Entry; radius: 0.5mm }` } });
+  };
   /** The step the operation in progress waits for, in the viewport where it is done. */
   const stepPrompt = () => {
     if (!pendingAuthoring || previewModel && !placingHole) return null;
     if (placingHole) return placementGuide
       ? 'Drag the gold ring to move the hole, or type its center in the panel. Apply when the preview is ready · Esc cancels'
       : 'Click a flat face to place the hole · Esc cancels';
-    if (pendingAuthoring.action.kind === 'feature' && (pendingAuthoring.action.edge || pendingAuthoring.action.importedFinish))
+    if (pendingAuthoring.action.kind === 'feature' && (pendingAuthoring.action.edge || pendingAuthoring.action.importedFinish || pendingAuthoring.action.selection))
       return 'Set the size in the panel; the gold preview follows · Esc cancels';
     return null;
   };
@@ -868,6 +910,19 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         {(['fillet', 'chamfer'] as const).map(kind => <button key={kind} disabled={!!reason || !palette.some(item => item.id === kind)}
           onClick={() => beginImportedFinish(kind)}>
           {kind === 'fillet' ? 'Fillet selected ' : 'Chamfer selected '}{label}</button>)}
+        {reason && <small className="edge-finish-notes">{reason}</small>}
+      </div>;
+    }
+    if (keyedSelection) {
+      const reason = blocked(gate, [...modeling, 'built']);
+      return <div className="edge-feature-actions" role="group" aria-label="Selected hole actions">
+        <small className="selected-edge-kind">Hole {keyedSelection.reference}{keyedSelection.name ? ` · Selection ${keyedSelection.name}` : ''}</small>
+        {keyedSelection.name
+          ? <button disabled={!!reason || !palette.some(item => item.id === 'fillet')} title={reason ?? `Round the entry of ${keyedSelection.name}`} onClick={roundKeyedEntry}>Round hole entry…</button>
+          : <form className="selection-name" onSubmit={event => { event.preventDefault(); nameKeyedSelection(); }}>
+              <input aria-label="Selection name" value={selectionNameDraft} spellCheck={false} onChange={event => setSelectionNameDraft(event.target.value)} />
+              <button type="submit" disabled={!!reason} title={reason ?? `Declare Selection ${selectionNameDraft} = ${keyedSelection.reference}; finishes and labels can then follow it`}>Name selection</button>
+            </form>}
         {reason && <small className="edge-finish-notes">{reason}</small>}
       </div>;
     }
@@ -1340,4 +1395,4 @@ function downloadBlob(blob: Blob, name: string) { void saveFile(blob, name).catc
 /** Hole tools in the order the kernel's palette lists them; the bar offers the common ones, the inspector all of them. */
 const HOLE_TOOLS: readonly string[] = ['hole', 'hole-blind', 'counterbore', 'countersink'];
 const BAR_HOLES: readonly string[] = ['hole', 'counterbore', 'countersink'];
-const BAR_SHORT: Readonly<Record<string, string>> = { hole: 'Hole', counterbore: 'Counterbore', countersink: 'Countersink', 'hole-blind': 'Blind hole' };
+const BAR_SHORT: Readonly<Record<string, string>> = { hole: 'Hole', counterbore: "C'bore", countersink: "C'sink", 'hole-blind': 'Blind hole' };

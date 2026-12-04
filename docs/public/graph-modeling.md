@@ -181,6 +181,23 @@ leaves accepted source and geometry intact. Move the hole, reduce the finish,
 or cancel the draft. End-face finishes combined with picked-side holes and
 general Compose histories are not supported by this route.
 
+## Name a keyed hole
+
+A hole made by a keyed Pattern, such as `Pattern mounts over sites`, can be named
+with a Firmament `Selection`. Choose **Faces**, click the hole's wall, and the
+viewport shows **Hole mounts.left**. Keep or change the proposed name, then
+choose **Name selection**. Helios declares `Selection leftBore = mounts.left`
+right after the body that makes the hole.
+
+With the hole named, click its wall again and choose **Round hole entry…**. Set
+the radius, then **Preview → Apply**. The round targets `leftBore.Entry`, so
+pointing the Selection at another key moves the round with it. See the
+[keyed hole fixture](../../fixtures/selection/keyed-mounts.firmament) and the
+Firmament reference for `Selection` values.
+
+Only holes from a keyed Pattern on a Compose body can be named. Clicking the
+hole's entry edge, rather than its wall, does not offer these actions yet.
+
 ## Finish an imported STEP edge or rim
 
 Open a STEP part and wait for the build. Choose **Edges** to pick one edge,
