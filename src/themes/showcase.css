@@ -187,8 +187,12 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .authoring-panel [role="alert"] { border-left: 3px solid var(--error); padding: 8px; background: color-mix(in srgb, var(--error) 7%, var(--panel-bg)); }
 .authoring-panel small { display: block; margin-top: 3px; }
 .authoring-panel pre { max-height: 200px; overflow: auto; font-family: var(--font-mono); white-space: pre-wrap; }
-.face-feature-action { position: absolute; top: 10px; left: 12px; z-index: 5; padding: 8px 14px; background: var(--gold); color: var(--panel-bg); border: 1px solid var(--gold); cursor: pointer; }
-.edge-feature-actions { position: absolute; top: 10px; left: 12px; right: 12px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* What applies to the viewport selection, in one place: the bottom-left of the stage, beside the action bar. */
+.selection-actions { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+.selection-actions > * { pointer-events: auto; }
+.selection-actions:empty { display: none; }
+.face-feature-action { padding: 8px 14px; background: var(--gold); color: var(--panel-bg); border: 1px solid var(--gold); cursor: pointer; }
+.edge-feature-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .edge-feature-actions button { padding: 8px 12px; border: 1px solid var(--gold); background: var(--panel-bg); color: var(--text-primary); cursor: pointer; }
 .edge-feature-actions button:disabled { opacity: .55; cursor: default; }
 .edge-feature-actions small { max-width: 400px; padding: 6px 9px; background: var(--panel-bg); }
@@ -215,3 +219,16 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .workflow-hint { right: auto; max-width: min(560px, calc(100% - 160px)); }
 .workspace-identity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-identity strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The modeling commands under the viewport: grouped, compact, scrolling sideways when the viewport is narrow. */
+.action-bar-region { overflow: hidden; }
+.action-bar { display: flex; align-items: stretch; gap: 0; height: 100%; padding: 0 6px; overflow-x: auto; overflow-y: hidden; background: var(--panel-bg); border-top: 1px solid var(--border); scrollbar-width: thin; }
+.action-group { display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 2px 8px; border-right: 1px solid var(--border); white-space: nowrap; }
+.action-group > small { color: var(--text-secondary); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; line-height: 1; }
+.action-group > div { display: flex; gap: 2px; }
+.action-group button { height: 24px; padding: 0 8px; background: transparent; color: var(--text-primary); font-size: var(--type-caption); font-weight: 500; border: 1px solid transparent; cursor: pointer; }
+.action-group button:hover:not(:disabled) { border-color: var(--border-strong); }
+.action-group button[aria-pressed="true"] { background: var(--gold-wash); border-color: var(--gold); }
+.action-group button:disabled { color: var(--text-secondary); opacity: .55; cursor: default; }
+.action-bar-hide { margin-left: auto; align-self: center; width: 24px; height: 24px; padding: 0; background: transparent; color: var(--text-secondary); border: 1px solid transparent; cursor: pointer; }
+.action-bar-hide:hover { border-color: var(--border); color: var(--text-primary); }

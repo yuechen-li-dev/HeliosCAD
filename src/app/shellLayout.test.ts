@@ -14,6 +14,13 @@ describe('workbench layout', () => {
     expect(rect('viewport').width).toBeGreaterThanOrEqual(SHELL.minViewport - 1);
     expect(toolbarStacked).toBe(true);
   });
+  it('gives the action bar its own band under the stage in Graph, and none in Source by default', () => {
+    const graph = resolveShell({ width: 1440, height: 800 }, DEFAULT_SHELL, 'graph');
+    expect(graph.rect('actionbar').height).toBe(SHELL.actionBar);
+    expect(graph.rect('actionbar').y).toBe(graph.rect('stage').y + graph.rect('stage').height);
+    expect(resolveShell({ width: 1440, height: 800 }, DEFAULT_SHELL, 'source').rect('actionbar').height).toBe(0);
+    expect(resolveShell({ width: 1440, height: 800 }, DEFAULT_SHELL, 'source', 'label').rect('actionbar').height).toBe(SHELL.actionBar);
+  });
   it('hands the utility column to the workbench when the dock is closed', () => {
     const { rect } = resolveShell({ width: 1440, height: 800 }, { ...DEFAULT_SHELL, utilityOpen: false }, 'source');
     expect(rect('viewport').x + rect('viewport').width).toBe(1440);

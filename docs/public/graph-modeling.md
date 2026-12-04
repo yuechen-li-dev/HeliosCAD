@@ -21,6 +21,23 @@ frame. **Preview → Apply** writes the compiler-checked Firmament `Interface<�
 and mate definition. These connections have physical assembly meaning. Firmament
 source remains authoritative for the graph, fields and resulting placement.
 
+## Commands and picking
+
+The action bar under the viewport groups the modeling commands: **Features**
+(holes, **Pocket…**, **Extrude…**, **Patterns…**), **Finish** (edge and rim
+fillets and chamfers), **Label**, and **Assembly**. It applies them to the body
+selected in the graph or the viewport. A command that cannot run now is greyed
+out; hover it to see why. The graph inspector, the **+ Add** menu and the command
+palette (**Ctrl+Shift+P**) offer the same commands and show the same reasons.
+The **▤** button at the top right, or **Ctrl+Shift+B**, shows or hides the bar.
+Graph and Label show it by default; Source hides it.
+
+The viewport toolbar's **Pick** control sets what a click selects. **Auto**, the
+default, takes the edge under the pointer and the face otherwise; hold **Alt** to
+take the face. **Faces** and **Edges** pick only that kind. **Ctrl** or **Shift**
+adds to the selection. Actions for the selection, such as **Add hole on selected
+face** or **Fillet selected edge**, appear at the bottom left of the viewport.
+
 For a custom outline, use [IntelliDraft](intellidraft.md): named points and
 guides or distance-driven Paths, then Trace and Extrude. **Sketch** retains the
 closed-shape dimension workspace for rectangles, circles and slots.
@@ -107,14 +124,14 @@ existing downstream features. Use an Assembly for separate parts.
 
 ## Finish one selected edge
 
-Choose **Fillet an edge…** or **Chamfer an edge…** from the Graph actions. Every
+Choose **Fillet an edge…** or **Chamfer an edge…** from the action bar or the Graph actions. Every
 edge that takes that finish lights up in gold; Helios knows because it builds the
 finish on each edge before showing it. Click a gold edge to start. An edge that
 stays unlit cannot take the finish on this model yet: click it to see why. Choose
-**Done** to stop picking.
+**Done** to stop picking; picking returns to the **Pick** mode you were in.
 
-You can also choose **Edges** in the viewport toolbar's **Pick** control and click
-any edge. **Fillet selected edge** and **Chamfer selected edge** above the viewport
+You can also click any edge with **Pick** on **Auto** or **Edges**. **Fillet
+selected edge** and **Chamfer selected edge** at the bottom left of the viewport
 are available only when that finish builds on the edge; otherwise the reason is
 shown beside them.
 
