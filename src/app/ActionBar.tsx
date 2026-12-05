@@ -14,7 +14,7 @@ export function ActionBar({ commands, gate, width, onHide, measure = measureBarT
   commands: readonly HeliosCommand[]; gate: WorkspaceGate; width: number; onHide(): void; measure?: MeasureText; workbench?: Workbench;
 }) {
   const groups = COMMAND_GROUPS.map(group => ({ ...group, items: offered(commands, 'bar', group.id, workbench) })).filter(group => group.items.length);
-  const metrics = groups.map(group => ({ id: group.id, caption: group.label, buttons: group.items.map(item => ({ text: item.short ?? item.label, icon: hasIcon(item.id) })) }));
+  const metrics = groups.map(group => ({ id: group.id, caption: group.label, buttons: group.items.map(item => ({ text: item.short ?? item.label, icon: hasIcon(item.icon ?? item.id) })) }));
   const key = JSON.stringify(metrics);
   const layout = useMemo(() => layoutActionBar(width, metrics, measure), [width, key, measure]); // eslint-disable-line react-hooks/exhaustive-deps
   const [moreOpen, setMoreOpen] = useState(false);

@@ -102,6 +102,7 @@ jobs:
           npm ci --prefix ../Aetheris/Aetheris.Web.Runtime/telos --ignore-scripts
           npm run build --prefix ../Aetheris/Aetheris.Web.Runtime/telos
           npm audit --omit=dev
+          npm run lint
           npm test -- --maxWorkers=2
           dotnet test ../Leviathan/Leviathan.slnx -c Release -m:1 -nr:false -p:UseSharedCompilation=false
           npm run build

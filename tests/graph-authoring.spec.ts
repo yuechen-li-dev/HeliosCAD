@@ -937,3 +937,42 @@ test('a hole is placed by clicking the top of a Compose plate', async ({ page })
   const validation = JSON.parse(execFileSync('dotnet', [cli, 'validate', edited.path, '--json'], { encoding: 'utf8' }));
   expect(validation.firmamentV2Validation).toMatchObject({ status: 'valid', validationLevel: 'Built' });
 });
+
+test('the action bar sketches, measures by key, and sends a picked hole to Label with its diameter chosen', async ({ page }) => {
+  await page.goto('/local');
+  await page.locator('header input[type=file]').setInputFiles(resolve('fixtures/selection/keyed-mounts.firmament'));
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  const bar = page.getByRole('navigation', { name: 'Modeling commands' });
+  await expect(bar.getByRole('group', { name: 'Draft' }).getByRole('button', { name: 'New IntelliDraft part…' })).toBeEnabled();
+  await page.screenshot({ path: resolve(output, 'action-bar-keyed-mounts.png') });
+  const measure = bar.getByRole('group', { name: 'Inspect' }).getByRole('button', { name: 'Measure', exact: true });
+  await expect(measure).toHaveAttribute('aria-keyshortcuts', 'M');
+
+  // M starts measuring: each click adds one face or edge, a third starts over, Esc ends.
+  await page.locator('body').press('m');
+  await expect(measure).toHaveAttribute('aria-pressed', 'true');
+  const prompt = page.locator('.step-prompt');
+  await expect(prompt).toContainText('Click a face or edge to measure from');
+  await clickWorld(page, [0, 8, 8]);
+  await expect(prompt).toContainText('Click a second face or edge');
+  await clickWorld(page, [-17.114, 2.114, 7.5]);
+  await expect(page.locator('.selection-chip')).toHaveCount(2);
+  await expect(prompt).toContainText('start a new measurement');
+  await clickWorld(page, [0, 8, 8]);
+  await expect(page.locator('.selection-chip')).toHaveCount(1);
+  await page.locator('body').press('Escape');
+  await expect(measure).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.selection-chip')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  await clickWorld(page, [-17.114, 2.114, 7.5]);
+  await page.getByRole('group', { name: 'Selected hole actions' }).getByRole('button', { name: 'Label diameter…', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Label', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(bar.getByRole('group', { name: 'Sizes' }).getByRole('button', { name: /^Diameter Ø6\.000/ })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await bar.getByRole('button', { name: 'New IntelliDraft part…' }).click();
+  await expect(page.getByRole('dialog', { name: 'IntelliDraft', exact: true })).toBeVisible();
+});

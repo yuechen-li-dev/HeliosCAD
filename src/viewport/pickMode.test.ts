@@ -27,4 +27,11 @@ describe('viewport pick mode', () => {
     expect(snapshot.state).toEqual(['pick', 'finish']);
     expect(snapshot.board.finish).toBe('chamfer');
   });
+  it('measures from a filter and returns to it; a finish does not start inside a measurement', () => {
+    expect(run({ type: 'choose', filter: 'edge' }, { type: 'measure' }).state).toEqual(['pick', 'measure']);
+    expect(run({ type: 'choose', filter: 'edge' }, { type: 'measure' }, { type: 'finish', kind: 'fillet' }).state).toEqual(['pick', 'measure']);
+    const back = run({ type: 'choose', filter: 'edge' }, { type: 'measure' }, { type: 'done' });
+    expect(back.state).toEqual(['pick', 'edge']);
+    expect(back.stack).toEqual([]);
+  });
 });

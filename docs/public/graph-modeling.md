@@ -23,9 +23,10 @@ source remains authoritative for the graph, fields and resulting placement.
 
 ## Commands and picking
 
-The action bar under the viewport groups the modeling commands: **Features**
-(holes, **Pocket…**, **Extrude…**, **Patterns…**), **Finish** (edge and rim
-fillets and chamfers), **Label**, and **Assembly**. It applies them to the body
+The action bar under the viewport groups the modeling commands: **Draft**
+(**New IntelliDraft part…**), **Features** (holes, **Pocket…**, **Extrude…**,
+**Patterns…**), **Finish** (edge and rim fillets and chamfers), **Inspect**
+(**Measure**), **Label**, and, with an assembly open, **Assembly**. It applies them to the body
 selected in the graph or the viewport. A command that cannot run now is greyed
 out; hover it to see why. When the viewport is too narrow for every label, the
 bar shows icons; hover one for its name. The graph inspector, the **+ Add** menu and the command
@@ -34,6 +35,22 @@ The **▤** button at the top right, or **Ctrl+Shift+B**, shows or hides the bar
 Graph and Label show it by default; Source hides it. When even the icons do not
 fit, the last groups move, whole, under **More**. In Label, the bar offers the
 Label records instead (see [Labeling parts](label.md)).
+
+Single keys run the common commands when no text field has focus. The tooltip shows each command's key.
+
+| Key | Command |
+| --- | --- |
+| H | Add hole… |
+| E | Extrude… |
+| K | New IntelliDraft part… |
+| R / C | Fillet / Chamfer an edge… |
+| M | Measure |
+| L | Label… |
+| F | Fit the view |
+
+**Measure** makes each viewport click add one face or edge. With two picked, the
+selection card shows the distance, angle or diameter between them. A third
+click starts a new measurement. **Esc** or **Done** ends measuring.
 
 In Graph, an operation opens in the graph's side panel. In Source or Label, it
 opens beside the viewport, so you keep your place in the code or the labels. The
@@ -204,6 +221,9 @@ build. Set the radius, then **Preview → Apply**. The round targets `leftBore.E
 pointing the Selection at another key moves the round with it. See the
 [keyed hole fixture](../../fixtures/selection/keyed-mounts.firmament) and the
 Firmament reference for `Selection` values.
+
+**Label diameter…**, beside the hole actions, opens Label with the hole selected
+and its diameter record chosen.
 
 Only holes from a keyed Pattern on a Compose body can be named.
 
