@@ -1,7 +1,11 @@
 import { blocked, type Need, type WorkspaceGate } from './gates';
+import { CommandIcon, hasIcon } from './icons';
 
-/** The action bar's sections, in the order they are drawn. */
-export type CommandGroup = 'draft' | 'feature' | 'finish' | 'label' | 'assembly' | 'inspect';
+/** The editor views. Each is a workbench: the action bar offers the commands of the one in front. */
+export type Workbench = 'graph' | 'source' | 'label';
+
+/** The action bar's sections, in the order they are drawn: modeling first, then the Label workbench's records. */
+export type CommandGroup = 'draft' | 'feature' | 'finish' | 'label' | 'assembly' | 'inspect' | 'datum' | 'size' | 'tolerance' | 'note';
 export const COMMAND_GROUPS: readonly { readonly id: CommandGroup; readonly label: string }[] = [
   { id: 'draft', label: 'Draft' },
   { id: 'feature', label: 'Features' },
@@ -9,6 +13,10 @@ export const COMMAND_GROUPS: readonly { readonly id: CommandGroup; readonly labe
   { id: 'label', label: 'Label' },
   { id: 'assembly', label: 'Assembly' },
   { id: 'inspect', label: 'Inspect' },
+  { id: 'datum', label: 'Datums' },
+  { id: 'size', label: 'Sizes' },
+  { id: 'tolerance', label: 'Tolerances' },
+  { id: 'note', label: 'Notes' },
 ];
 
 /** Where a command is offered: the action bar, the selected graph node's inspector, the graph canvas's add menu, the
@@ -28,6 +36,8 @@ export interface HeliosCommand {
   readonly detail?: string;
   readonly group?: CommandGroup;
   readonly surfaces: readonly CommandSurface[];
+  /** The workbenches whose action bar offers it; modeling commands by default. */
+  readonly workbenches?: readonly Workbench[];
   /** The workspace conditions this command waits for. */
   readonly needs?: readonly Need[];
   /** A command-specific reason it cannot run (no Profile to extrude, no hole to pattern…), checked after the needs. */
@@ -41,16 +51,26 @@ export function unavailable(command: HeliosCommand, gate: WorkspaceGate): string
   return blocked(gate, command.needs ?? []) ?? command.reason ?? null;
 }
 
-export function offered(commands: readonly HeliosCommand[], surface: CommandSurface, group?: CommandGroup): HeliosCommand[] {
-  return commands.filter(command => command.surfaces.includes(surface) && (group === undefined || command.group === group));
+const MODELING: readonly Workbench[] = ['graph', 'source'];
+
+export function offered(commands: readonly HeliosCommand[], surface: CommandSurface, group?: CommandGroup, workbench?: Workbench): HeliosCommand[] {
+  return commands.filter(command => command.surfaces.includes(surface) && (group === undefined || command.group === group)
+    && (workbench === undefined || (command.workbenches ?? MODELING).includes(workbench)));
 }
 
-/** A command as a button: disabled with its reason as the tooltip when it cannot run. */
-export function CommandButton({ command, gate, className, compact = false }: { command: HeliosCommand; gate: WorkspaceGate; className?: string; compact?: boolean }) {
+/** A command as a button: disabled with its reason as the tooltip when it cannot run. `icon` draws its glyph alone (the
+ * text stays its accessible name and tooltip) or before nothing: `leading` keeps the text without a glyph, so a bar
+ * in text style measures as text. */
+export function CommandButton({ command, gate, className, compact = false, icon = 'leading' }: {
+  command: HeliosCommand; gate: WorkspaceGate; className?: string; compact?: boolean; icon?: 'only' | 'leading';
+}) {
   const reason = unavailable(command, gate);
   const text = compact && command.short ? command.short : command.label;
+  const glyph = icon === 'only' && hasIcon(command.id);
   const hint = reason ?? command.detail;
-  return <button type="button" className={className} disabled={!!reason} aria-label={text === command.label ? undefined : command.label}
-    title={text === command.label ? hint : [command.label, hint].filter(Boolean).join(' · ')}
-    aria-pressed={command.pressed} data-command={command.id} onClick={command.run}>{text}</button>;
+  const named = glyph || text !== command.label;
+  return <button type="button" className={[className, glyph ? 'icon-only' : ''].filter(Boolean).join(' ') || undefined} disabled={!!reason}
+    aria-label={named ? command.label : undefined}
+    title={named ? [command.label, hint].filter(Boolean).join(' · ') : hint}
+    aria-pressed={command.pressed} data-command={command.id} onClick={command.run}>{glyph ? <CommandIcon id={command.id} /> : text}</button>;
 }

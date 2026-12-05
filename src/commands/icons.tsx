@@ -1,0 +1,29 @@
+/**
+ * Line glyphs for the action bar, drawn on a 16 px grid in the current text colour. Shop symbols where one exists:
+ * counterbore ⌴ and countersink ⌵ are drawn as their ASME Y14.5 shapes.
+ */
+const GLYPHS: Readonly<Record<string, readonly string[]>> = {
+  hole: ['M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10z', 'M8 6.5v3M6.5 8h3'],
+  'hole-blind': ['M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10z', 'M8 8m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'],
+  counterbore: ['M3 4v6h10V4'],
+  countersink: ['M2.5 4.5L8 12l5.5-7.5'],
+  pocket: ['M2 3.5h12v9H2z', 'M5 6.5h6v3H5z'],
+  extrude: ['M2.5 10.5h8v3h-8z', 'M12.5 12V3M10 5.5L12.5 3L15 5.5'],
+  'pattern-editor': ['M4.5 4.5m-1.8 0a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0', 'M11.5 4.5m-1.8 0a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0',
+    'M4.5 11.5m-1.8 0a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0', 'M11.5 11.5m-1.8 0a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0'],
+  'pick-fillet': ['M3 13.5V9a6 6 0 0 1 6-6h4.5'],
+  'pick-chamfer': ['M3 13.5V8l5-5h5.5'],
+  label: ['M2.5 3.5h6l5 5l-5 5l-6-6z', 'M5.5 6.5h.01'],
+  'new-mate': ['M6 8m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0', 'M10 8m-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0'],
+  placement: ['M8 2v12M2 8h12', 'M6 4l2-2l2 2M6 12l2 2l2-2M4 6l-2 2l2 2M12 6l2 2l-2 2'],
+};
+
+export function hasIcon(id: string): boolean { return id in GLYPHS; }
+
+export function CommandIcon({ id }: { id: string }) {
+  const paths = GLYPHS[id];
+  return paths ? <svg className="command-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
+    fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+    {paths.map(d => <path key={d} d={d} />)}
+  </svg> : null;
+}

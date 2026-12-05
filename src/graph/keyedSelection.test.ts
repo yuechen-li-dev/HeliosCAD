@@ -1,6 +1,6 @@
 import type { PatternProjection, SelectionDescription } from '@aetheris/cad';
 import { describe, expect, it } from 'vitest';
-import { freshSelectionName, isHoleWall, keyedReference, namedSelection } from './keyedSelection';
+import { freshSelectionName, isHolePick, keyedReference, namedSelection } from './keyedSelection';
 
 const row = (key: string, generatedIds: string[]) => ({ key, ordinal: 0, value: '', coordinates: null, stableId: null, generatedIds, span: null });
 const projection = {
@@ -16,11 +16,14 @@ describe('keyed hole selections', () => {
     expect(keyedReference(projection, 'hole:Plate.mounts_rightish')).toBeNull();
     expect(keyedReference(projection, 'Plate')).toBeNull();
   });
-  it('recognises a hole wall pick and nothing else', () => {
+  it('recognises a hole wall or entry edge pick and nothing else', () => {
     const wall = { topologyKind: 'Face', outputRole: null, semanticTopologyId: 'material:hole:Plate.mounts_left:wall:10@7' } as unknown as SelectionDescription;
-    expect(isHoleWall(wall)).toBe(true);
-    expect(isHoleWall({ ...wall, semanticTopologyId: 'compose:Plate:face:2@2' })).toBe(false);
-    expect(isHoleWall({ ...wall, topologyKind: 'Edge' })).toBe(false);
+    expect(isHolePick(wall)).toBe(true);
+    expect(isHolePick({ ...wall, semanticTopologyId: 'compose:Plate:face:2@2' })).toBe(false);
+    expect(isHolePick({ ...wall, topologyKind: 'Edge' })).toBe(false);
+    expect(isHolePick({ ...wall, topologyKind: 'Edge', outputRole: 'HoleEntryLoop', semanticTopologyId: 'material:hole:Plate.mounts_left:entry-loop' })).toBe(true);
+    expect(isHolePick({ ...wall, topologyKind: 'Edge', outputRole: 'TopBoundary', semanticTopologyId: 'material:hole:Plate.mounts_left:entry-edge:14' })).toBe(true);
+    expect(isHolePick({ ...wall, topologyKind: 'Edge', outputRole: 'TopBoundary', semanticTopologyId: 'compose:Plate:edge:3' })).toBe(false);
   });
   it('finds the Selection naming exactly that reference', () => {
     const source = 'Model M {\n  Selection bore = mounts.left\n  Selection other = match side { Left => mounts.right }\n}';

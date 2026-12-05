@@ -27,16 +27,18 @@ The action bar under the viewport groups the modeling commands: **Features**
 (holes, **Pocket…**, **Extrude…**, **Patterns…**), **Finish** (edge and rim
 fillets and chamfers), **Label**, and **Assembly**. It applies them to the body
 selected in the graph or the viewport. A command that cannot run now is greyed
-out; hover it to see why. The graph inspector, the **+ Add** menu and the command
+out; hover it to see why. When the viewport is too narrow for every label, the
+bar shows icons; hover one for its name. The graph inspector, the **+ Add** menu and the command
 palette (**Ctrl+Shift+P**) offer the same commands and show the same reasons.
 The **▤** button at the top right, or **Ctrl+Shift+B**, shows or hides the bar.
-Graph and Label show it by default; Source hides it. When the viewport is too
-narrow for every group, the last groups move, whole, under **More**.
+Graph and Label show it by default; Source hides it. When even the icons do not
+fit, the last groups move, whole, under **More**. In Label, the bar offers the
+Label records instead (see [Labeling parts](label.md)).
 
 In Graph, an operation opens in the graph's side panel. In Source or Label, it
 opens beside the viewport, so you keep your place in the code or the labels. The
 viewport says what the operation waits for, such as the face to place a hole
-on. **Esc** backs out one step: it stops picking edges for a finish, then
+on; while a hole waits for its face, the faces that take one are tinted. **Esc** backs out one step: it stops picking edges for a finish, then
 cancels the operation being authored, then clears the selection.
 
 The viewport toolbar's **Pick** control sets what a click selects. **Auto**, the
@@ -184,8 +186,9 @@ general Compose histories are not supported by this route.
 ## Name a keyed hole
 
 A hole made by a keyed Pattern, such as `Pattern mounts over sites`, can be named
-with a Firmament `Selection`. Choose **Faces**, click the hole's wall, and the
-viewport shows **Hole mounts.left**. Keep or change the proposed name, then
+with a Firmament `Selection`. Click the hole's rim, or its wall with **Faces**,
+and the viewport shows **Hole mounts.left**. The inspector gives the Pattern that made
+the hole as its source. Keep or change the proposed name, then
 choose **Name selection**. Helios declares `Selection leftBore = mounts.left`
 right after the body that makes the hole.
 
@@ -195,8 +198,7 @@ pointing the Selection at another key moves the round with it. See the
 [keyed hole fixture](../../fixtures/selection/keyed-mounts.firmament) and the
 Firmament reference for `Selection` values.
 
-Only holes from a keyed Pattern on a Compose body can be named. Clicking the
-hole's entry edge, rather than its wall, does not offer these actions yet.
+Only holes from a keyed Pattern on a Compose body can be named.
 
 ## Finish an imported STEP edge or rim
 

@@ -879,12 +879,17 @@ test('a keyed Pattern hole is named as a Selection and its entry rounded through
   await page.locator('header input[type=file]').setInputFiles(resolve('fixtures/selection/keyed-mounts.firmament'));
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   await page.getByRole('tab', { name: 'Graph', exact: true }).click();
-  await page.getByRole('button', { name: 'Faces', exact: true }).click();
   await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  // With Auto picking, the rim of the left hole is its entry edge: it offers the hole, as its wall does.
+  await clickWorld(page, [-15 - 3 * Math.SQRT1_2, 3 * Math.SQRT1_2, 8]);
+  const actions = page.getByRole('group', { name: 'Selected hole actions' });
+  await expect(actions).toContainText('Hole mounts.left');
+  // A hole a Pattern made has its Pattern as its source.
+  await expect(page.locator('.inspector')).toContainText('keyed-mounts.firmament:16');
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
   // The far side of the left hole's wall, just under the top face.
   const wall = [-17.114, 2.114, 7.5];
   await clickWorld(page, wall);
-  const actions = page.getByRole('group', { name: 'Selected hole actions' });
   await expect(actions).toContainText('Hole mounts.left');
   await expect(actions.getByLabel('Selection name', { exact: true })).toHaveValue('leftBore');
   await actions.getByRole('button', { name: 'Name selection', exact: true }).click();

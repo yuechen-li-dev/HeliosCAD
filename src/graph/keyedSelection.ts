@@ -6,10 +6,14 @@ import type { PatternProjection, SelectionDescription } from '@aetheris/cad';
  * Selection that already names it.
  */
 
-/** Whether a pick is the wall of a hole: the only face a keyed hole Selection can start from. */
-export function isHoleWall(pick: SelectionDescription | null | undefined): pick is SelectionDescription {
-  return !!pick && pick.topologyKind !== 'Edge'
-    && (pick.outputRole === 'HoleWallFace' || !!pick.semanticTopologyId?.startsWith('material:hole:') && /:wall:/.test(pick.semanticTopologyId));
+/** Whether a pick is part of a hole a keyed hole Selection can start from: its wall, or an edge of its entry loop (the
+ * rim a person clicks when they mean the hole's edge). */
+export function isHolePick(pick: SelectionDescription | null | undefined): pick is SelectionDescription {
+  if (!pick) return false;
+  // An entry edge is named for its hole (`material:hole:…:entry-edge:N`), or carries the entry loop's role when the
+  // hole records only the loop.
+  if (pick.topologyKind === 'Edge') return pick.outputRole === 'HoleEntryLoop' || /^material:hole:.*:entry-edge(?::|$)/.test(pick.semanticTopologyId ?? '');
+  return pick.outputRole === 'HoleWallFace' || !!pick.semanticTopologyId?.startsWith('material:hole:') && /:wall:/.test(pick.semanticTopologyId);
 }
 
 /** Whether a Pattern row's generated id (`mounts.left`) is the entity a pick reports. Holes report their body-qualified
