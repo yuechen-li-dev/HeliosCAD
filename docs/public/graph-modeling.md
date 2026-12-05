@@ -94,6 +94,11 @@ construction frame; a 6 mm hole at X = 13, Y = 10 mm is centered at world
 **Apply** writes one undoable source edit; **Cancel** leaves the source intact.
 See the [complete bracket example](https://github.com/yuechen-li-dev/Aetheris/blob/master/fixtures/Regression/OrientedComposeHoles/bracket-foot-hole.firmament).
 
+The top of a Compose plate takes a hole the same way. Click it and choose
+**Add hole on selected face**. Helios writes the hole into the Compose with
+`On: face(Stock.Top)`, named after the plate's Base. On this face **Center X/Y**
+are world X and Y.
+
 One bracket face can contain multiple separated **Hole**, **Counterbored hole**
 and **Countersunk hole** features. A block supports several plain through holes
 or one recessed hole. A blind hole with a drill point must be the only hole on
@@ -192,8 +197,10 @@ the hole as its source. Keep or change the proposed name, then
 choose **Name selection**. Helios declares `Selection leftBore = mounts.left`
 right after the body that makes the hole.
 
-With the hole named, click its wall again and choose **Round hole entry…**. Set
-the radius, then **Preview → Apply**. The round targets `leftBore.Entry`, so
+With the hole named, click its wall again and choose **Round hole entry…**.
+The button stays disabled until a trial build of the round succeeds. If the
+round cannot be built, the button shows why. The panel shows the radii that
+build. Set the radius, then **Preview → Apply**. The round targets `leftBore.Entry`, so
 pointing the Selection at another key moves the round with it. See the
 [keyed hole fixture](../../fixtures/selection/keyed-mounts.firmament) and the
 Firmament reference for `Selection` values.

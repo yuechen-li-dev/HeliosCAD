@@ -20,7 +20,7 @@ import { matchKind } from 'machinalayout/match';
 import { editorSource, SourcePanel, type SourcePanelHandle } from '../source/SourcePanel';
 import { Viewport } from '../viewport/Viewport';
 import { edgeOperationPreview } from '../viewport/edgeOperationPreview';
-import { finishHighlight, finishNotes, finishSummary, finishVerdict, useEdgeFinishAdmission } from '../graph/edgeFinishAdmission';
+import { finishHighlight, finishNotes, finishSummary, finishVerdict, selectionFinishVerdict, useEdgeFinishAdmission, useSelectionFinishAdmission } from '../graph/edgeFinishAdmission';
 import type { BusyState, DisplayMode, ThemeName, ViewMode } from './types';
 import type { Project } from '../cloud/api';
 import { ModelTree } from '../model-tree/ModelTree';
@@ -125,6 +125,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const finishPick = pickMode.finishing;
   const [edgeRange, setEdgeRange] = useState<{ readonly edge: string; readonly range: EdgeFinishRange | null; readonly error?: string } | null>(null);
   const finishes = useEdgeFinishAdmission(model);
+  const selectionFinishes = useSelectionFinishAdmission(model);
   const [viewMode, setViewMode] = useState<ViewMode>('perspective');
   const [viewCommand, setViewCommand] = useState('iso-0'); // Parts open in an isometric view; fit follows each new model.
   const [runtimeName, setRuntimeName] = useState('Aetheris');
@@ -896,9 +897,21 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       { nodeId: parent, label: `Named the hole ${keyedSelection.reference} as the Selection ${name}`, select: null })
       .then(refused => { if (refused) pushOutput(`Name refused · ${refused}`); });
   };
+  // A named keyed hole's entry round is offered only when a trial build of it succeeds, as a picked edge's finish is.
+  const keyedHost = keyedSelection ? outline?.nodes.find(node => node.id === outline.nodes.find(n => n.id === keyedSelection.patternNode)?.parentId)?.name ?? null : null;
+  const entryTarget = keyedSelection?.name ? `${keyedSelection.name}.Entry` : null;
+  useEffect(() => {
+    if (keyedHost && entryTarget && outlineCurrent && !previewModel) selectionFinishes.load('fillet', keyedHost, entryTarget);
+  }, [keyedHost, entryTarget, outlineCurrent, !!previewModel, selectionFinishes.load]); // eslint-disable-line react-hooks/exhaustive-deps
+  const entryVerdict = keyedHost && entryTarget && keyedSelection?.name
+    ? selectionFinishVerdict(selectionFinishes.state('fillet', keyedHost, entryTarget), 'fillet', `the entry of ${keyedSelection.name}`) : null;
   const roundKeyedEntry = () => {
     const item = palette.find(candidate => candidate.id === 'fillet');
-    if (!item || !keyedSelection?.name) return;
+    if (!item || !keyedSelection?.name || !keyedHost || !entryTarget || !entryVerdict?.enabled) return;
+    setEdgeRange({ edge: entryTarget, range: null });
+    void selectionFinishes.range('fillet', keyedHost, entryTarget).then(
+      range => setEdgeRange(r => r?.edge === entryTarget ? { edge: entryTarget, range } : r),
+      (error: unknown) => setEdgeRange(r => r?.edge === entryTarget ? { edge: entryTarget, range: null, error: error instanceof Error ? error.message : String(error) } : r));
     beginAuthoring({ kind: 'feature', selection: { name: keyedSelection.name, reference: keyedSelection.reference }, item: { ...item, nameStem: 'EntryRound',
       source: `EdgeFinish<Fillet> EntryRound { target: ${keyedSelection.name}.Entry; radius: 0.5mm }` } });
   };
@@ -937,15 +950,16 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     }
     if (keyedSelection) {
       const reason = blocked(gate, [...modeling, 'built']);
+      const entryNote = !reason && keyedSelection.name ? entryVerdict?.note ?? null : null;
       return <div className="edge-feature-actions" role="group" aria-label="Selected hole actions">
         <small className="selected-edge-kind">Hole {keyedSelection.reference}{keyedSelection.name ? ` · Selection ${keyedSelection.name}` : ''}</small>
         {keyedSelection.name
-          ? <button disabled={!!reason || !palette.some(item => item.id === 'fillet')} title={reason ?? `Round the entry of ${keyedSelection.name}`} onClick={roundKeyedEntry}>Round hole entry…</button>
+          ? <button disabled={!!reason || !entryVerdict?.enabled || !palette.some(item => item.id === 'fillet')} title={reason ?? entryNote ?? `Round the entry of ${keyedSelection.name}`} onClick={roundKeyedEntry}>Round hole entry…</button>
           : <form className="selection-name" onSubmit={event => { event.preventDefault(); nameKeyedSelection(); }}>
               <input aria-label="Selection name" value={selectionNameDraft} spellCheck={false} onChange={event => setSelectionNameDraft(event.target.value)} />
               <button type="submit" disabled={!!reason} title={reason ?? `Declare Selection ${selectionNameDraft} = ${keyedSelection.reference}; finishes and labels can then follow it`}>Name selection</button>
             </form>}
-        {reason && <small className="edge-finish-notes">{reason}</small>}
+        {(reason ?? entryNote) && <small className="edge-finish-notes">{reason ?? entryNote}</small>}
       </div>;
     }
     if (finishPick && selectedSelection?.topologyKind !== 'Edge')

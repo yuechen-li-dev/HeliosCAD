@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { EdgeFinishAdmission, EdgeFinishCandidate, EdgeFinishKind, EdgeFinishRange, ModelSession } from '@aetheris/cad';
+import type { EdgeFinishAdmission, EdgeFinishCandidate, EdgeFinishKind, EdgeFinishRange, ModelSession, SelectionFinishAdmission } from '@aetheris/cad';
 
 /** One kind's admission for the current build: still checking, checked, or the check failed. */
 export type AdmissionState = { status: 'loading' } | { status: 'ready'; admission: EdgeFinishAdmission } | { status: 'failed'; error: string };
@@ -86,5 +86,49 @@ export function useEdgeFinishAdmission(model: ModelSession | null) {
   const state = useCallback((kind: EdgeFinishKind): AdmissionState | undefined => states[`${key}:${kind}`], [states, key]);
   const range = useCallback((kind: EdgeFinishKind, edgeTopologyId: string): Promise<EdgeFinishRange> =>
     model ? model.edgeFinishRange(kind, edgeTopologyId) : Promise.reject(new Error('No model is built.')), [model]);
+  return { load, state, range };
+}
+
+/** A finish on a named Selection's edges (`leftBore.Entry`): still checking, checked, or the check failed. */
+export type SelectionAdmissionState = { status: 'loading' } | { status: 'ready'; admission: SelectionFinishAdmission } | { status: 'failed'; error: string };
+
+/** Whether a Selection finish may start, and what to say when it may not. */
+export function selectionFinishVerdict(state: SelectionAdmissionState | undefined, kind: EdgeFinishKind, what: string):
+  { readonly enabled: boolean; readonly note: string | null } {
+  const noun = kind === 'fillet' ? 'round' : 'chamfer';
+  if (!state || state.status === 'loading') return { enabled: false, note: `Checking whether ${what} takes a ${noun}…` };
+  if (state.status === 'failed') return { enabled: false, note: `Could not check ${what}: ${state.error}` };
+  return state.admission.admitted ? { enabled: true, note: null } : { enabled: false, note: state.admission.reason ?? `${what} does not take a ${noun}.` };
+}
+
+/**
+ * The runtime's trial-build admission of finishes on named Selections, per body and target, loaded on demand and
+ * dropped when the model or its revision changes.
+ */
+export function useSelectionFinishAdmission(model: ModelSession | null) {
+  const key = model ? `${model.id}:${model.revision}` : '';
+  const [states, setStates] = useState<Readonly<Record<string, SelectionAdmissionState>>>({});
+  const current = useRef(key); current.current = key;
+  const requested = useRef(new Set<string>());
+  useEffect(() => { requested.current = new Set(); setStates({}); }, [key]);
+  const slot = (kind: EdgeFinishKind, body: string, target: string) => `${key}:${kind}:${body}:${target}`;
+  const load = useCallback((kind: EdgeFinishKind, body: string, target: string) => {
+    if (!model || !key) return;
+    const at = slot(kind, body, target);
+    if (requested.current.has(at)) return;
+    requested.current.add(at);
+    setStates(s => ({ ...s, [at]: { status: 'loading' } }));
+    void model.selectionFinishAdmission(kind, body, target).then(
+      admission => { if (current.current === key) setStates(s => ({ ...s, [at]: { status: 'ready', admission } })); },
+      (error: unknown) => {
+        if (current.current !== key) return;
+        requested.current.delete(at);
+        setStates(s => ({ ...s, [at]: { status: 'failed', error: error instanceof Error ? error.message : String(error) } }));
+      });
+  }, [model, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const state = useCallback((kind: EdgeFinishKind, body: string, target: string): SelectionAdmissionState | undefined =>
+    states[slot(kind, body, target)], [states, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const range = useCallback((kind: EdgeFinishKind, body: string, target: string): Promise<EdgeFinishRange> =>
+    model ? model.selectionFinishRange(kind, body, target).then(range => ({ ...range, edgeId: target })) : Promise.reject(new Error('No model is built.')), [model]);
   return { load, state, range };
 }

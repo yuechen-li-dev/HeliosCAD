@@ -898,9 +898,14 @@ test('a keyed Pattern hole is named as a Selection and its entry rounded through
   expect(named).toMatch(/Pattern mounts over sites[^\n]*\n\s*}\n\s*Selection leftBore = mounts\.left\n/);
 
   // The rebuilt model is framed again; pick once the view has settled.
-  await expect(async () => { await clickWorld(page, wall); await expect(actions).toContainText('Selection leftBore', { timeout: 3_000 }); }).toPass({ timeout: 60_000 });
+  // The round is offered once a trial build of it succeeds; the panel then shows the radii it builds with.
+  await expect(async () => {
+    if (!await actions.getByText('Selection leftBore').isVisible()) await clickWorld(page, wall);
+    await expect(actions.getByRole('button', { name: 'Round hole entry…', exact: true })).toBeEnabled({ timeout: 10_000 });
+  }).toPass({ timeout: 120_000 });
   await actions.getByRole('button', { name: 'Round hole entry…', exact: true }).click();
   await expect(panel(page).getByRole('heading', { name: 'Round the entry of leftBore' })).toBeVisible();
+  await expect(panel(page).locator('.edge-size-range')).toContainText(/Builds with Radius [\d.]+ mm to [\d.]+ mm/, { timeout: 120_000 });
   await panel(page).getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(panel(page).getByRole('status')).toContainText('Preview ready');
   await panel(page).getByRole('button', { name: 'Apply', exact: true }).click();
@@ -909,5 +914,26 @@ test('a keyed Pattern hole is named as a Selection and its entry rounded through
   const rounded = (await saveSource(page, 'keyed-selection-rounded')).source;
   expect(rounded).toMatch(/EdgeFinish<Fillet> EntryRound \{ target: leftBore\.Entry; radius: 0\.5mm \}/);
   const validation = JSON.parse(execFileSync('dotnet', [cli, 'validate', resolve(output, 'keyed-selection-rounded.firmament'), '--json'], { encoding: 'utf8' }));
+  expect(validation.firmamentV2Validation).toMatchObject({ status: 'valid', validationLevel: 'Built' });
+});
+
+test('a hole is placed by clicking the top of a Compose plate', async ({ page }) => {
+  await page.goto('/local');
+  await page.locator('header input[type=file]').setInputFiles(resolve('fixtures/selection/keyed-mounts.firmament'));
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  await clickWorld(page, [0, 8, 8]);
+  await page.getByRole('button', { name: 'Add hole on selected face', exact: true }).click();
+  await expect(panel(page).getByRole('status')).toContainText('Preview ready');
+  await panel(page).getByLabel('Center X', { exact: true }).fill('0');
+  await panel(page).getByLabel('Center Y', { exact: true }).fill('8');
+  await expect(panel(page).getByRole('status')).toContainText('Preview ready');
+  await panel(page).getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  const edited = await saveSource(page, 'compose-top-hole');
+  expect(edited.source).toMatch(/Compose Plate \{[\s\S]*Hole<Shaft> [\s\S]*face\(Stock\.Top\)[\s\S]*Point2\(0mm, 8mm\)/);
+  const validation = JSON.parse(execFileSync('dotnet', [cli, 'validate', edited.path, '--json'], { encoding: 'utf8' }));
   expect(validation.firmamentV2Validation).toMatchObject({ status: 'valid', validationLevel: 'Built' });
 });
