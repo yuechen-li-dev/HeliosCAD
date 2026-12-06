@@ -128,7 +128,7 @@ test('an existing extrusion remains editable and pending height edits cannot bui
   expect(volume.success).toBe(true); expect(volume.exact).toBe(true); expect(volume.volume).toBeCloseTo(60 * 40 * 10, 8);
 });
 
-test('named points and lines trace an L, edit upstream, reject a broken trace, undo and build without source editing', async ({ page }) => {
+test('named points and lines trace an L, edit upstream, reject a broken trace, undo and build without source editing', { tag: '@smoke' }, async ({ page }) => {
   await start(page); const p = panel(page); await layout(p);
   for (const [name, x, y] of [['a', 0, 0], ['b', 60, 0], ['c', 60, 8], ['d', 8, 8], ['e', 8, 40], ['f', 0, 40]] as const) await point(p, name, x, y);
   await p.getByRole('button', { name: 'Line', exact: true }).click();

@@ -77,7 +77,7 @@ test('a hole and a datum face offer axis perpendicularity; the datum picker admi
   await expect(page.getByRole('radio', { name: 'Note', exact: true })).toBeChecked();
 });
 
-test('an out-of-band nominal warns and needs a second click', async ({ page }) => {
+test('an out-of-band nominal warns and needs a second click', { tag: '@smoke' }, async ({ page }) => {
   await openPart(page);
   await recognizeBore(page);
   const form = page.getByRole('form', { name: 'Add HoleDiameter', exact: true });

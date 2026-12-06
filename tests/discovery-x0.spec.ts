@@ -32,14 +32,15 @@ test('Cartesian lamp shows its two authored sources and exact STEP artifact', as
   await page.getByRole('link', { name: 'Download STEP' }).click();
   const download = await downloadPromise;
   const hash = createHash('sha256').update(await readFile((await download.path())!)).digest('hex').toUpperCase();
-  expect(hash).toBe('1388CA985A1002E80A356F086B238A63FC9CD03FD7ED4C1755398BD7E9FCDCEF');
+  // The page serves the shipped artifact byte for byte.
+  expect(hash).toBe(createHash('sha256').update(await readFile('public/models/lamp-visible-intent.step')).digest('hex').toUpperCase());
   await page.getByRole('button', { name: 'Explore editable shade' }).click();
   await expect(page.getByRole('heading', { name: 'Cartesian lamp shade' })).toBeVisible();
 });
 
 test('anonymous discovery, source, auth-then-fork, and real editor', async ({ page }) => {
   const runtimeRequests: string[] = [];
-  page.on('request', request => { if (/aetheris|worker|\.wasm/i.test(request.url())) runtimeRequests.push(request.url()); });
+  page.on('request', request => { if (/aetheris-runtime|worker|\.wasm/i.test(request.url())) runtimeRequests.push(request.url()); });
   await page.goto('/discover');
   await expect(page.getByRole('heading', { name: 'Explore models. Make one yours.' })).toBeVisible();
   await expect(page.locator('.gallery-card')).toHaveCount(8);

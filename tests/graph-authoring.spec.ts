@@ -74,7 +74,7 @@ test('Simple Bracket accepts a through hole along its XZ sketch extrusion using 
   await page.screenshot({ path: resolve(output, 'simple-bracket-through-hole.png'), fullPage: true });
 });
 
-test('a picked bracket foot supports a draggable gold hole, exact coordinates, cancel and atomic Apply', async ({ page }) => {
+test('a picked bracket foot supports a draggable gold hole, exact coordinates, cancel and atomic Apply', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/'); await page.getByRole('button', { name: 'Open Simple bracket', exact: true }).click();
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   await page.getByRole('tab', { name: 'Graph', exact: true }).click();
@@ -917,7 +917,7 @@ test('a keyed Pattern hole is named as a Selection and its entry rounded through
   expect(validation.firmamentV2Validation).toMatchObject({ status: 'valid', validationLevel: 'Built' });
 });
 
-test('a hole is placed by clicking the top of a Compose plate', async ({ page }) => {
+test('a hole is placed by clicking the top of a Compose plate', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/local');
   await page.locator('header input[type=file]').setInputFiles(resolve('fixtures/selection/keyed-mounts.firmament'));
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
@@ -938,7 +938,7 @@ test('a hole is placed by clicking the top of a Compose plate', async ({ page })
   expect(validation.firmamentV2Validation).toMatchObject({ status: 'valid', validationLevel: 'Built' });
 });
 
-test('the action bar sketches, measures by key, and sends a picked hole to Label with its diameter chosen', async ({ page }) => {
+test('the action bar sketches, measures by key, and sends a picked hole to Label with its diameter chosen', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/local');
   await page.locator('header input[type=file]').setInputFiles(resolve('fixtures/selection/keyed-mounts.firmament'));
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });

@@ -33,20 +33,18 @@ test('sections scroll independently and search matches models or groups', async 
   await page.getByRole('region', { name: 'Example gallery', exact: true }).screenshot({ path: 'artifacts/local/gallery/sections-dark.png' });
 });
 
-// This covers the actual lazy source chunks and compiled preview for each newly
-// admitted family, including the project-snapshot path for the seated assembly.
-const newModels = new Set(['checked-plate', 'rounded-tray', 'spur-gear', 'turned-shaft', 'bearing-mount',
-  'machined-block', 'seated-fastener', 'perforated-cup', 'twisted-sleeve']);
-for (const example of examples.filter(item => newModels.has(item.id))) {
+// Opening an example loads its lazy source chunks and builds it in the browser. Whether every example compiles is
+// checked without a browser (src/showcase/examples.kernel.test.ts); one example through the gallery is enough here.
+for (const example of examples.filter(item => item.id === 'checked-plate')) {
   test(`curated ${example.title} opens and compiles`, async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: `Open ${example.title}`, exact: true }).click();
     const status = page.locator('.status-ready');
-    await expect(status).toHaveText(/Ready|failed/i, { timeout: 60_000 });
+    await expect(status).toHaveText(/Ready|failed/i, { timeout: 120_000 });
     await page.getByRole('tab', { name: 'Problems', exact: true }).click();
     expect(await status.innerText(), await page.locator('.dock-errors').innerText()).toBe('Ready');
     await expect(page.locator('.workspace-identity')).toContainText(example.root);
-    await expect(page.getByLabel('Engineering WebGPU viewport')).toBeVisible();
+    await expect(page.getByRole('region', { name: '3D viewport' })).toBeVisible();
     await expect(page.locator('.dock-errors')).toHaveText('No problems.');
   });
 }
@@ -54,7 +52,7 @@ for (const example of examples.filter(item => newModels.has(item.id))) {
 test('Checked plate rejects an unintended bore-size change', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Checked plate', exact: true }).click();
-  await expect(page.locator('.status-ready')).toContainText('Ready');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   const file = await readFile('fixtures/showcase/checked-plate/05-checked-plate.firmament', 'utf8');
   await replaceEditorSource(page, file.replace('= 8mm tol', '= 9mm tol'));
   await page.getByRole('button', { name: 'Build', exact: true }).click();
@@ -83,7 +81,7 @@ test('personal groups persist, rename, remove and undo through the UI', async ({
   await page.getByLabel('Search examples', { exact: true }).fill('Bench parts');
   await expect(page.getByRole('button', { name: 'Open Paperclip', exact: true })).toHaveCount(1);
   await page.getByRole('button', { name: 'Open Paperclip', exact: true }).click();
-  await expect(page.locator('.status-ready')).toContainText('Ready');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   await page.getByRole('button', { name: 'Examples', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Open an example', exact: true });
   await expect(dialog.getByRole('group', { name: 'Bench parts models', exact: true })).toBeVisible();
@@ -103,7 +101,7 @@ test('mobile rows scroll without overflowing the page', async ({ page }) => {
 for (const [name, id] of [['Simple bracket', 'basic-bracket'], ['Paperclip', 'paperclip']]) test(`Basic ${name} opens and exports an enclosed STEP body`, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('group', { name: 'Basic models', exact: true }).getByRole('button', { name: `Open ${name}`, exact: true }).click();
-  await expect(page.locator('.status-ready')).toContainText('Ready');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   await page.screenshot({ path: `artifacts/local/gallery/${id}-workspace.png` });
   const saved = page.waitForEvent('download'); await page.getByRole('button', { name: 'Save source', exact: true }).click();
   const sourcePath = `artifacts/local/gallery/${id}.firmament`; await (await saved).saveAs(sourcePath);

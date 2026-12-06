@@ -31,11 +31,12 @@ test('1440p local IDE shell keeps edit, build, last valid model, terminal, and S
   await page.getByRole('button', { name: 'Build', exact: true }).click();
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   await expect(page.locator('.statusbar')).toContainText('1 definition ');
+  await page.getByRole('button', { name: 'Export ▾', exact: true }).click();
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export STEP', exact: true }).click();
+  await page.getByRole('button', { name: 'Download selected format', exact: true }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('editable-bracket.step');
-  await expect(page.locator('.statusbar')).toContainText('STEP prepared in');
+  await expect(page.locator('.statusbar')).toContainText('Export prepared in');
 
   await replaceEditorSource(page, 'Model Broken { Box Body { Size: [24mm, 18mm, 8mm] }');
   await page.getByRole('button', { name: 'Build', exact: true }).click();

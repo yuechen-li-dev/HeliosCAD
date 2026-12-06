@@ -1,18 +1,18 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import Editor, { loader, type OnMount } from '@monaco-editor/react';
-import * as editorApi from '../../node_modules/monaco-editor/esm/vs/editor/editor.api.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/parameterHints/browser/parameterHints.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/semanticTokens/browser/documentSemanticTokens.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/hover/browser/hoverContribution.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/gotoSymbol/browser/goToCommands.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/format/browser/formatActions.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/comment/browser/comment.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/gotoError/browser/gotoError.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/bracketMatching/browser/bracketMatching.js';
-import '../../node_modules/monaco-editor/esm/vs/editor/contrib/snippet/browser/snippetController2.js';
+import * as editorApi from 'monaco-editor/editor/editor.api';
+import 'monaco-editor/editor/contrib/suggest/browser/suggestController';
+import 'monaco-editor/editor/contrib/parameterHints/browser/parameterHints';
+import 'monaco-editor/editor/contrib/semanticTokens/browser/documentSemanticTokens';
+import 'monaco-editor/editor/contrib/hover/browser/hoverContribution';
+import 'monaco-editor/editor/contrib/gotoSymbol/browser/goToCommands';
+import 'monaco-editor/editor/contrib/format/browser/formatActions';
+import 'monaco-editor/editor/contrib/comment/browser/comment';
+import 'monaco-editor/editor/contrib/find/browser/findController';
+import 'monaco-editor/editor/contrib/folding/browser/folding';
+import 'monaco-editor/editor/contrib/gotoError/browser/gotoError';
+import 'monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching';
+import 'monaco-editor/editor/contrib/snippet/browser/snippetController2';
 import type * as Monaco from 'monaco-editor';
 import EditorWorker from '../../node_modules/monaco-editor/esm/vs/editor/editor.worker.js?worker';
 import type { Diagnostic, ModelSession, SourceReference } from '@aetheris/cad';
@@ -213,6 +213,7 @@ export const SourcePanel = forwardRef<SourcePanelHandle, Props>(function SourceP
     await instance.getAction('editor.action.formatDocument')?.run();
     instance.focus();
   };
+  const formatRef = useRef(formatDocument); formatRef.current = formatDocument;
   useImperativeHandle(ref, () => ({ focusAt, cursor: () => lastCursor.current,
     history: async direction => {
       const document = editor.current?.getModel(); if (!document || disabled) return;
@@ -255,6 +256,9 @@ export const SourcePanel = forwardRef<SourcePanelHandle, Props>(function SourceP
     syncSourceFromProps();
     instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => onRebuildRef.current());
     instance.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.KeyZ, () => setWordWrap(value => !value));
+    // Monaco binds Format Document to Shift+Alt+F on Windows and macOS but Ctrl+Shift+I on Linux; the panel offers
+    // Shift+Alt+F everywhere, refused like the Format button while the editor is disabled.
+    instance.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF, () => void formatRef.current());
     // A self-hosted proportional font can arrive after Monaco's first measurement.
     // Refresh its layout once Inter loads so cursor and wrap positions stay exact.
     void window.document.fonts.load('14px "Inter Variable"').then(() => {

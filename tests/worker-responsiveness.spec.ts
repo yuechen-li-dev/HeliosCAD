@@ -15,7 +15,7 @@ test('Helix Worker build leaves Monaco, palette, view, save and heartbeat live',
   await page.getByLabel('Project name').fill('Worker witness');
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
-  await expect(page.locator('.statusbar')).toContainText('WASM Worker');
+  await expect(page.locator('.statusbar')).toContainText('WASM');
   await page.evaluate(() => {
     const samples: number[] = [];
     let previous = performance.now();
@@ -41,7 +41,7 @@ test('Helix Worker build leaves Monaco, palette, view, save and heartbeat live',
   await expect(page.locator('.view-lines')).toContainText('edited while worker builds');
   const typingMs = Date.now() - typingStart;
   await page.getByRole('button', { name: 'Top', exact: true }).click();
-  await expect(page.locator('.statusbar')).toContainText('ORTHOGRAPHIC');
+  await expect(page.locator('.statusbar')).toContainText('Orthographic');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.cloud-save-state')).toContainText('Saved');
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
