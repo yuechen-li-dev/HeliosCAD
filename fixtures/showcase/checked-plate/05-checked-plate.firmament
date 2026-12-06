@@ -27,7 +27,7 @@ Model CheckedPlate {
     max: [20mm, 15mm, 8mm]
     tolerance: 0.001mm
   }
-  Assert Topology stock { faces: 7; edges: 15; vertices: 12; shells: 1 }
+  Assert Topology stock { faces: 7; edges: 15; vertices: 10; shells: 1 }
   // 40 × 30 × 8 minus the full cylinder of radius 4 mm.
   Assert.Near Volume stock { expected: 9197.87614mm^3; tolerance: 0.001mm^3 }
 }
