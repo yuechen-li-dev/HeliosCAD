@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('Helix Worker build leaves Monaco, palette, view, save and heartbeat live', async ({ page, context }) => {
+test('a long Worker build leaves Monaco, palette, view, save and heartbeat live', async ({ page, context }) => {
   test.setTimeout(240_000);
   const runtimeRequests: string[] = [];
   page.on('request', request => { if (request.url().includes('/aetheris-runtime')) runtimeRequests.push(request.url()); });
@@ -56,19 +56,9 @@ test('Helix Worker build leaves Monaco, palette, view, save and heartbeat live',
   expect(heartbeat.maxGapMs).toBeLessThan(2000);
   expect(paletteMs).toBeLessThan(2000);
   expect(typingMs).toBeLessThan(2000);
-  const currentBuildStarted = Date.now();
-  await page.getByRole('button', { name: '↻ Rebuild' }).click();
-  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
-  const currentBuildMs = Date.now() - currentBuildStarted;
-  await expect(page.locator('.statusbar')).not.toContainText('Out of date');
-  await expect(page.locator('.statusbar')).toContainText('1 definition ');
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export STEP', exact: true }).click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('helix.step');
-  const displayUpdates = await page.evaluate(() => performance.getEntriesByName('helios-display-update').map(item => item.duration));
-  const phaseStatus = await page.locator('[title="Last successful Worker build phases"]').textContent();
+  // The page thread stayed live through a long Worker build; rebuilding and exporting are covered by the build and
+  // export tests.
   if (new URL(page.url()).port === '4174')
     expect(runtimeRequests.some(url => url.includes('/aetheris-runtime-aot/_framework/dotnet.native.'))).toBe(true);
-  console.log('WORKER_HELIX_RESPONSIVENESS', JSON.stringify({ paletteMs, typingMs, staleBuildMs, currentBuildMs, displayUpdates, phaseStatus, ...heartbeat }));
+  console.log('WORKER_HELIX_RESPONSIVENESS', JSON.stringify({ paletteMs, typingMs, staleBuildMs, ...heartbeat }));
 });
