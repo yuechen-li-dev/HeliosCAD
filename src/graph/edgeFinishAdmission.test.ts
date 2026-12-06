@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EdgeFinishAdmission } from '@aetheris/cad';
-import { candidateFor, finishHighlight, finishNotes, finishSummary, finishVerdict, type AdmissionState } from './edgeFinishAdmission';
+import { candidateFor, finishHighlight, finishNotes, finishSummary, finishVerdict, selectionFinishVerdict, type AdmissionState } from './edgeFinishAdmission';
 import { edgeRangeText, edgeSizeProblem } from './AuthoringPanel';
 
 const admission: EdgeFinishAdmission = { revision: 3, kind: 'Fillet', edges: [
@@ -41,5 +41,16 @@ describe('edge finish admission', () => {
     expect(edgeSizeProblem(5, range, 'Radius')).toContain('0.01 mm to 4.2 mm');
     expect(edgeSizeProblem(5, { ...range, maximumIsSearchLimit: true }, 'Radius')).toBeNull();
     expect(edgeSizeProblem(5, null, 'Radius')).toBeNull();
+  });
+});
+
+describe('selection finish verdict', () => {
+  const admission = (admitted: boolean, reason: string | null = null) => ({ status: 'ready' as const,
+    admission: { revision: 1, kind: 'Fillet' as const, body: 'Plate', target: 'leftBore.Entry', admitted, probeMm: admitted ? 0.05 : null, code: admitted ? null : 'X', reason } });
+  it('waits for the trial build, then follows it', () => {
+    expect(selectionFinishVerdict(undefined, 'fillet', 'the entry of leftBore')).toEqual({ enabled: false, note: 'Checking whether the entry of leftBore takes a round…' });
+    expect(selectionFinishVerdict(admission(true), 'fillet', 'the entry of leftBore')).toEqual({ enabled: true, note: null });
+    expect(selectionFinishVerdict(admission(false, 'Too close to the edge.'), 'fillet', 'the entry')).toEqual({ enabled: false, note: 'Too close to the edge.' });
+    expect(selectionFinishVerdict({ status: 'failed', error: 'offline' }, 'fillet', 'the entry').note).toBe('Could not check the entry: offline');
   });
 });

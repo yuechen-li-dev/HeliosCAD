@@ -45,6 +45,8 @@ interface Props extends FeaturePlacementProps {
   measurement?: MeasurementResult | null;
   /** Further selected faces or edges beyond the primary one, highlighted the same way. */
   extraSelections?: readonly { readonly occurrenceId: string; readonly topologyId: string }[];
+  /** Faces the command in progress can act on (`face:N`), tinted so a person sees where to click. */
+  candidateFaces?: ReadonlySet<string> | null;
   showConcepts?: boolean;
   busyMessage?: string | null;
   errorMessage?: string | null;
@@ -293,6 +295,14 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
             });
           }
     }
+    // Where the command in progress can act: tinted like a hover, under any selection.
+    if (value.model && value.candidateFaces?.size)
+      for (const mesh of scene.meshes)
+        for (const range of mesh.definition.ranges ?? [])
+          if (value.candidateFaces.has(String(range.faceId)) && !targeted(range.faceId, mesh.identity.occurrenceId))
+            meshes.push({ ...mesh, definition: { ...mesh.definition, id: mesh.definition.id + ":candidate:" + range.faceId,
+              indices: Array.from(mesh.definition.indices).slice(range.startTriangle * 3, (range.startTriangle + range.triangleCount) * 3) },
+              hovered: true, overlay: true });
     const lines = scene.lines.map((line) => {
       const finishable = finishLit(value.finishHighlight, line.identity.edgeId);
       return {
@@ -482,7 +492,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
   }, []);
   useEffect(() => {
     apply();
-  }, [props.finishHighlight, props.measurement, props.extraSelections, props.pmiStyle, props.pmiAnnotations, props.showConcepts, props.model, props.model?.revision, props.wireframePreview, props.pose, props.selectedEntityId, props.selectedTopologyId, props.selectedOccurrenceId,
+  }, [props.finishHighlight, props.candidateFaces, props.measurement, props.extraSelections, props.pmiStyle, props.pmiAnnotations, props.showConcepts, props.model, props.model?.revision, props.wireframePreview, props.pose, props.selectedEntityId, props.selectedTopologyId, props.selectedOccurrenceId,
     props.theme, props.displayMode, props.viewMode, props.viewCommand, props.aaMode, props.aaDebug,
     inspectionMode, isolatedFaceKey, props.placementGuide]);
   useEffect(() => { setIsolatedFaceKey(""); }, [props.model?.id, props.model?.revision]);

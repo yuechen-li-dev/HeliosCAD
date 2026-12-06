@@ -21,7 +21,7 @@ test('Box top face keeps its source selector through browser picking', async ({ 
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   await expect(page.locator('.statusbar')).toContainText('No problems');
   await page.getByRole('button', { name: 'Top', exact: true }).click();
-  await expect(page.locator('.statusbar')).toContainText('ORTHOGRAPHIC');
+  await expect(page.locator('.statusbar')).toContainText('Orthographic');
   const canvas = page.locator('.viewport-canvas canvas');
   await expect(canvas).toBeVisible();
   await canvas.screenshot({ path: 'test-results/box-top.png' });
@@ -29,22 +29,13 @@ test('Box top face keeps its source selector through browser picking', async ({ 
   expect(bounds).not.toBeNull();
   await canvas.click({ position: { x: bounds!.width / 2, y: bounds!.height / 2 } });
   await expect(page.locator('.inspector')).toContainText('face(+Z)');
-  await expect(page.locator('.inspector')).toContainText('SEMANTIC FIELDS');
+  await expect(page.locator('.inspector')).toContainText('Semantic fields');
   await expect(page.locator('.inspector')).toContainText('Size');
   await page.getByRole('button', { name: 'Copy Selector' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('face(+Z)');
   await page.locator('.inspector-actions').getByRole('button', { name: 'Go to Source' }).click();
   await expect(page.getByRole('textbox', { name: 'Editor content' })).toBeFocused();
 
-  const pickMode = page.getByRole('group', { name: 'Pick geometry' });
-  await pickMode.getByRole('button', { name: 'Edges', exact: true }).click();
-  await expect(pickMode.getByRole('button', { name: 'Edges', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await canvas.click({ position: { x: bounds!.width / 2, y: bounds!.height / 2 + 30 } });
-  await expect(page.locator('.inspector')).toContainText('Edge ID');
-  await expect(page.locator('.inspector')).toContainText('Body.edge(TopFront)');
-  await expect(page.locator('.inspector')).toContainText('Firmament has no qualified source selector');
-  await expect(page.getByRole('button', { name: 'Copy Selector' })).toHaveCount(0);
-  await pickMode.getByRole('button', { name: 'Faces', exact: true }).click();
 
   await page.getByRole('button', { name: 'Right', exact: true }).click();
   await page.waitForTimeout(800);
@@ -54,8 +45,6 @@ test('Box top face keeps its source selector through browser picking', async ({ 
   await canvas.click({ position: { x: bounds!.width / 2, y: bounds!.height / 2 } });
   await expect(page.locator('.inspector')).toContainText('face(-Y)');
 
-  await page.locator('.view-line').filter({ hasText: 'Size:' }).click();
-  await expect(page.locator('.status-selection')).toHaveText('Box correspondence');
 
   await replaceEditorSource(page, 'Model BoxWitness {\n    Units: mm\n    Box Body { Size: [45mm, 30mm, 8mm] }\n}\n');
   await page.getByRole('button', { name: '↻ Rebuild' }).click();

@@ -20,7 +20,7 @@ test('entrypoint initializes React refresh even when the HTML preamble is late',
   expect(errors).toEqual([]);
 });
 
-test('reloads open a working editor and draft in both themes', async ({ page }) => {
+test('reloads open a working editor and draft in both themes', { tag: '@smoke' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await mkdir('artifacts/local/ui-polish', { recursive: true });

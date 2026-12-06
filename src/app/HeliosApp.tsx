@@ -5,7 +5,12 @@ import { AetherisWorkerClient, type BuildResult } from '../sdk/AetherisWorkerCli
 import { assemblySource, bracketSource, emptyModelSource } from '../sdk/samples';
 import { LocalHostControl } from '../desktop/LocalHostControl';
 import { KnotLogo } from '../branding/KnotLogo';
-import { appendCenteredHole, appendFaceDatum, appendHoleWallDiameter, insertBox } from '../commands/sourceAuthoring';
+import { appendFaceDatum, appendHoleWallDiameter, insertBox } from '../commands/sourceAuthoring';
+import { CommandButton, offered, shortcutFor, unavailable as commandUnavailable, type HeliosCommand } from '../commands/commands';
+import { blocked, type Need, type WorkspaceGate } from '../commands/gates';
+import { usePickMode, type PickFilter } from '../viewport/pickMode';
+import { ActionBar } from './ActionBar';
+import { freshSelectionName, isHolePick, keyedHole as findKeyedHole, namedSelection } from '../graph/keyedSelection';
 import { CommandPalette, type PaletteCommand } from '../commands/CommandPalette';
 import { ProjectExplorer } from '../explorer/ProjectExplorer';
 import { Inspector } from '../inspector/Inspector';
@@ -15,7 +20,7 @@ import { matchKind } from 'machinalayout/match';
 import { editorSource, SourcePanel, type SourcePanelHandle } from '../source/SourcePanel';
 import { Viewport } from '../viewport/Viewport';
 import { edgeOperationPreview } from '../viewport/edgeOperationPreview';
-import { finishHighlight, finishNotes, finishSummary, finishVerdict, useEdgeFinishAdmission } from '../graph/edgeFinishAdmission';
+import { finishHighlight, finishNotes, finishSummary, finishVerdict, selectionFinishVerdict, useEdgeFinishAdmission, useSelectionFinishAdmission } from '../graph/edgeFinishAdmission';
 import type { BusyState, DisplayMode, ThemeName, ViewMode } from './types';
 import type { Project } from '../cloud/api';
 import { ModelTree } from '../model-tree/ModelTree';
@@ -44,7 +49,7 @@ import type { ExportFormat, PmiOffsets } from '@aetheris/cad';
 import { ExportPicker } from './ExportPicker';
 import { importedProject, isStep, localFileLimit, localWorkspaceLimit, packProject, sourceFiles, stepTextSha256, unpackProject } from './localProject';
 import { registerRecoverableSource } from './crashRecovery';
-import { LabelPanel } from '../label/LabelPanel';
+import { LabelPanel, type LabelOffer } from '../label/LabelPanel';
 import { labelRefusal } from '../label/feedback';
 import { SelectionCard, useSelectionMeasurement } from '../label/SelectionCard';
 import { allFaces, findFace } from '../label/geometry';
@@ -63,7 +68,7 @@ const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ defau
 
 type UtilityTab = { kind: 'files' } | { kind: 'inspector' } | { kind: 'examples' } | { kind: 'llm' } | { kind: 'version-control' } | { kind: 'tutorial' };
 
-const IMPORTED_PART_NOTE = 'Pick a face to finish its outer rim, or switch to Edges to finish one edge. Use the Label tab for datums, sizes, tolerances and notes.';
+const IMPORTED_PART_NOTE = 'Pick a face to finish its outer rim, or an edge to finish that edge. Use the Label tab for datums, sizes, tolerances and notes.';
 const IMPORTED_FINISH_RUNTIME_NOTE = 'This Aetheris runtime needs an update to finish imported edges or rims. Use the Label tab for datums, sizes, tolerances and notes.';
 
 export function HeliosApp({ project, initialWorkspace, chooseBase = false, onShowcase, onSave, onPublish, onBack, onSignOut }: { project?: Project; initialWorkspace?: WorkspaceProject; chooseBase?: boolean; onShowcase?: () => void; onSave?: (source: string) => Promise<void>; onPublish?: (payload: { expectedRevisionId: string; title: string; description: string; category: string; tags: string[]; previewPngBase64: string }) => Promise<void>; onBack?: () => void; onSignOut?: () => void } = {}) {
@@ -74,7 +79,6 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     chooseBase ? 'graph' : initialWorkspace?.lessonId ? 'source' : readEditorMode(initialWorkspace?.exampleId ? 'graph' : 'source'));
   const [intelliDraft, setIntelliDraft] = useState<{ revision: number; source?: string; node?: string | null } | null>(null);
   const openIntelliDraftRef = useRef<(node?: string | null) => void>(() => {});
-  const shellLayout = useShellLayout(editorMode === 'graph' ? 'graph' : 'source');
   const [model, setModel] = useState<ModelSession | null>(null);
   const [pmiOffsets, setPmiOffsets] = useState<PmiOffsets>({});
   const [showConcepts, setShowConcepts] = useState(false);
@@ -112,12 +116,17 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const latestSubmission = useRef(0);
   const [theme, setTheme] = useTheme();
-  const [displayMode, setDisplayMode] = useState<DisplayMode>('shaded');
-  const [selectionMode, setSelectionMode] = useState<'face' | 'edge'>('face');
-  /** Picking an edge for this finish: admitted edges are lit, a click on one starts authoring. */
-  const [finishPick, setFinishPick] = useState<EdgeFinishKind | null>(null);
+  // Shaded with edges: the default pick takes an edge under the pointer, so edges are drawn.
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('edges');
+  /** What a viewport click picks, and the finish whose edges are being picked (admitted edges are lit, a click on one
+   * starts authoring). */
+  const pickMode = usePickMode();
+  const selectionMode = pickMode.filter;
+  const finishPick = pickMode.finishing;
+  const measuring = pickMode.measuring;
   const [edgeRange, setEdgeRange] = useState<{ readonly edge: string; readonly range: EdgeFinishRange | null; readonly error?: string } | null>(null);
   const finishes = useEdgeFinishAdmission(model);
+  const selectionFinishes = useSelectionFinishAdmission(model);
   const [viewMode, setViewMode] = useState<ViewMode>('perspective');
   const [viewCommand, setViewCommand] = useState('iso-0'); // Parts open in an isometric view; fit follows each new model.
   const [runtimeName, setRuntimeName] = useState('Aetheris');
@@ -140,7 +149,11 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   })), []);
   const sourcePanel = useRef<SourcePanelHandle>(null);
   const [historyState, setHistoryState] = useState({ undo: false, redo: false });
+  const [labelOffer, setLabelOffer] = useState<readonly LabelOffer[]>([]);
+  const [labelChoice, setLabelChoice] = useState<{ id: string; nonce: number } | null>(null);
   const [pendingAuthoring, setPendingAuthoring] = useState<PendingAuthoring | null>(chooseBase ? { action: { kind: 'base' }, node: null, revision: 0 } : null);
+  // Outside the graph, an operation being authored docks its panel beside the viewport instead of switching views.
+  const shellLayout = useShellLayout(editorMode === 'graph' ? 'graph' : 'source', editorMode, !!pendingAuthoring && editorMode !== 'graph');
   const [pendingGraphFields, setPendingGraphFields] = useState(false);
   const graphFieldsPending = useRef(false);
   const onPendingGraphFields = useCallback((pending: boolean) => {
@@ -212,7 +225,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     if (pendingAuthoring || !canLeaveGraphFields()) return;
     if (busy || buildStarted !== null) { pushOutput('Wait for the current operation to finish.'); return; }
     if (outline?.document !== sourceName || outline.revision !== String(sourceRevisionRef.current)) { pushOutput('Updating graph controls; try again when they are ready.'); return; }
-    setEditorMode('graph'); setSideTab('selection');
+    setSideTab('selection');
     setPendingAuthoring({ action, node: inspectedId, revision: sourceRevisionRef.current, mate });
   }
   const runHistory = async (direction: 'undo' | 'redo') => {
@@ -303,14 +316,29 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       if (event.key === 'F1') { event.preventDefault(); setLearnPage('helios/learning.md'); return; }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (onSave) void save(); else downloadSource(); }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'p') { event.preventDefault(); if (!pendingAuthoring && canLeaveGraphFields()) setPaletteOpen(true); }
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); shellLayout.setActionBarOpen(open => !open); }
       if (event.key.toLowerCase() === 'f' && !isTyping(event.target)) setViewCommand(`fit-${Date.now()}`);
-      if (event.key === 'Escape' && !isTyping(event.target) && !paletteOpen && keptPicks.current.length) clearPicks();
+      // A command's letter runs it, as its button would, outside text fields and dialogs.
+      else if (/^[a-z]$/i.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !isTyping(event.target) && !paletteOpen && !intelliDraft
+          && !(event.target instanceof Element && event.target.closest('dialog'))) {
+        const command = shortcutFor(commandsRef.current, event.key, editorMode, gateRef.current);
+        if (command) { event.preventDefault(); command.run(); }
+      }
+      // Esc backs out one step: the finish being picked, then the operation being authored, then the selection.
+      // A dialog (IntelliDraft, the palette) owns its own Esc.
+      if (event.key === 'Escape' && !isTyping(event.target) && !paletteOpen && !intelliDraft && !event.defaultPrevented
+          && !(event.target instanceof Element && event.target.closest('dialog'))) {
+        if (finishPick) pickMode.endFinish();
+        else if (measuring) { pickMode.endMeasure(); if (keptPicks.current.length) clearPicks(); }
+        else if (pendingAuthoring) { setPendingAuthoring(null); setPreviewModel(null); }
+        else if (keptPicks.current.length) clearPicks();
+      }
       if ((event.ctrlKey || event.metaKey) && !isTyping(event.target) && ['z', 'y'].includes(event.key.toLowerCase())) {
         event.preventDefault(); void runHistory(event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo');
       }
     };
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
-  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks]);
+  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick, measuring, intelliDraft, editorMode]);
 
   const save = async () => {
     if (!canLeaveGraphFields()) return;
@@ -346,6 +374,12 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
 
   const select = (entityId: string | null, faceId: string | null = null, selection: SelectionDescription | null = null, options?: { readonly additive: boolean }) => {
     if (!canLeaveGraphFields()) return;
+    // Measuring, a click adds the second face or edge; a third starts a new measurement from it.
+    if (measuring && selection && !options?.additive) {
+      const current = keptPicks.current;
+      const same = (p: SelectionDescription) => p.occurrenceId === selection.occurrenceId && p.faceId === selection.faceId;
+      if (current.length === 1) { if (current.some(same)) return; options = { additive: true }; }
+    }
     if (options?.additive) {
       // Ctrl/Shift-click adds a face or edge, or removes it when already selected; on empty space it keeps the selection.
       if (!selection) return;
@@ -365,7 +399,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   /** Start authoring a finish on one admitted edge, and fetch the sizes it builds at. */
   const beginEdgeFinish = (kind: EdgeFinishKind, edge: SelectionDescription) => {
     const item = palette.find(p => p.id === kind); if (!item) return;
-    setFinishPick(null);
+    pickMode.endFinish();
     const id = edge.faceId;
     setEdgeRange({ edge: id, range: null });
     void finishes.range(kind, id).then(
@@ -378,20 +412,19 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     if (pendingAuthoring || previewModel || !canLeaveGraphFields()) return;
     // A pick starts clean: an edge left selected would hide the lit edges behind its own buttons.
     clearPicks();
-    if (selectionMode !== 'edge') { setSelectionMode('edge'); if (displayMode === 'shaded') setDisplayMode('edges'); }
-    setFinishPick(kind);
+    if (displayMode === 'shaded') setDisplayMode('edges');
+    pickMode.startFinish(kind);
     finishes.load(kind);
   };
   const keptPicks = useRef<SelectionDescription[]>([]); keptPicks.current = picks;
   const removePick = (index: number) => { const next = picks.filter((_, i) => i !== index), first = next[0] ?? null;
     setPicks(next); setSelectedEntityId(first?.semanticEntityId ?? null); setSelectedFaceId(first?.faceId ?? null); setSelectedSelection(first); };
   const clearPicks = () => select(null);
-  const chooseSelectionMode = (mode: 'face' | 'edge') => {
-    if (pendingAuthoring || previewModel || selectionMode === mode || !canLeaveGraphFields()) return;
+  const chooseSelectionMode = (mode: PickFilter) => {
+    if (pendingAuthoring || previewModel || selectionMode === mode && !finishPick && !measuring || !canLeaveGraphFields()) return;
     clearPicks();
-    setFinishPick(null);
-    setSelectionMode(mode);
-    if (mode === 'edge' && displayMode === 'shaded') setDisplayMode('edges');
+    pickMode.choose(mode);
+    if (mode !== 'face' && displayMode === 'shaded') setDisplayMode('edges');
   };
   /** Selects the faces a PMI record targets, in order. */
   const selectBySelectors = (selectors: readonly string[]) => {
@@ -434,7 +467,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   }, [model, selectedEntityId]);
   // Imported PMI also inserts compiler-owned declarations while Source is open.
   useEffect(() => {
-    if (editorMode === 'source' && !model?.mesh.importedAsset) return;
+    // The action bar needs a current outline in Source too.
+    if (editorMode === 'source' && !model?.mesh.importedAsset && !shellLayout.actionBarOpen) return;
     let current = true;
     const timer = setTimeout(() => {
       void runtime.outline(source, sourceName, String(sourceRevision))
@@ -442,7 +476,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         .catch(error => { if (current) setOutlineError(error instanceof Error ? error.message : String(error)); });
     }, 200);
     return () => { current = false; clearTimeout(timer); };
-  }, [editorMode, source, sourceName, sourceRevision, model?.mesh.importedAsset?.sha256]);
+  }, [editorMode, source, sourceName, sourceRevision, model?.mesh.importedAsset?.sha256, shellLayout.actionBarOpen]);
   // Reopen the draft over an existing Profile. Asked fresh: the graph outline is only kept in graph mode.
   // Opens over the document's Profiles (any part, not only drafts made here), or a new draft without one.
   const openIntelliDraft = async (node: string | null = null) => {
@@ -673,9 +707,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   // The kernel's catalog of things to add; every item is proven to build.
   const [palette, setPalette] = useState<readonly PaletteItem[]>([]);
   useEffect(() => {
-    if ((editorMode !== 'graph' && !model?.mesh.importedAsset) || palette.length) return;
+    if ((editorMode !== 'graph' && !model?.mesh.importedAsset && !shellLayout.actionBarOpen) || palette.length) return;
     void runtime.palette().then(result => setPalette(result.items)).catch(() => { /* the canvas works without a palette */ });
-  }, [editorMode, model?.mesh.importedAsset]);
+  }, [editorMode, model?.mesh.importedAsset, shellLayout.actionBarOpen]);
   // The Assembly view of the canvas: the chosen assembly's parts and joints.
   const [pickedAssembly, setPickedAssembly] = useState<string | null>(null);
   // A sampled Motion pose shown in the viewport; null shows the model as built.
@@ -700,14 +734,91 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     onSelect: id => selectGraphNode(id),
     onOpenSource: id => { if (!canLeaveGraphFields()) return; const node = outline?.nodes.find(n => n.id === id); if (node) { setEditorMode('source'); navigateSource({ source: sourceName, start: node.span.start, length: node.span.length, line: 1, column: 1 }); } },
   };
+  // One gate for every command surface: the action bar, the graph inspector, the canvas popover, the palette and the
+  // selection actions all ask it why something cannot run, and say so in the same words.
+  const outlineCurrent = outline?.document === sourceName && outline.revision === String(sourceRevision);
+  const gate: WorkspaceGate = {
+    busy, building: buildStarted !== null, authoring: !!pendingAuthoring || !!previewModel, fieldsPending: pendingGraphFields,
+    modelCurrent: !!model && displayRevision === sourceRevision, outlineCurrent,
+  };
+  const modeling: readonly Need[] = ['calm', 'fields', 'idle', 'outline'];
+  const target = featureTarget(outline, inspectedId);
+  const targetBody = 'body' in target ? target.body : null;
+  const authoredBodyProblem = 'reason' in target ? target.reason
+    : targetBody?.kind === 'InlineStep' ? 'This feature requires an authored body. Pick a STEP edge or face to finish it.' : null;
+  const canPickFinish = !!targetBody && !!model?.mesh.definitions.some(definition =>
+    definition.edges?.some(edge => edge.edgeFinish?.body === targetBody.name));
+  const selectedJoint = assemblyGraph?.joints.find(j => j.id === inspectedId);
+  // The Label workbench's bar is the records the current selection can take, as the Label panel offers them.
+  const labelGroup = (record: string): HeliosCommand['group'] => record === 'Datum' ? 'datum' : record === 'Note' ? 'note'
+    : ['HoleDiameter', 'HoleCallout', 'Distance', 'Dimension', 'Location', 'Recognize'].includes(record) ? 'size' : 'tolerance';
+  const commands: HeliosCommand[] = [
+    ...palette.filter(item => HOLE_TOOLS.includes(item.id)).map((item): HeliosCommand => ({
+      id: item.id, label: item.id === 'hole' ? 'Add hole…' : `${item.label}…`, short: BAR_SHORT[item.id], detail: item.description, group: 'feature',
+      surfaces: BAR_HOLES.includes(item.id) ? ['bar', 'node', 'palette'] : ['node', 'palette'], needs: modeling, reason: authoredBodyProblem,
+      shortcut: item.id === 'hole' ? 'h' : undefined,
+      run: () => beginAuthoring({ kind: 'feature', item }),
+    })),
+    { id: 'pocket', label: 'Pocket…', short: 'Pocket', detail: 'Cut a finite recess from a circle, rectangle or authored Profile.', group: 'feature',
+      surfaces: ['bar', 'node', 'graph', 'palette'], needs: modeling, run: () => beginAuthoring({ kind: 'pocket' }) },
+    { id: 'extrude', label: 'Extrude…', short: 'Extrude', detail: 'Turn a Profile into a body, or edit its extrusion.', group: 'feature',
+      surfaces: ['bar', 'node', 'graph', 'palette'], needs: modeling, shortcut: 'e',
+      reason: outline?.nodes.some(n => n.kind === 'Profile') ? null : 'Start a sketch-based part first.', run: () => beginAuthoring({ kind: 'extrude' }) },
+    { id: 'pattern-editor', label: 'Patterns…', short: 'Patterns', detail: 'Edit keyed layouts, equation laws and mapped recipes.', group: 'feature',
+      surfaces: ['bar', 'node', 'graph', 'palette'], needs: modeling, run: () => beginAuthoring({ kind: 'patternEditor' }) },
+    { id: 'pattern', label: 'Grid seed hole…', detail: 'Repeat a seed hole in a keyed rectangular grid.', group: 'feature',
+      surfaces: ['node', 'graph', 'palette'], needs: modeling,
+      reason: outline?.nodes.some(n => n.kind === 'Hole') ? null : 'Add a hole first.', run: () => beginAuthoring({ kind: 'pattern' }) },
+    { id: 'base', label: 'Replace base…', detail: 'Choose a different base and preview existing features.', group: 'feature',
+      surfaces: ['node', 'graph', 'palette'], needs: modeling, run: () => beginAuthoring({ kind: 'base' }) },
+    ...(['fillet', 'chamfer'] as const).map((kind): HeliosCommand => ({
+      id: `pick-${kind}`, label: kind === 'fillet' ? 'Fillet an edge…' : 'Chamfer an edge…', short: kind === 'fillet' ? 'Fillet edge' : 'Chamfer edge', group: 'finish',
+      detail: `Light the edges that take a ${kind}, then click one to size it.`, surfaces: ['bar', 'node', 'palette'],
+      needs: [...modeling, 'built'], pressed: finishPick === kind, shortcut: kind === 'fillet' ? 'r' : 'c',
+      reason: canPickFinish ? null : authoredBodyProblem ?? (targetBody ? `No edge of ${targetBody.name ?? 'this body'} takes a single-edge ${kind} yet.` : 'Select an authored body with edges to finish.'),
+      run: () => startFinishPick(kind),
+    })),
+    ...palette.filter(item => item.id === 'fillet' || item.id === 'chamfer').sort((a, b) => a.id === 'fillet' ? -1 : b.id === 'fillet' ? 1 : 0).map((item): HeliosCommand => ({
+      id: `rim-${item.id}`, label: item.id === 'chamfer' ? 'Chamfer face rim…' : 'Fillet face rim…', short: item.id === 'chamfer' ? 'Chamfer rim' : 'Fillet rim', detail: item.description, group: 'finish',
+      surfaces: ['bar', 'node', 'palette'], needs: modeling, reason: authoredBodyProblem, run: () => beginAuthoring({ kind: 'feature', item }),
+    })),
+    { id: 'label', label: 'Label…', short: 'Label', detail: 'Datums, sizes, tolerances and notes on the selected faces.', group: 'label',
+      surfaces: ['bar', 'palette'], needs: ['calm', 'fields'], reason: editorMode === 'label' ? 'Labeling is open in the editor.' : null, shortcut: 'l',
+      run: () => setEditorMode('label') },
+    { id: 'new-mate', label: 'New mate…', short: 'Mate', detail: 'Join two parts of the assembly.', group: 'assembly', surfaces: assemblyGraph ? ['bar', 'palette'] : ['palette'],
+      needs: modeling, reason: assemblyGraph ? null : 'Open an assembly first.', run: () => beginAuthoring({ kind: 'mate' }) },
+    { id: 'placement', label: 'Place component…', short: 'Place', detail: 'Edit translation and rotation relative to the parent.', group: 'assembly',
+      surfaces: assemblyGraph ? ['bar', 'node', 'graph', 'palette'] : ['node', 'graph', 'palette'], needs: modeling, reason: assemblyGraph ? null : 'Open an assembly first.',
+      run: () => beginAuthoring({ kind: 'placement' }) },
+    { id: 'mate', label: 'Edit mate…', detail: 'Edit frame endpoints while retaining the mate name, contract and options.', group: 'assembly',
+      surfaces: ['node', 'graph', 'palette'], needs: modeling, reason: selectedJoint?.a && selectedJoint.b ? null : 'Select a mate first.',
+      run: () => { if (selectedJoint?.a && selectedJoint.b) beginAuthoring({ kind: 'mate' }, { kind: selectedJoint.kind, a: selectedJoint.a, b: selectedJoint.b, existing: selectedJoint.id }); } },
+    // Only what this selection can take: the panel lists the rest with their reasons.
+    ...labelOffer.filter(offer => !offer.disabled).map((offer): HeliosCommand => ({
+      id: `label:${offer.id}`, label: offer.title, group: labelGroup(offer.record), surfaces: ['bar'], workbenches: ['label'],
+      needs: ['idle'], reason: offer.disabled, pressed: offer.chosen, icon: labelGroup(offer.record), run: () => setLabelChoice({ id: offer.id, nonce: Date.now() }),
+    })),
+    { id: 'sketch', label: 'New IntelliDraft part…', short: 'Sketch', detail: 'Draw a 2D profile, trace it and extrude it.', group: 'draft',
+      surfaces: ['bar', 'graph', 'palette'], needs: ['fields', 'idle'], shortcut: 'k', run: newIntelliDraft },
+    { id: 'measure', label: 'Measure', short: 'Measure', detail: 'Click two faces or edges: distance, angle or diameter between them.', group: 'inspect',
+      surfaces: ['bar', 'palette'], workbenches: ['graph', 'source', 'label'], needs: ['built'], pressed: measuring, shortcut: 'm',
+      reason: pendingAuthoring ? 'Finish or cancel the operation in progress first.' : null,
+      run: () => {
+        if (measuring) { pickMode.endMeasure(); return; }
+        if (!canLeaveGraphFields()) return;
+        clearPicks(); pickMode.startMeasure();
+      } },
+  ];
+  const commandsRef = useRef(commands); commandsRef.current = commands;
+  const gateRef = useRef(gate); gateRef.current = gate;
   const graphAuthoring = () => {
-    if (busy || buildStarted !== null || pendingAuthoring || pendingGraphFields || !outline || outline.document !== sourceName || outline.revision !== String(sourceRevision)) return null;
-    const target = featureTarget(outline, inspectedId);
+    if (blocked(gate, modeling) || !outline) return null;
     return {
-      actions: constructionActions(),
+      actions: offered(commands, 'graph').map(command => ({ id: command.id, label: command.label, description: command.detail ?? '',
+        reason: commandUnavailable(command, gate) ?? undefined, run: command.run })),
       palette: [...documentFeatures(), ...palette],
-      featureTarget: 'body' in target ? { body: target.body.name ?? target.body.id } : target,
-      unavailable: (item: PaletteItem) => 'body' in target && target.body.kind === 'InlineStep' && item.placement === 'feature'
+      featureTarget: targetBody ? { body: targetBody.name ?? targetBody.id } : 'reason' in target ? target : { reason: '' },
+      unavailable: (item: PaletteItem) => targetBody?.kind === 'InlineStep' && item.placement === 'feature'
         ? (item.id === 'fillet' || item.id === 'chamfer' ? 'Pick a STEP edge or face in the viewport to start a finish.'
           : 'This feature requires an authored body.')
         : item.requiresEmptyModel ? null : paletteUnavailable(item, outline, inspectedId),
@@ -716,7 +827,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         if (item.requiresEmptyModel) { beginAuthoring({ kind: 'base', baseId: item.id }); return; }
         const operation = paletteOperation(item, outline, inspectedId);
         if ('reason' in operation) { pushOutput(operation.reason); return; }
-        const where = operation.kind === 'insertFeature' && 'body' in target ? ` on ${target.body.name}` : '';
+        const where = operation.kind === 'insertFeature' && targetBody ? ` on ${targetBody.name}` : '';
         void structuralEdit([operation], { nodeId: inspectedId ?? '', label: `Added ${item.label} ${'name' in operation ? operation.name ?? '' : ''}${where}` })
           .then(refused => { if (refused) pushOutput(`Add refused · ${refused}`); });
       },
@@ -726,23 +837,6 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       },
     };
   };
-  function constructionActions(): import('../graph/GraphPanel').GraphAction[] {
-    return [
-      { id: 'base', label: 'Replace base…', description: 'Choose a different base and preview existing features.', run: () => beginAuthoring({ kind: 'base' }) },
-      { id: 'pocket', label: 'Pocket…', description: 'Cut a finite recess from a circle, rectangle or authored Profile.', run: () => beginAuthoring({ kind: 'pocket' }) },
-      { id: 'pattern-editor', label: 'Patterns…', description: 'Edit keyed layouts, equation laws and mapped recipes.', run: () => beginAuthoring({ kind: 'patternEditor' }) },
-      { id: 'pattern', label: 'Grid seed hole…', description: 'Repeat a seed hole in a keyed rectangular grid.', run: () => beginAuthoring({ kind: 'pattern' }),
-        reason: outline?.nodes.some(n => n.kind === 'Hole') ? undefined : 'Add a hole first.' },
-      { id: 'extrude', label: 'Extrude…', description: 'Turn a Profile into a body, or edit its extrusion.', run: () => beginAuthoring({ kind: 'extrude' }),
-        reason: outline?.nodes.some(n => n.kind === 'Profile') ? undefined : 'Start a sketch-based part first.' },
-      { id: 'sketch', label: 'New IntelliDraft part…', description: 'Draw a 2D profile, trace it and extrude it.', run: newIntelliDraft },
-      { id: 'placement', label: 'Place component…', description: 'Edit translation and rotation relative to the parent.', run: () => beginAuthoring({ kind: 'placement' }), reason: assemblyGraph ? undefined : 'Open an assembly first.' },
-      { id: 'mate', label: 'Edit mate…', description: 'Edit frame endpoints while retaining the mate name, contract and options.', run: () => {
-        const joint = assemblyGraph?.joints.find(j => j.id === inspectedId);
-        if (joint?.a && joint.b) beginAuthoring({ kind: 'mate' }, { kind: joint.kind, a: joint.a, b: joint.b, existing: joint.id });
-      }, reason: assemblyGraph?.joints.some(j => j.id === inspectedId) ? undefined : 'Select a mate first.' },
-    ];
-  }
   const importedOnly = !!outline?.nodes.some(n => n.kind === 'InlineStep')
     && !outline.nodes.some(n => ['Box', 'Cylinder', 'Extrude', 'Compose', 'Revolve', 'Loft', 'Sweep'].includes(n.kind));
   const importedFinishSupported = supportsImportedFinish(semanticSchema);
@@ -751,7 +845,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const beginImportedFinish = (kind: EdgeFinishKind) => {
     const item = palette.find(candidate => candidate.id === kind);
     if (!item || !importedTarget) return;
-    setFinishPick(null);
+    pickMode.endFinish();
     const kindName = kind === 'fillet' ? 'Fillet' : 'Chamfer';
     const target = importedTarget.topology === 'Edge' ? 'SingleEdge' : 'Boundary';
     const size = kind === 'fillet' ? 'Radius' : 'Distance';
@@ -761,52 +855,123 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         + ' Target: ' + target + ' ' + size + ': 0.1mm Clearance: 0.1mm }',
     } });
   };
+  /** The selected graph node's commands, drawn in its inspector: its body's features and finishes, then what applies to its kind. */
   const contextActions = () => {
     const node = outlineNode(outline, inspectedId);
-    const target = featureTarget(outline, inspectedId);
     const ids = node?.occurrence && ['Part', 'Assembly', 'Subassembly'].includes(node.kind) ? ['placement']
       : node?.kind === 'Mate' || node?.kind === 'Interface' && node.parentId ? ['mate']
       : node && ['Pattern', 'Points', 'Series', 'Linear', 'Stations', 'Function'].includes(node.kind) ? ['pattern-editor']
       : node?.kind === 'Profile' ? ['extrude', 'pocket'] : node?.kind === 'Hole' ? ['pattern']
       : node && ['Box', 'Cylinder', 'Extrude', 'Compose'].includes(node.kind) ? ['base', 'pocket'] : [];
-    const updating = outline?.document !== sourceName || outline.revision !== String(sourceRevision);
-    const canPickFinish = 'body' in target && model?.mesh.definitions.some(definition =>
-      definition.edges?.some(edge => edge.edgeFinish?.body === target.body.name));
-    if ('body' in target && target.body.kind === 'InlineStep')
+    if (targetBody?.kind === 'InlineStep') {
+      const reason = blocked(gate, ['idle', 'outline']);
       return <div className="node-construction-actions">
         <p className="imported-part-note" role="note">{importedFinishSupported ? IMPORTED_PART_NOTE : IMPORTED_FINISH_RUNTIME_NOTE}</p>
         {importedFinishSupported && <div className="node-feature-actions">
-          <button disabled={updating || !!busy || buildStarted !== null} onClick={() => chooseSelectionMode('edge')}>Pick edge…</button>
-          <button disabled={updating || !!busy || buildStarted !== null} onClick={() => chooseSelectionMode('face')}>Pick face rim…</button>
+          <button disabled={!!reason} title={reason ?? undefined} onClick={() => chooseSelectionMode('edge')}>Pick edge…</button>
+          <button disabled={!!reason} title={reason ?? undefined} onClick={() => chooseSelectionMode('face')}>Pick face rim…</button>
         </div>}
       </div>;
-    return <div className="node-construction-actions">{updating && <small role="status">Updating graph controls…</small>}{'body' in target && <div className="node-feature-actions" aria-label={`Features on ${target.body.name}`}>
-      <small>On {target.body.name}</small>
-      {palette.filter(item => ['hole', 'hole-blind', 'counterbore', 'countersink'].includes(item.id)).map(item =>
-        <button key={item.id} disabled={!!busy || buildStarted !== null || updating} title={item.description} onClick={() => beginAuthoring({ kind: 'feature', item })}>
-          {item.id === 'hole' ? 'Add hole…' : `${item.label}…`}</button>)}
-      {canPickFinish && (['fillet', 'chamfer'] as const).map(kind =>
-        <button key={`pick-${kind}`} disabled={!!busy || buildStarted !== null || updating || pendingGraphFields || displayRevision !== sourceRevision}
-          aria-pressed={finishPick === kind}
-          title={`Light the edges that take a ${kind}, then click one to size it.`} onClick={() => startFinishPick(kind)}>
-          {kind === 'fillet' ? 'Fillet an edge…' : 'Chamfer an edge…'}</button>)}
-      {palette.filter(item => item.id === 'chamfer' || item.id === 'fillet').map(item =>
-        <button key={item.id} disabled={!!busy || buildStarted !== null || updating} title={item.description} onClick={() => beginAuthoring({ kind: 'feature', item })}>
-          {item.id === 'chamfer' ? 'Chamfer face rim…' : 'Fillet face rim…'}</button>)}
-    </div>}{constructionActions().filter(a => ids.includes(a.id)).map(a =>
-      <button key={a.id} disabled={!!a.reason || !!busy || buildStarted !== null || updating} title={a.reason ?? a.description} onClick={a.run}>{a.label}</button>)}</div>;
+    }
+    const nodeCommands = offered(commands, 'node');
+    const onBody = nodeCommands.filter(command => command.group === 'feature' && HOLE_TOOLS.includes(command.id) || command.group === 'finish')
+      .filter(command => !command.id.startsWith('pick-') || canPickFinish);
+    return <div className="node-construction-actions">{!outlineCurrent && <small role="status">Updating graph controls…</small>}
+      {targetBody && <div className="node-feature-actions" aria-label={`Features on ${targetBody.name}`}>
+        <small>On {targetBody.name}</small>
+        {onBody.map(command => <CommandButton key={command.id} command={command} gate={gate} />)}
+      </div>}
+      {nodeCommands.filter(command => ids.includes(command.id)).map(command => <CommandButton key={command.id} command={command} gate={gate} />)}</div>;
   };
-  const selectedEdgeActions = () => {
+  // A picked hole wall made by a keyed Pattern: the reference a Firmament Selection can name (`mounts.left`), and the
+  // Selection already naming it. Asked of the language service once per pick and revision.
+  const [keyedHole, setKeyedHole] = useState<{ entity: string; reference: string; patternNode: string; revision: number } | null>(null);
+  const [selectionNameDraft, setSelectionNameDraft] = useState('');
+  const pickedHole = picks.length === 1 && isHolePick(picks[0]) ? picks[0] : null;
+  useEffect(() => {
+    if (!pickedHole || !outlineCurrent) { setKeyedHole(null); return; }
+    let current = true;
+    const revision = sourceRevision, entity = pickedHole.semanticEntityId;
+    void runtime.patterns(source, sourceName, String(revision)).then(projection => {
+      if (!current) return;
+      const found = findKeyedHole(projection, entity);
+      setKeyedHole(found ? { entity, ...found, revision } : null);
+      if (found) setSelectionNameDraft(freshSelectionName(source, found.reference));
+    }).catch(() => { if (current) setKeyedHole(null); });
+    return () => { current = false; };
+  }, [pickedHole?.semanticEntityId, pickedHole?.faceId, outlineCurrent, sourceRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keyedSelection = keyedHole && keyedHole.revision === sourceRevision && pickedHole?.semanticEntityId === keyedHole.entity
+    ? { reference: keyedHole.reference, patternNode: keyedHole.patternNode, name: namedSelection(source, keyedHole.reference) } : null;
+  // A hole a Pattern made has no declaration of its own: its source is the Pattern that made it.
+  const patternSource = (() => {
+    const span = keyedSelection && !selectedSelection?.source ? outline?.nodes.find(node => node.id === keyedSelection.patternNode)?.span : undefined;
+    if (!span) return null;
+    const before = source.slice(0, span.start).split('\n');
+    return { source: sourceName, line: before.length, column: before.at(-1)!.length + 1, start: span.start, length: span.length };
+  })();
+  const nameKeyedSelection = () => {
+    if (!keyedSelection) return;
+    const name = selectionNameDraft.trim();
+    if (!/^[A-Za-z_]\w*$/.test(name)) { pushOutput(`Name refused · ${name || 'An empty name'} is not a name: use letters, digits and _.`); return; }
+    if (new RegExp(`\\b${name}\\b`).test(source)) { pushOutput(`Name refused · ${name} is already used in this file.`); return; }
+    // Declared in the Model right after the body that makes the hole, before anything that uses it.
+    const host = outline?.nodes.find(node => node.id === keyedSelection.patternNode)?.parentId ?? null;
+    const parent = bodyParent(outline, host);
+    if (!parent) { pushOutput('Name refused · there is no Model to hold the Selection.'); return; }
+    const after = host && outline?.nodes.some(node => node.id === host && node.parentId === parent) ? host : undefined;
+    void structuralEdit([{ kind: 'insertDeclaration', parent, ...(after ? { after } : {}), source: `Selection ${name} = ${keyedSelection.reference}` }],
+      { nodeId: parent, label: `Named the hole ${keyedSelection.reference} as the Selection ${name}`, select: null })
+      .then(refused => { if (refused) pushOutput(`Name refused · ${refused}`); });
+  };
+  // A named keyed hole's entry round is offered only when a trial build of it succeeds, as a picked edge's finish is.
+  const keyedHost = keyedSelection ? outline?.nodes.find(node => node.id === outline.nodes.find(n => n.id === keyedSelection.patternNode)?.parentId)?.name ?? null : null;
+  const entryTarget = keyedSelection?.name ? `${keyedSelection.name}.Entry` : null;
+  useEffect(() => {
+    if (keyedHost && entryTarget && outlineCurrent && !previewModel) selectionFinishes.load('fillet', keyedHost, entryTarget);
+  }, [keyedHost, entryTarget, outlineCurrent, !!previewModel, selectionFinishes.load]); // eslint-disable-line react-hooks/exhaustive-deps
+  const entryVerdict = keyedHost && entryTarget && keyedSelection?.name
+    ? selectionFinishVerdict(selectionFinishes.state('fillet', keyedHost, entryTarget), 'fillet', `the entry of ${keyedSelection.name}`) : null;
+  const roundKeyedEntry = () => {
+    const item = palette.find(candidate => candidate.id === 'fillet');
+    if (!item || !keyedSelection?.name || !keyedHost || !entryTarget || !entryVerdict?.enabled) return;
+    setEdgeRange({ edge: entryTarget, range: null });
+    void selectionFinishes.range('fillet', keyedHost, entryTarget).then(
+      range => setEdgeRange(r => r?.edge === entryTarget ? { edge: entryTarget, range } : r),
+      (error: unknown) => setEdgeRange(r => r?.edge === entryTarget ? { edge: entryTarget, range: null, error: error instanceof Error ? error.message : String(error) } : r));
+    beginAuthoring({ kind: 'feature', selection: { name: keyedSelection.name, reference: keyedSelection.reference }, item: { ...item, nameStem: 'EntryRound',
+      source: `EdgeFinish<Fillet> EntryRound { target: ${keyedSelection.name}.Entry; radius: 0.5mm }` } });
+  };
+  // While a hole waits for its face, the faces that take one are tinted.
+  const holeCandidates = useMemo(() => !placingHole || placementGuide || previewModel || !model ? null
+    : new Set(model.mesh.definitions.flatMap(definition => (definition.ranges ?? []).filter(range => range.support).map(range => String(range.faceId)))),
+  [placingHole, !!placementGuide, !!previewModel, model]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The step the operation in progress waits for, in the viewport where it is done. */
+  const stepPrompt = () => {
+    if (measuring && !pendingAuthoring) return picks.length === 0 ? 'Click a face or edge to measure from · Esc ends measuring'
+      : picks.length === 1 ? 'Click a second face or edge to measure to · Esc ends measuring'
+      : 'Click another face or edge to start a new measurement · Esc ends measuring';
+    if (!pendingAuthoring || previewModel && !placingHole) return null;
+    if (placingHole) return placementGuide
+      ? 'Drag the gold ring to move the hole, or type its center in the panel. Apply when the preview is ready · Esc cancels'
+      : holeCandidates?.size ? 'Click a tinted face to place the hole · Esc cancels'
+      : 'Choose the face and center in the panel; no face of this body takes a hole by clicking · Esc cancels';
+    if (pendingAuthoring.action.kind === 'feature' && (pendingAuthoring.action.edge || pendingAuthoring.action.importedFinish || pendingAuthoring.action.selection))
+      return 'Set the size in the panel; the gold preview follows · Esc cancels';
+    return null;
+  };
+  /** What applies to the viewport selection: a hole on a picked face, a finish on a picked edge or imported rim, or the
+   * finish being picked. Drawn in one place, at the action bar's edge of the viewport. */
+  const selectionActions = () => {
+    if (measuring && !pendingAuthoring) return <div className="edge-feature-actions" role="group" aria-label="Measuring">
+      <button onClick={() => pickMode.endMeasure()}>Done</button>
+    </div>;
     if (editorMode === 'label' || pendingAuthoring) return null;
     if (importedOnly && selectedSelection) {
       const label = selectedSelection.topologyKind === 'Edge' ? 'edge' : 'face rim';
       const reason = !importedFinishSupported ? IMPORTED_FINISH_RUNTIME_NOTE
         : picks.length !== 1 ? 'Click one edge or face without Ctrl or Shift.'
-        : displayRevision !== sourceRevision ? 'Build the current source before finishing the selection.'
-        : pendingGraphFields ? 'Apply or discard the current graph edits first.'
-        : busy || buildStarted !== null || outline?.document !== sourceName || outline.revision !== String(sourceRevision)
-          ? 'Wait for the current build to finish.'
-          : !importedTarget ? 'Pick an original STEP edge or face. To resize an existing finish, select it in Graph.' : null;
+        : blocked(gate, ['fields', 'idle', 'built', 'outline'])
+          ?? (!importedTarget ? 'Pick an original STEP edge or face. To resize an existing finish, select it in Graph.' : null);
       return <div className="edge-feature-actions" role="group" aria-label={label === 'edge' ? 'Selected edge actions' : 'Selected face rim actions'}>
         {importedTarget && <small className="selected-edge-kind">STEP {label} {importedTarget.entity}</small>}
         {(['fillet', 'chamfer'] as const).map(kind => <button key={kind} disabled={!!reason || !palette.some(item => item.id === kind)}
@@ -815,18 +980,37 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         {reason && <small className="edge-finish-notes">{reason}</small>}
       </div>;
     }
+    if (keyedSelection) {
+      const reason = blocked(gate, [...modeling, 'built']);
+      const entryNote = !reason && keyedSelection.name ? entryVerdict?.note ?? null : null;
+      return <div className="edge-feature-actions" role="group" aria-label="Selected hole actions">
+        <small className="selected-edge-kind">Hole {keyedSelection.reference}{keyedSelection.name ? ` · Selection ${keyedSelection.name}` : ''}</small>
+        {keyedSelection.name
+          ? <button disabled={!!reason || !entryVerdict?.enabled || !palette.some(item => item.id === 'fillet')} title={reason ?? entryNote ?? `Round the entry of ${keyedSelection.name}`} onClick={roundKeyedEntry}>Round hole entry…</button>
+          : <form className="selection-name" onSubmit={event => { event.preventDefault(); nameKeyedSelection(); }}>
+              <input aria-label="Selection name" value={selectionNameDraft} spellCheck={false} onChange={event => setSelectionNameDraft(event.target.value)} />
+              <button type="submit" disabled={!!reason} title={reason ?? `Declare Selection ${selectionNameDraft} = ${keyedSelection.reference}; finishes and labels can then follow it`}>Name selection</button>
+            </form>}
+        <button disabled={!!blocked(gate, ['calm', 'fields'])} title="Open Label with this hole selected and its diameter chosen"
+          onClick={() => { if (!canLeaveGraphFields()) return; setEditorMode('label'); setLabelChoice({ id: 'diameter', nonce: Date.now() }); }}>Label diameter…</button>
+        {(reason ?? entryNote) && <small className="edge-finish-notes">{reason ?? entryNote}</small>}
+      </div>;
+    }
     if (finishPick && selectedSelection?.topologyKind !== 'Edge')
       return <div className="edge-feature-actions" role="group" aria-label="Edge finish picking">
         <small role="status">{finishSummary(finishPick, finishes.state(finishPick))}</small>
-        <button onClick={() => setFinishPick(null)}>Done</button>
+        <button onClick={() => pickMode.endFinish()}>Done</button>
       </div>;
+    if (picks.length === 1 && selectedSelection?.support && selectedSelection.topologyKind !== 'Edge') {
+      const reason = blocked(gate, [...modeling, 'built']) ?? (palette.some(p => p.id === 'hole') ? null : 'Holes are not available in this runtime.');
+      return <button className="face-feature-action" disabled={!!reason} title={reason ?? 'Place a hole on this face'} onClick={() => {
+        const item = palette.find(p => p.id === 'hole'); if (item) beginAuthoring({ kind: 'feature', item });
+      }}>Add hole on selected face</button>;
+    }
     if (selectedSelection?.topologyKind !== 'Edge') return null;
     const edge = selectedSelection.edgeFinish;
     const unavailable = picks.length !== 1 ? 'Click one edge without Ctrl or Shift to replace the selection.'
-      : displayRevision !== sourceRevision ? 'Build the current source before finishing an edge.'
-      : pendingGraphFields ? 'Apply or discard the current graph edits first.'
-      : busy || buildStarted !== null || outline?.document !== sourceName || outline.revision !== String(sourceRevision) ? 'Wait for the current build to finish.'
-      : '';
+      : blocked(gate, ['fields', 'idle', 'built', 'outline']) ?? '';
     // Each button follows the runtime's trial build of that finish on this edge, so a lit button builds.
     const verdicts = (['fillet', 'chamfer'] as const).map(kind => ({ kind, ...finishVerdict(finishes.state(kind), selectedSelection.faceId, kind) }));
     const notes = unavailable ? [unavailable] : edge
@@ -840,7 +1024,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           onClick={() => beginEdgeFinish(kind, selectedSelection)}>
           {kind === 'fillet' ? 'Fillet selected edge' : 'Chamfer selected edge'}</button>;
       })}
-      {finishPick && <button onClick={() => setFinishPick(null)}>Done</button>}
+      {finishPick && <button onClick={() => pickMode.endFinish()}>Done</button>}
       {notes.length > 0 && <small className="edge-finish-notes">{notes.map(note => <span key={note}>{note}</span>)}</small>}
     </div>;
   };
@@ -976,10 +1160,6 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     } catch (error) { setDiagnostics([toDiagnostic(error, 'HELIOS-EXAMPLE')]); }
     finally { setOpeningExample(null); }
   };
-  const addHole = () => {
-    try { const target = model?.tree.nodes.find(node => ['Box', 'Part'].includes(node.kind))?.name ?? 'Body'; editSource(appendCenteredHole(source, target)); }
-    catch (error) { setDiagnostics([toDiagnostic(error, 'HELIOS-AUTHOR')]); }
-  };
   const addBox = () => {
     try { const cursor = sourcePanel.current?.cursor() ?? -1; const result = insertBox(source, cursor < 0 ? source.lastIndexOf('}') : cursor); editSource(result.source); requestAnimationFrame(() => sourcePanel.current?.focusAt({ source: sourceName, start: result.selection, length: 4, line: 1, column: 1 })); }
     catch (error) { setDiagnostics([toDiagnostic(error, 'HELIOS-AUTHOR')]); }
@@ -1017,7 +1197,6 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       const entry = semanticSchema?.constructs.find(item => item.id === kind)?.entry;
       return entry ? [{ id: `new-${kind.toLowerCase()}`, label: `New ${kind} model`, detail: `Open the Aetheris ${kind} entry template`, run: () => newDocument(entry, `${kind.toLowerCase()}.firmament`) }] : [];
     }),
-    { id: 'insert-hole', label: 'Insert Hole', detail: 'Append a centered through hole', run: addHole },
     { id: 'rebuild', label: 'Rebuild model', detail: 'Ctrl+Enter', run: () => void rebuildSource() },
     { id: 'format', label: 'Format document', detail: 'Shift+Alt+F · Aetheris formatter', run: () => { setEditorMode('source'); void sourcePanel.current?.formatDocument(); } },
     ...(model ? [{ id: 'export', label: 'Export model…', run: () => setExportOpen(true) }] : []),
@@ -1026,8 +1205,25 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     { id: 'new', label: 'New Firmament file', detail: 'Start a new single-file model', run: () => loadSample('new') },
     { id: 'assembly', label: 'Open assembly example', run: () => loadSample('assembly') },
     { id: 'source', label: 'Go to source', run: goToSource },
-    ...(['front', 'top', 'bottom', 'right', 'iso', 'fit', 'fitselection'] as const).map(view => ({ id: view, label: `${view === 'iso' ? 'Isometric' : view === 'fitselection' ? 'Fit selection' : view[0].toUpperCase() + view.slice(1)} view`, run: () => view === 'fit' || view === 'fitselection' ? setViewCommand(`${view}-${Date.now()}`) : namedView(view) }))
+    ...(['front', 'top', 'bottom', 'right', 'iso', 'fit', 'fitselection'] as const).map(view => ({ id: view, label: `${view === 'iso' ? 'Isometric' : view === 'fitselection' ? 'Fit selection' : view[0].toUpperCase() + view.slice(1)} view`, run: () => view === 'fit' || view === 'fitselection' ? setViewCommand(`${view}-${Date.now()}`) : namedView(view) })),
+    { id: 'action-bar', label: shellLayout.actionBarOpen ? 'Hide modeling commands' : 'Show modeling commands', detail: 'The action bar under the viewport · Ctrl+Shift+B', run: () => shellLayout.setActionBarOpen(open => !open) },
+    ...offered(commands, 'palette').map(command => ({ id: command.id, label: command.label, detail: command.detail, unavailable: commandUnavailable(command, gate), run: command.run })),
   ];
+
+  const authoringPanel = pendingAuthoring && outline ? <AuthoringPanel pending={pendingAuthoring} source={source} sourceName={sourceName} outline={outline} palette={palette} schema={semanticSchema}
+              runtime={runtime} assembly={assemblyGraph} jointKinds={jointKinds} selection={selectedSelection} placementRef={placementActions} onPlacementGuide={setPlacementGuide}
+              edgeRange={edgeRange}
+              documents={projectDocuments.current} root={projectRoot.current ?? sourceName} onCancel={() => setPendingAuthoring(null)}
+              onPreview={setPreviewModel} onSketch={newIntelliDraft}
+              onInspect={id => { setPendingAuthoring(null); selectGraphNode(id); }}
+              onApply={(result, label) => {
+                if (pendingAuthoring.revision !== sourceRevisionRef.current) { pushOutput('Source changed; prepare the edit again.'); setPendingAuthoring(null); return; }
+                setPendingAuthoring(null); setPreviewModel(null);
+                if (!result.changed) { const target = featureTarget(outline, pendingAuthoring.node); if ('body' in target) selectGraphNode(target.body.id); return; }
+                pendingGraphSelection.current = result.nodes.at(-1) ?? pendingAuthoring.node;
+                applyGraphChange({ ...result.edit, before: source.slice(result.edit.start, result.edit.start + result.edit.length), next: result.text },
+                  { nodeId: result.nodes.at(-1) ?? pendingAuthoring.node ?? '', field: null, label, warnings: result.warnings });
+              }} /> : null;
 
   const documentControlsBlocked = pendingGraphFields || !!pendingAuthoring || importingStep;
   const documentControlsHint = pendingAuthoring ? 'Apply or cancel the current preview first.'
@@ -1053,7 +1249,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <LocalHostControl />
         <button className="palette-trigger" disabled={documentControlsBlocked} title={documentControlsHint} onClick={() => setPaletteOpen(true)}>⌕ <span>Command palette</span><kbd>Ctrl+Shift+P</kbd></button>
       </div>
-      <div className="top-actions"><button title="Tutorials and Firmament reference · F1" onClick={() => setLearnPage('helios/learning.md')}>Learn</button><button title="Toggle utility dock" aria-label="Toggle utility dock" aria-pressed={shellLayout.utilityOpen} onClick={() => shellLayout.setUtilityOpen(value => !value)}>▥</button><select aria-label="Theme" value={theme} onChange={event => setTheme(event.target.value as ThemeName)}><option value="bronze-age">Bronze Age</option><option value="apollonia">Apollonia</option></select></div>
+      <div className="top-actions"><button title="Tutorials and Firmament reference · F1" onClick={() => setLearnPage('helios/learning.md')}>Learn</button><button title="Show or hide the modeling commands under the viewport · Ctrl+Shift+B" aria-label="Toggle modeling commands" aria-pressed={shellLayout.actionBarOpen} onClick={() => shellLayout.setActionBarOpen(open => !open)}>▤</button><button title="Toggle utility dock" aria-label="Toggle utility dock" aria-pressed={shellLayout.utilityOpen} onClick={() => shellLayout.setUtilityOpen(value => !value)}>▥</button><select aria-label="Theme" value={theme} onChange={event => setTheme(event.target.value as ThemeName)}><option value="bronze-age">Bronze Age</option><option value="apollonia">Apollonia</option></select></div>
       <input ref={fileInput} hidden type="file" multiple accept=".firmament,.firmasm,.step,.stp,.zip" onChange={async event => {
         const files = Array.from(event.target.files ?? []); if (!files.length) return;
         event.target.value = '';
@@ -1109,7 +1305,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     <main className={`workspace ${shellLayout.utilityOpen ? '' : 'utility-collapsed'} ${shellLayout.bottomOpen ? '' : 'bottom-collapsed'}`} ref={shellLayout.ref}>
         <div className="editor-pane" style={shellLayout.place('editor')}>
         <div className="editor-mode"><div className="segmented" role="tablist" aria-label="Editing view">
-          <button role="tab" aria-selected={editorMode === 'graph'} className={editorMode === 'graph' ? 'active' : ''} onClick={() => setEditorMode('graph')}>Graph</button>
+          <button role="tab" disabled={!!pendingAuthoring && editorMode !== 'graph'} title={pendingAuthoring && editorMode !== 'graph' ? 'Apply or cancel the current preview first' : undefined} aria-selected={editorMode === 'graph'} className={editorMode === 'graph' ? 'active' : ''} onClick={() => setEditorMode('graph')}>Graph</button>
           <button role="tab" disabled={!!pendingAuthoring || pendingGraphFields} title={pendingGraphFields ? 'Apply or discard graph field edits first' : undefined} aria-selected={editorMode === 'source'} className={editorMode === 'source' ? 'active' : ''} onClick={() => setEditorMode('source')}>Source</button>
           <button role="tab" disabled={!!pendingAuthoring || pendingGraphFields} title={pendingGraphFields ? 'Apply or discard graph field edits first' : 'Annotate the part: datums, sizes, tolerances'} aria-selected={editorMode === 'label'} className={editorMode === 'label' ? 'active' : ''} onClick={() => setEditorMode('label')}>Label</button>
         </div></div>
@@ -1117,20 +1313,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           onSelect={(unitId, row, graph) => selectFromGraph(unitId, row, graph)} onOpenSource={(unitId, row, graph) => openFromGraph(unitId, row, graph)}
           authoring={graphAuthoring()} assembly={assemblyView()}
           inspector={<div className="graph-side">
-            {pendingAuthoring && outline ? <AuthoringPanel pending={pendingAuthoring} source={source} sourceName={sourceName} outline={outline} palette={palette} schema={semanticSchema}
-              runtime={runtime} assembly={assemblyGraph} jointKinds={jointKinds} selection={selectedSelection} placementRef={placementActions} onPlacementGuide={setPlacementGuide}
-              edgeRange={edgeRange}
-              documents={projectDocuments.current} root={projectRoot.current ?? sourceName} onCancel={() => setPendingAuthoring(null)}
-              onPreview={setPreviewModel} onSketch={newIntelliDraft}
-              onInspect={id => { setPendingAuthoring(null); selectGraphNode(id); }}
-              onApply={(result, label) => {
-                if (pendingAuthoring.revision !== sourceRevisionRef.current) { pushOutput('Source changed; prepare the edit again.'); setPendingAuthoring(null); return; }
-                setPendingAuthoring(null); setPreviewModel(null);
-                if (!result.changed) { const target = featureTarget(outline, pendingAuthoring.node); if ('body' in target) selectGraphNode(target.body.id); return; }
-                pendingGraphSelection.current = result.nodes.at(-1) ?? pendingAuthoring.node;
-                applyGraphChange({ ...result.edit, before: source.slice(result.edit.start, result.edit.start + result.edit.length), next: result.text },
-                  { nodeId: result.nodes.at(-1) ?? pendingAuthoring.node ?? '', field: null, label, warnings: result.warnings });
-              }} /> : <>
+            {authoringPanel && editorMode === 'graph' ? authoringPanel : <>
             <div className="graph-side-tabs" role="tablist" aria-label="Side panel">
               <button role="tab" aria-selected={sideTab === 'selection'} className={sideTab === 'selection' ? 'active' : ''} onClick={() => setSideTab('selection')}>Selection</button>
               <button role="tab" disabled={pendingGraphFields} title={pendingGraphFields ? 'Apply or discard graph field edits first' : undefined} aria-selected={sideTab === 'parameters'} className={sideTab === 'parameters' ? 'active' : ''} onClick={() => setSideTab('parameters')}>
@@ -1143,7 +1326,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
                   readOnly={inspectorProps().readOnly} onCommit={commitGraphField} onRename={graphActions.onRename} onDelete={graphActions.onDelete}
                   onAdd={parameterActions.onAdd} onSelect={selectGraphNode} />}</>}
           </div>} />}
-        {editorMode === 'label' && <LabelPanel picks={picks} model={model} outline={outline?.document === sourceName && outline.revision === String(sourceRevision) ? outline : null}
+        {editorMode === 'label' && <LabelPanel choice={labelChoice} onOffer={setLabelOffer} picks={picks} model={model} outline={outline?.document === sourceName && outline.revision === String(sourceRevision) ? outline : null}
           runtime={runtime} source={source} sourceName={sourceName} sourceRevision={sourceRevision} documents={projectDocuments.current} root={projectRoot.current ?? sourceName}
           disabled={busy === 'Checking label' ? 'Checking the label against the part…' : busy || buildStarted !== null ? 'Wait for the build to finish.' : sourceRevision !== displayRevision ? 'Build the current source before labeling.' : !model ? 'Open or build a part to label.' : null}
           onPreview={setPreviewModel}
@@ -1158,13 +1341,14 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <div className={`viewport-toolbar${shellLayout.toolbarStacked ? ' stacked' : ''}`} inert={!!intelliDraft} style={shellLayout.place('toolbar')}>
           <div className="toolbar-tools"><button title="Draw, dimension and trace Profiles" disabled={!!busy || buildStarted !== null || pendingGraphFields} onClick={() => void openIntelliDraft()}>IntelliDraft</button>
           <button title="Show retained geometric Concept Structs as gold wireframes; disabled when none are available" aria-pressed={showConcepts}
-            disabled={!model?.mesh.definitions.some(d => d.concepts?.length) && !model?.mesh.occurrences.some(o => o.concepts?.length)} onClick={() => setShowConcepts(value => !value)}>Concepts</button></div>
+            disabled={!model?.mesh.definitions.some(d => d.concepts?.length) && !model?.mesh.occurrences.some(o => o.concepts?.length)} onClick={() => setShowConcepts(value => !value)}>Concepts</button>
+</div>
           <div className="toolbar-views"><button title="Front view" onClick={() => namedView('front')}>Front</button><button title="Top view" onClick={() => namedView('top')}>Top</button><button title="Right view" onClick={() => namedView('right')}>Right</button><button title="Isometric view" onClick={() => namedView('iso')}>Iso</button><button title="Fit model · F" onClick={() => setViewCommand(`fit-${Date.now()}`)}>Fit</button><button title="Fit selection" disabled={!selectedEntityId} onClick={() => setViewCommand(`fitselection-${Date.now()}`)}>Fit selection</button></div>
           <div className="toolbar-display">
-            <select aria-label="Display mode" value={displayMode} onChange={event => setDisplayMode(event.target.value as DisplayMode)}><option value="shaded">Shaded</option><option value="edges">Shaded with edges</option><option value="wireframe">Wireframe</option></select>
+            <select aria-label="Display mode" value={displayMode} onChange={event => setDisplayMode(event.target.value as DisplayMode)}><option value="shaded">Shaded</option><option value="edges">Shaded + edges</option><option value="wireframe">Wireframe</option></select>
             {editorMode === 'label' ? <span className="viewport-pick-label">Pick faces</span>
               : <div className="viewport-pick-mode" role="group" aria-label="Pick geometry">
-                <span aria-hidden="true">Pick</span>
+                <button aria-pressed={selectionMode === 'auto'} disabled={!!pendingAuthoring} title="The edge under the pointer, otherwise the face · Alt picks the face" onClick={() => chooseSelectionMode('auto')}>Auto</button>
                 <button aria-pressed={selectionMode === 'face'} disabled={!!pendingAuthoring} onClick={() => chooseSelectionMode('face')}>Faces</button>
                 <button aria-pressed={selectionMode === 'edge'} disabled={!!pendingAuthoring} onClick={() => chooseSelectionMode('edge')}>Edges</button>
               </div>}
@@ -1172,15 +1356,11 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           </div>
         </div>
         <div className="viewport-stage" style={shellLayout.place('stage')}>
-        {selectedEdgeActions()}
-        {editorMode !== 'label' && !pendingAuthoring && picks.length === 1 && selectedSelection?.support && <button className="face-feature-action"
-          disabled={!palette.some(p => p.id === 'hole') || displayRevision !== sourceRevision || pendingGraphFields || !!busy || buildStarted !== null || outline?.document !== sourceName || outline?.revision !== String(sourceRevision)} onClick={() => {
-          const item = palette.find(p => p.id === 'hole'); if (item) beginAuthoring({ kind: 'feature', item });
-        }}>Add hole on selected face</button>}
+        <div className="selection-actions">{stepPrompt() && <p className="step-prompt" role="status">{stepPrompt()}</p>}{selectionActions()}</div>
         {previewModel && <div className="authoring-preview-banner" role="status">Preview · {wireframePreview ? 'gold boundaries · ' : ''}source unchanged · Apply or Cancel</div>}
         <Viewport placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
           pmiOffsets={pmiOffsets} onPmiOffsetsChange={setPmiOffsets} arrangePmi={!previewModel && !pendingAuthoring && !busy && buildStarted === null}
-          extraSelections={previewModel ? undefined : extraSelections} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={editorMode === 'label' ? 'face' : selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
+          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={editorMode === 'label' && !finishPick ? 'face' : selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
           {!previewModel && !pendingAuthoring && <SelectionCard picks={picks} measurement={selectionMeasurement} inches={measureInches} onToggleUnits={() => setMeasureInches(v => !v)}
             onRemove={removePick} onClear={clearPicks} onLabel={editorMode === 'label' ? undefined : () => { if (canLeaveGraphFields()) setEditorMode('label'); }} />}
         </Viewport>
@@ -1209,11 +1389,14 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           sample={(motion, t) => runtime.sampleMotion(motion, t)} coverage={next => poseCoverage(model.mesh, next)} /> : null}
         {editorMode === 'graph' && selectionMode === 'edge' && !finishPick && !pendingAuthoring && !selectedSelection && model &&
           <div className="pick-edge-hint" role="status">Click an edge in the viewport to see its finish options.</div>}
-        {welcomeHint && !pendingAuthoring && !selectedSelection && editorMode !== 'label' && (editorMode !== 'graph' || selectionMode === 'face') &&
+        {welcomeHint && !pendingAuthoring && !selectedSelection && editorMode !== 'label' && (editorMode !== 'graph' || selectionMode !== 'edge') &&
           <div className="workflow-hint"><span>{importedOnly ? importedFinishSupported ? IMPORTED_PART_NOTE : IMPORTED_FINISH_RUNTIME_NOTE : editorMode === 'graph'
-            ? 'Click a face to add a hole. Switch to Edges to fillet or chamfer. Use Label for notes and dimensions.'
+            ? 'Click a face to add a hole, or an edge to fillet or chamfer it. Use Label for notes and dimensions.'
             : 'Use Graph to add holes and finish edges. Use Label for notes and dimensions.'}</span><button aria-label="Dismiss workflow hint" onClick={() => { setWelcomeHint(false); localStorage.setItem('helios-workflow-understood', '1'); }}>×</button></div>}
         </div>
+        {authoringPanel && editorMode !== 'graph' && <div className="authoring-dock" style={shellLayout.place('dock')}>{authoringPanel}</div>}
+        {shellLayout.actionBarOpen && <div className="action-bar-region" style={shellLayout.place('actionbar')} inert={!!intelliDraft}>
+          <ActionBar commands={commands} gate={gate} workbench={editorMode} width={Number(shellLayout.place('actionbar').width) || 0} onHide={() => shellLayout.setActionBarOpen(false)} /></div>}
         <div className="viewport-caption" style={shellLayout.place('caption')}><span>{partName}</span><span>{previewModel ? 'Preview · source unchanged' : ghosted ? 'Last good model · the current draft does not build' : displayRevision !== sourceRevision && model ? 'Last valid model · source changed' : model ? 'Compiled geometry' : 'Waiting for geometry'}</span></div>
         </div>
       <aside className="utility-dock" aria-label="Utility panel" style={shellLayout.place('utility')} hidden={!shellLayout.utilityOpen}>
@@ -1222,7 +1405,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           {matchKind(utilityTab, {
             tutorial: () => <TutorialPanel lessonId={projectRoot.current === initialWorkspace?.root ? initialWorkspace?.lessonId : undefined} buildCurrent={!!model && sourceRevision === displayRevision && buildStarted === null && !busy && !shownDiagnostics.some(d => d.severity === 'error')} onRead={setLearnPage} />,
             files: () => <><ProjectExplorer projectName={workspaceTitle} fileName={sourceName} dirty={dirtyFiles.has(sourceName)} dirtyFiles={dirtyFiles} documents={projectFileNames.length ? projectFileNames : [sourceName]} cloud={!!project} onSelectFile={projectFileNames.length ? switchFile : undefined} onOpen={() => fileInput.current?.click()} onNew={() => loadSample('new')} onReveal={() => sourcePanel.current?.focusAt()} /><ModelTree tree={model?.tree ?? null} selectedId={selectedEntityId} onSelect={id => select(id)} /></>,
-            inspector: () => <><ModelTree tree={model?.tree ?? null} selectedId={selectedEntityId} onSelect={id => select(id)} /><Inspector model={model} schema={semanticSchema} projection={fieldProjection} projectionCurrent={source === model?.source} entityId={selectedEntityId} faceId={selectedFaceId} selection={selectedSelection} diagnostics={diagnostics} onApply={applyProperty} onRewriteField={rewriteField} onGoToSource={navigateSource} onReferenceFace={referenceFace} onReferenceHoleWall={referenceHoleWall}
+            inspector: () => <><ModelTree tree={model?.tree ?? null} selectedId={selectedEntityId} onSelect={id => select(id)} /><Inspector model={model} schema={semanticSchema} projection={fieldProjection} projectionCurrent={source === model?.source} entityId={selectedEntityId} faceId={selectedFaceId} selection={patternSource && selectedSelection ? { ...selectedSelection, source: patternSource } : selectedSelection} diagnostics={diagnostics} onApply={applyProperty} onRewriteField={rewriteField} onGoToSource={navigateSource} onReferenceFace={referenceFace} onReferenceHoleWall={referenceHoleWall}
               annotationEditor={selectedSelection?.sourceAddressability === 'ImportedStable' && selectedSelection.selector ?
                 <p className="inspector-note">Annotate imported faces in the <button type="button" className="source-link" onClick={() => { if (canLeaveGraphFields()) setEditorMode('label'); }}>Label</button> tab.</p> : undefined} /></>,
             examples: () => <div className="dock-gallery"><ExampleGallery onOpen={id => void openExample(id)} opening={openingExample} unavailableReason={busy ? "A project operation is running. Open another example when it finishes." : undefined} /></div>,
@@ -1279,3 +1462,7 @@ function downloadText(value: string, name: string) { downloadBlob(new Blob([valu
 const utilityTabs = ([['files', 'Files'], ['inspector', 'Inspector'], ['tutorial', 'Tutorial'], ['examples', 'Examples'], ['llm', 'AI Author'], ['version-control', 'Version Control']] as const)
   .filter(([id]) => !artifactBuild || id !== 'llm');
 function downloadBlob(blob: Blob, name: string) { void saveFile(blob, name).catch(error => console.error(error)); }
+/** Hole tools in the order the kernel's palette lists them; the bar offers the common ones, the inspector all of them. */
+const HOLE_TOOLS: readonly string[] = ['hole', 'hole-blind', 'counterbore', 'countersink'];
+const BAR_HOLES: readonly string[] = ['hole', 'counterbore', 'countersink'];
+const BAR_SHORT: Readonly<Record<string, string>> = { hole: 'Hole', counterbore: "C'bore", countersink: "C'sink", 'hole-blind': 'Blind hole' };

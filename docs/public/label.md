@@ -42,6 +42,10 @@ along with the next step. **Note** is always available and applies to the whole 
 The relation the geometry has is offered first: perpendicularity for a face square to
 the datum, angularity for one at another angle.
 
+In Label, the action bar under the viewport shows the same records, grouped as
+**Datums**, **Sizes**, **Tolerances** and **Notes**. It lists only those the
+selection can take. Choosing one there selects it in the panel.
+
 ## Holes
 
 A hole of a native part is labeled by its name (`target: mount`), whichever of its

@@ -13,6 +13,6 @@ hashes. These are test inputs; per-run exports and logs belong under
 
 `node scripts/qualify-solidworks.mjs` exercises a running SolidWorks session
 through the actual stdio MCP client and creates a separate test document.
-`npx playwright test --config playwright.solidworks.config.ts` uses these
+`npx playwright test tests/solidworks.spec.ts` uses these
 fixtures by default; set `HELIOS_SOLIDWORKS_ARCHIVE` to a fresh add-in export
 to qualify its real generated workspace instead.

@@ -22,6 +22,7 @@ interface Props extends FeaturePlacementProps {
   rayRef?: MutableRefObject<ViewRay | null>;
   pmiAnnotations?: readonly PmiDisplayAnnotation[];
   extraSelections?: readonly { readonly occurrenceId: string; readonly topologyId: string }[];
+  candidateFaces?: ReadonlySet<string> | null;
   showConcepts?: boolean;
   busyMessage?: string | null;
   errorMessage?: string | null;
@@ -121,6 +122,8 @@ export function LegacyViewport(props: Props) {
     return () => { disposeConceptWireframe(guides); current.invalidate(); };
   }, [props.showConcepts, props.model, props.model?.revision, props.pose]);
   useEffect(() => { if (state.current) selectEntity(state.current, props.model, props.selectedEntityId, props.selectedTopologyId, props.selectedOccurrenceId, props.extraSelections ?? []); }, [props.model, props.selectedEntityId, props.selectedTopologyId, props.selectedOccurrenceId, props.extraSelections]);
+  useEffect(() => { if (state.current) { tintCandidates(state.current, props.model, props.candidateFaces ?? null); state.current.invalidate(); } },
+    [props.model, props.candidateFaces]);
   useEffect(() => { if (state.current) applyAppearance(state.current, props.theme, props.displayMode); }, [props.theme, props.displayMode]);
   useEffect(() => {
     const current = state.current; if (!current) return;
@@ -296,6 +299,32 @@ function loadModel(state: ReturnType<typeof createScene>, model: ModelSession | 
   fit(state);
   performance.clearMeasures('helios-display-update');
   performance.measure('helios-display-update', { start: started, end: performance.now() });
+}
+
+/** Faces the command in progress can act on, tinted gold under any selection. */
+function tintCandidates(state: ReturnType<typeof createScene>, model: ModelSession | null, faces: ReadonlySet<string> | null) {
+  for (const overlay of state.group.children.filter(object => (object.userData as { candidate?: boolean }).candidate)) {
+    state.group.remove(overlay); disposeObject(overlay);
+  }
+  if (!model || !faces?.size) return;
+  for (const definition of model.mesh.definitions)
+    for (const range of definition.ranges ?? []) {
+      if (!faces.has(String(range.faceId))) continue;
+      for (const base of state.group.children.filter(object => object instanceof THREE.Mesh && (object.userData as MeshMeta).definitionId === definition.id
+        && !(object.userData as MeshMeta).highlight && !(object.userData as { candidate?: boolean }).candidate) as THREE.Mesh[]) {
+        const indices = base.geometry.getIndex()?.array.slice(range.startTriangle * 3, (range.startTriangle + range.triangleCount) * 3);
+        if (!indices?.length) continue;
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', base.geometry.getAttribute('position'));
+        geometry.setIndex(Array.from(indices));
+        const overlay = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xffbb4f, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
+          depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+        overlay.matrix.copy(base.matrix); overlay.matrixAutoUpdate = false; overlay.renderOrder = 1;
+        overlay.userData = { definitionId: definition.id, occurrenceId: (base.userData as MeshMeta).occurrenceId, candidate: true };
+        overlay.raycast = () => undefined;
+        state.group.add(overlay);
+      }
+    }
 }
 
 function selectEntity(state: ReturnType<typeof createScene>, model: ModelSession | null, entityId: string | null, topologyId: string | null, occurrenceId: string | null | undefined,

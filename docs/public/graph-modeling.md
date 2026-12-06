@@ -21,6 +21,49 @@ frame. **Preview → Apply** writes the compiler-checked Firmament `Interface<�
 and mate definition. These connections have physical assembly meaning. Firmament
 source remains authoritative for the graph, fields and resulting placement.
 
+## Commands and picking
+
+The action bar under the viewport groups the modeling commands: **Draft**
+(**New IntelliDraft part…**), **Features** (holes, **Pocket…**, **Extrude…**,
+**Patterns…**), **Finish** (edge and rim fillets and chamfers), **Inspect**
+(**Measure**), **Label**, and, with an assembly open, **Assembly**. It applies them to the body
+selected in the graph or the viewport. A command that cannot run now is greyed
+out; hover it to see why. When the viewport is too narrow for every label, the
+bar shows icons; hover one for its name. The graph inspector, the **+ Add** menu and the command
+palette (**Ctrl+Shift+P**) offer the same commands and show the same reasons.
+The **▤** button at the top right, or **Ctrl+Shift+B**, shows or hides the bar.
+Graph and Label show it by default; Source hides it. When even the icons do not
+fit, the last groups move, whole, under **More**. In Label, the bar offers the
+Label records instead (see [Labeling parts](label.md)).
+
+Single keys run the common commands when no text field has focus. The tooltip shows each command's key.
+
+| Key | Command |
+| --- | --- |
+| H | Add hole… |
+| E | Extrude… |
+| K | New IntelliDraft part… |
+| R / C | Fillet / Chamfer an edge… |
+| M | Measure |
+| L | Label… |
+| F | Fit the view |
+
+**Measure** makes each viewport click add one face or edge. With two picked, the
+selection card shows the distance, angle or diameter between them. A third
+click starts a new measurement. **Esc** or **Done** ends measuring.
+
+In Graph, an operation opens in the graph's side panel. In Source or Label, it
+opens beside the viewport, so you keep your place in the code or the labels. The
+viewport says what the operation waits for, such as the face to place a hole
+on; while a hole waits for its face, the faces that take one are tinted. **Esc** backs out one step: it stops picking edges for a finish, then
+cancels the operation being authored, then clears the selection.
+
+The viewport toolbar's **Pick** control sets what a click selects. **Auto**, the
+default, takes the edge under the pointer and the face otherwise; hold **Alt** to
+take the face. **Faces** and **Edges** pick only that kind. **Ctrl** or **Shift**
+adds to the selection. Actions for the selection, such as **Add hole on selected
+face** or **Fillet selected edge**, appear at the bottom left of the viewport.
+
 For a custom outline, use [IntelliDraft](intellidraft.md): named points and
 guides or distance-driven Paths, then Trace and Extrude. **Sketch** retains the
 closed-shape dimension workspace for rectangles, circles and slots.
@@ -68,6 +111,11 @@ construction frame; a 6 mm hole at X = 13, Y = 10 mm is centered at world
 **Apply** writes one undoable source edit; **Cancel** leaves the source intact.
 See the [complete bracket example](https://github.com/yuechen-li-dev/Aetheris/blob/master/fixtures/Regression/OrientedComposeHoles/bracket-foot-hole.firmament).
 
+The top of a Compose plate takes a hole the same way. Click it and choose
+**Add hole on selected face**. Helios writes the hole into the Compose with
+`On: face(Stock.Top)`, named after the plate's Base. On this face **Center X/Y**
+are world X and Y.
+
 One bracket face can contain multiple separated **Hole**, **Counterbored hole**
 and **Countersunk hole** features. A block supports several plain through holes
 or one recessed hole. A blind hole with a drill point must be the only hole on
@@ -107,14 +155,14 @@ existing downstream features. Use an Assembly for separate parts.
 
 ## Finish one selected edge
 
-Choose **Fillet an edge…** or **Chamfer an edge…** from the Graph actions. Every
+Choose **Fillet an edge…** or **Chamfer an edge…** from the action bar or the Graph actions. Every
 edge that takes that finish lights up in gold; Helios knows because it builds the
 finish on each edge before showing it. Click a gold edge to start. An edge that
 stays unlit cannot take the finish on this model yet: click it to see why. Choose
-**Done** to stop picking.
+**Done** to stop picking; picking returns to the **Pick** mode you were in.
 
-You can also choose **Edges** in the viewport toolbar's **Pick** control and click
-any edge. **Fillet selected edge** and **Chamfer selected edge** above the viewport
+You can also click any edge with **Pick** on **Auto** or **Edges**. **Fillet
+selected edge** and **Chamfer selected edge** at the bottom left of the viewport
 are available only when that finish builds on the edge; otherwise the reason is
 shown beside them.
 
@@ -156,6 +204,28 @@ finished boundaries and other holes. A colliding preview disables Apply and
 leaves accepted source and geometry intact. Move the hole, reduce the finish,
 or cancel the draft. End-face finishes combined with picked-side holes and
 general Compose histories are not supported by this route.
+
+## Name a keyed hole
+
+A hole made by a keyed Pattern, such as `Pattern mounts over sites`, can be named
+with a Firmament `Selection`. Click the hole's rim, or its wall with **Faces**,
+and the viewport shows **Hole mounts.left**. The inspector gives the Pattern that made
+the hole as its source. Keep or change the proposed name, then
+choose **Name selection**. Helios declares `Selection leftBore = mounts.left`
+right after the body that makes the hole.
+
+With the hole named, click its wall again and choose **Round hole entry…**.
+The button stays disabled until a trial build of the round succeeds. If the
+round cannot be built, the button shows why. The panel shows the radii that
+build. Set the radius, then **Preview → Apply**. The round targets `leftBore.Entry`, so
+pointing the Selection at another key moves the round with it. See the
+[keyed hole fixture](../../fixtures/selection/keyed-mounts.firmament) and the
+Firmament reference for `Selection` values.
+
+**Label diameter…**, beside the hole actions, opens Label with the hole selected
+and its diameter record chosen.
+
+Only holes from a keyed Pattern on a Compose body can be named.
 
 ## Finish an imported STEP edge or rim
 

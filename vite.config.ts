@@ -8,13 +8,13 @@ import type { Plugin, WebSocketClient } from 'vite';
 
 /** Monaco also vendors an older sanitizer internally. Resolve that one import
  * to the patched dependency; changing only npm's dependency tree leaves it live. */
+const sanitizer = fileURLToPath(new URL('./node_modules/dompurify/dist/purify.es.mjs', import.meta.url));
+const monacoSanitizer = (source: string, importer?: string) =>
+  source === './dompurify/dompurify.js' && importer?.replaceAll('\\', '/').endsWith('/monaco-editor/esm/vs/base/browser/domSanitize.js') ? sanitizer : undefined;
 function patchedMonacoSanitizer(): Plugin {
-  const sanitizer = fileURLToPath(new URL('./node_modules/dompurify/dist/purify.es.mjs', import.meta.url));
   return {
     name: 'helios-monaco-sanitizer', enforce: 'pre',
-    resolveId(source, importer) {
-      if (source === './dompurify/dompurify.js' && importer?.replaceAll('\\', '/').endsWith('/monaco-editor/esm/vs/base/browser/domSanitize.js')) return sanitizer;
-    },
+    resolveId: monacoSanitizer,
     generateBundle() {
       const modules = [...this.getModuleIds()].map(id => id.replaceAll('\\', '/'));
       if (modules.some(id => id.endsWith('/monaco-editor/esm/vs/base/browser/dompurify/dompurify.js')))
@@ -71,9 +71,28 @@ function linkedRoot(name: 'telos' | 'sdk') {
 }
 const telosRoot = () => linkedRoot('telos');
 
+/** The editor's modules, prebundled in dev: served one by one, Monaco is a thousand requests on every page load. The
+ * prebundle resolves the sanitizer the same way the build does. */
+const monacoModules = ['editor/editor.api', ...['suggest/browser/suggestController', 'parameterHints/browser/parameterHints',
+  'semanticTokens/browser/documentSemanticTokens', 'hover/browser/hoverContribution', 'gotoSymbol/browser/goToCommands',
+  'format/browser/formatActions', 'comment/browser/comment', 'find/browser/findController', 'folding/browser/folding',
+  'gotoError/browser/gotoError', 'bracketMatching/browser/bracketMatching', 'snippet/browser/snippetController2']
+  .map(name => `editor/contrib/${name}`)].map(name => `monaco-editor/${name}`);
+
 export default defineConfig({
   resolve: { dedupe: ['three'] },
+  optimizeDeps: {
+    include: ['@monaco-editor/react', ...monacoModules],
+    rolldownOptions: { plugins: [{ name: 'helios-monaco-sanitizer-prebundle', resolveId: monacoSanitizer }] },
+  },
   plugins: [aetherisCad(), patchedMonacoSanitizer(), react(), localTerminal()],
   server: { port: 4173, watch: { ignored: ['**/artifacts/**', '**/test-results/**'] }, fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), telosRoot(), linkedRoot('sdk')] }, proxy: { '/api': { target: process.env.HELIOS_API_URL ?? 'http://127.0.0.1:5189', ws: true } } },
-  test: { include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], environment: 'jsdom', setupFiles: './src/test/setup.ts', css: true }
+  test: {
+    projects: [
+      { extends: true, test: { name: 'unit', include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], exclude: ['src/**/*.kernel.test.ts'],
+        environment: 'jsdom', setupFiles: './src/test/setup.ts', css: true } },
+      // The real runtime in Node (src/test/kernel.ts): compiler-backed checks without a browser.
+      { extends: true, test: { name: 'kernel', include: ['src/**/*.kernel.test.ts'], environment: 'node', setupFiles: './src/test/kernelSetup.ts', testTimeout: 60_000 } },
+    ],
+  }
 });

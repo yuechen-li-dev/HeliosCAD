@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { pickNearCenter, replaceEditorSource } from './editor';
 
-test('Hole Diameter Inspector edit rewrites Monaco source and rebuilds the wall', async ({ page }) => {
+test('Hole Diameter Inspector edit rewrites Monaco source and rebuilds the wall', { tag: '@smoke' }, async ({ page }) => {
   if (process.env.HELIOS_RELEASE_BASE_URL) {
     // The extracted host already authenticated its local engineer. Desktop mode
     // deliberately disables account registration, but uses the same project API.

@@ -49,7 +49,7 @@ test('document and solid templates insert complete source with name tab stops; m
   await buildCurrent(page);
 });
 
-test('live diagnostics underline the actual token, clear after repair, and comments stay quiet', async ({ page }) => {
+test('live diagnostics underline the actual token, clear after repair, and comments stay quiet', { tag: '@smoke' }, async ({ page }) => {
   const invalid = 'Model m {\n  units: mm\n  Box stock { size: [40mm, 30mm, 8mm]; wrong: 1mm }\n}\n';
   await replaceEditorSource(page, invalid);
   await expect(page.locator('.squiggly-error').first()).toBeVisible();
@@ -66,7 +66,9 @@ test('live diagnostics underline the actual token, clear after repair, and comme
 
 test('formatter shortcut is idempotent and undoable; find and comment shortcuts work', async ({ page }) => {
   const ugly = 'Model demo{units:mm;\n// keep this comment\nBox stock{size:[40mm,30mm,8mm]}}\n';
-  await replaceEditorSource(page, ugly); await editor(page).press('Shift+Alt+f');
+  // Formatting waits for the build an edit starts: the editor refuses it while busy.
+  await replaceEditorSource(page, ugly); await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await editor(page).press('Shift+Alt+f');
   await expect(page.locator('.view-lines')).toContainText('Model demo {');
   const formatted = await sourceText(page); expect(formatted).toContain('keep this comment'); expect(formatted).toContain('40mm');
   await page.getByRole('button', { name: 'Format document', exact: true }).click(); expect(await sourceText(page)).toBe(formatted);
@@ -76,7 +78,8 @@ test('formatter shortcut is idempotent and undoable; find and comment shortcuts 
   await editor(page).press('ControlOrMeta+f'); await expect(page.locator('.find-widget.visible')).toBeVisible();
   await page.keyboard.type('stock'); await expect(page.locator('.find-widget')).toContainText('1 of 1'); await page.keyboard.press('Escape');
 
-  const invalid = 'Model unfinished {\n'; await replaceEditorSource(page, invalid); await editor(page).press('Shift+Alt+f');
+  const invalid = 'Model unfinished {\n'; await replaceEditorSource(page, invalid); await expect(page.locator('.status-ready')).not.toContainText('Building', { timeout: 120_000 });
+  await editor(page).press('Shift+Alt+f');
   await expect(page.locator('.bottom-dock')).toContainText('Fix syntax errors first');
   await page.getByRole('tab', { name: 'Output', exact: true }).click();
   await expect(page.locator('.dock-output')).toContainText('Format refused'); expect(await sourceText(page)).toBe(invalid);

@@ -12,7 +12,9 @@ import { edgePreviewAdvice, pickedRimFace, importedFinishAdvice } from './edgePr
 import { holeEndProblem, holeFieldLabel, holePlacementProblem, holePreviewAdvice, isHoleTool } from './holeAuthoring';
 
 export type AuthoringAction = { kind: 'base' | 'patternEditor' | 'pattern' | 'extrude' | 'pocket' | 'placement' | 'mate'; item?: never; baseId?: string }
-  | { kind: 'feature'; item: PaletteItem; edge?: SelectionDescription; importedFinish?: ImportedFinishTarget };
+  | { kind: 'feature'; item: PaletteItem; edge?: SelectionDescription; importedFinish?: ImportedFinishTarget;
+      /** A finish whose target is a named Firmament Selection (`leftBore.Entry`): the panel sizes it and nothing else. */
+      selection?: { readonly name: string; readonly reference: string } };
 export interface PendingAuthoring { action: AuthoringAction; node: string | null; revision: number; mate?: { kind: string; a: AssemblyEnd; b: AssemblyEnd; existing?: string } }
 
 interface Props {
@@ -35,11 +37,11 @@ export function edgeRangeText(range: EdgeFinishRange | null | undefined): string
 }
 
 /** Why a size is outside the edge's range, or null when it is inside (or the range is unknown). */
-export function edgeSizeProblem(size: number, range: EdgeFinishRange | null | undefined, field: string): string | null {
+export function edgeSizeProblem(size: number, range: EdgeFinishRange | null | undefined, field: string, what = 'This edge'): string | null {
   // A size of zero or less keeps the compiler's own message.
   if (!Number.isFinite(size) || size <= 0 || range?.minimumMm == null || range.maximumMm == null) return null;
   if (size < range.minimumMm || !range.maximumIsSearchLimit && size > range.maximumMm)
-    return `This edge builds with a ${field} of ${edgeRangeText(range)}. Set ${field} inside that range.`;
+    return `${what} builds with a ${field} of ${edgeRangeText(range)}. Set ${field} inside that range.`;
   return null;
 }
 
@@ -56,6 +58,7 @@ export function AuthoringPanel(props: Props) {
   const edge = pending.action.kind === 'feature' ? pending.action.edge : undefined;
   const singleEdge = edge !== undefined;
   const importedFinish = pending.action.kind === 'feature' ? pending.action.importedFinish : undefined;
+  const namedTarget = pending.action.kind === 'feature' ? pending.action.selection : undefined;
   const importedBody = importedFinish && outline.nodes.find(node => node.id === importedFinish.body);
   const [excludeSourceAnnotations, setExcludeSourceAnnotations] = useState(() => geometryOnly(importedBody));
   const featureKind = pending.action.kind === 'feature' ? pending.action.item.id : null;
@@ -271,10 +274,10 @@ export function AuthoringPanel(props: Props) {
   };
   const runPreview = async () => {
     invalidate();
-    if (singleEdge && draftNode && fieldDraft.current) {
+    if ((singleEdge || namedTarget) && draftNode && fieldDraft.current) {
       const sizeField = featureKind === 'fillet' ? 'Radius' : 'Distance';
       const text = fieldDraft.current.read()?.find(c => c.field === sizeField)?.value ?? draftNode.fields.find(f => f.name === sizeField)?.text ?? '';
-      const problem = edgeSizeProblem(parseQuantity(text)?.number ?? NaN, props.edgeRange?.range, sizeField);
+      const problem = edgeSizeProblem(parseQuantity(text)?.number ?? NaN, props.edgeRange?.range, sizeField, namedTarget ? 'This entry' : undefined);
       if (problem) { setError(problem); setState('failed'); return; }
     }
     const ticket = ++generation.current; setState('preparing');
@@ -339,7 +342,7 @@ export function AuthoringPanel(props: Props) {
     if (failed && active instanceof HTMLElement && fieldsRef.current?.contains(active))
       active.scrollIntoView?.({ block: 'nearest' });
   }, [failed, refusal]);
-  const title = importedFinish ? (featureKind === 'fillet' ? 'Fillet' : 'Chamfer') + ' selected ' + (importedFinish.topology === 'Edge' ? 'edge' : 'face rim')
+  const title = namedTarget ? `Round the entry of ${namedTarget.name}` : importedFinish ? (featureKind === 'fillet' ? 'Fillet' : 'Chamfer') + ' selected ' + (importedFinish.topology === 'Edge' ? 'edge' : 'face rim')
     : pending.action.kind === 'feature' ? singleEdge ? `${pending.action.item.id === 'fillet' ? 'Fillet' : 'Chamfer'} selected edge` : `Add ${pending.action.item.label}`
     : pending.action.kind === 'mate' && pending.mate?.existing ? 'Edit mate' : titles[pending.action.kind];
 
@@ -378,7 +381,11 @@ export function AuthoringPanel(props: Props) {
             onChange={event => { invalidate(); setCenter(values => values.map((v, index) => index === i ? event.target.value : v)); }} /></label>)}
           </section> : null}
         {perforation && <p className="placement-hint">Use +Z for the top of a block. Pitch is the distance between opening centers, and Margin leaves material around the edges.</p>}
-        {rimFinish && !pickedFaceValue && (rimBody?.kind === 'Extrude' || props.selection?.topologyKind === 'Face') && <p className="placement-hint">Choose the Face in this form to finish its rim. On an extrusion, use Top or Bottom. To finish an individual edge, cancel and choose Finish an edge.</p>}
+        {namedTarget && <><p className="placement-hint">Rounds the entry of the Selection <code>{namedTarget.name}</code>, the hole <code>{namedTarget.reference}</code>. Point the Selection at another hole and the round follows it.</p>
+          <p className="edge-size-range">{props.edgeRange?.error ? `Size range unavailable: ${props.edgeRange.error}`
+            : edgeRangeText(props.edgeRange?.range) ? `Builds with Radius ${edgeRangeText(props.edgeRange?.range)}.`
+            : 'Finding the radii this entry takes…'}</p></>}
+        {!namedTarget && rimFinish && !pickedFaceValue && (rimBody?.kind === 'Extrude' || props.selection?.topologyKind === 'Face') && <p className="placement-hint">Choose the Face in this form to finish its rim. On an extrusion, use Top or Bottom. To finish an individual edge, cancel and choose Finish an edge.</p>}
         {!importedFinish && !interactiveHole && !singleEdge && !perforation && (!rimFinish || pickedFaceValue) && <button disabled={!rimFinish && !props.selection?.sourceAddressable || !draftNode || state === 'preparing' || !!preview.current} onClick={() => {
           const field = draftNode?.fields.find(f => ['on', 'face'].includes(f.name.toLowerCase()));
           if (field && pickedFaceValue) {
@@ -392,7 +399,7 @@ export function AuthoringPanel(props: Props) {
           }
         }}>Use picked face{pickedFaceValue ? ` · ${pickedFaceValue}` : ''}</button>}
       </>}
-      {(isFeature || pending.action.kind === 'base') && (draftNode ? <FieldSet key={`${draftReset}:${draft}`} fields={importedFinish ? draftNode.fields.filter(f => ['radius', 'distance', 'clearance'].includes(f.name.toLowerCase())) : singleEdge ? draftNode.fields.filter(f => !['face', 'target', 'kind'].includes(f.name.toLowerCase())) : support ? draftNode.fields.filter(f => !['on', 'center'].includes(f.name.toLowerCase())) : draftNode.fields}
+      {(isFeature || pending.action.kind === 'base') && (draftNode ? <FieldSet key={`${draftReset}:${draft}`} fields={importedFinish || namedTarget ? draftNode.fields.filter(f => ['radius', 'distance', 'clearance'].includes(f.name.toLowerCase())) : singleEdge ? draftNode.fields.filter(f => !['face', 'target', 'kind'].includes(f.name.toLowerCase())) : support ? draftNode.fields.filter(f => !['on', 'center'].includes(f.name.toLowerCase())) : draftNode.fields}
         schema={fieldSchema} fieldLabel={interactiveHole || perforation ? holeFieldLabel : undefined}
         disabled={inputsLocked} draftRef={fieldDraft} onDirty={() => { invalidate(); setPlacementEpoch(e => e + 1); }} />
         : <p role="status">Preparing field controls…</p>)}
