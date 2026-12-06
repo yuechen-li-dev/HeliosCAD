@@ -188,6 +188,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const [graphEdit, setGraphEdit] = useState<(GraphEditState & { revision: number; base: string }) | null>(null);
   const partGraph = useMemo(() => outline ? buildPartGraph(outline) : null, [outline]);
   const capturePreview = useRef<(() => string) | null>(null);
+  // An export that failed is not a failed build: the model on screen is still current.
+  const exportFailures = useRef(new WeakSet<Diagnostic>());
   const shownDiagnostics = [...liveDiagnostics, ...diagnostics.filter(item => !liveDiagnostics.some(live =>
     live.code === item.code && live.source?.start === item.source?.start))];
   // The displayed model is older than a source that failed to build: show it as a ghost.
@@ -1118,7 +1120,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       setExportOpen(false);
       setLastTiming({ label: 'Export prepared in', milliseconds: performance.now() - started });
     }
-    catch (error) { setDiagnostics([toDiagnostic(error, 'HELIOS-EXPORT')]); pushOutput(`Export failed · ${error instanceof Error ? error.message : String(error)}`); if (isWorkerFailure(error)) setBusy('Worker failed'); }
+    catch (error) { const failure = toDiagnostic(error, 'HELIOS-EXPORT'); exportFailures.current.add(failure); setDiagnostics([failure]); pushOutput(`Export failed · ${error instanceof Error ? error.message : String(error)}`); if (isWorkerFailure(error)) setBusy('Worker failed'); }
     finally { setBusy(value => value === 'Exporting' ? null : value); }
   };
   const newDocument = (value: string, name: string) => {
@@ -1340,7 +1342,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <div className={`viewport-pane${ghosted ? ' ghosted' : ''}`} style={shellLayout.place('viewport')}>
         <div className={`viewport-toolbar${shellLayout.toolbarStacked ? ' stacked' : ''}`} inert={!!intelliDraft} style={shellLayout.place('toolbar')}>
           <div className="toolbar-tools"><button title="Draw, dimension and trace Profiles" disabled={!!busy || buildStarted !== null || pendingGraphFields} onClick={() => void openIntelliDraft()}>IntelliDraft</button>
-          <button title="Show retained geometric Concept Structs as gold wireframes; disabled when none are available" aria-pressed={showConcepts}
+          <button title="Show construction geometry (Concept Struct layouts, guides and points) as gold wireframes; disabled when the model has none" aria-pressed={showConcepts}
             disabled={!model?.mesh.definitions.some(d => d.concepts?.length) && !model?.mesh.occurrences.some(o => o.concepts?.length)} onClick={() => setShowConcepts(value => !value)}>Concepts</button>
 </div>
           <div className="toolbar-views"><button title="Front view" onClick={() => namedView('front')}>Front</button><button title="Top view" onClick={() => namedView('top')}>Top</button><button title="Right view" onClick={() => namedView('right')}>Right</button><button title="Isometric view" onClick={() => namedView('iso')}>Iso</button><button title="Fit model · F" onClick={() => setViewCommand(`fit-${Date.now()}`)}>Fit</button><button title="Fit selection" disabled={!selectedEntityId} onClick={() => setViewCommand(`fitselection-${Date.now()}`)}>Fit selection</button></div>
@@ -1360,7 +1362,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         {previewModel && <div className="authoring-preview-banner" role="status">Preview · {wireframePreview ? 'gold boundaries · ' : ''}source unchanged · Apply or Cancel</div>}
         <Viewport placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
           pmiOffsets={pmiOffsets} onPmiOffsetsChange={setPmiOffsets} arrangePmi={!previewModel && !pendingAuthoring && !busy && buildStarted === null}
-          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={editorMode === 'label' && !finishPick ? 'face' : selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
+          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={editorMode === 'label' && !finishPick ? 'face' : selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
           {!previewModel && !pendingAuthoring && <SelectionCard picks={picks} measurement={selectionMeasurement} inches={measureInches} onToggleUnits={() => setMeasureInches(v => !v)}
             onRemove={removePick} onClear={clearPicks} onLabel={editorMode === 'label' ? undefined : () => { if (canLeaveGraphFields()) setEditorMode('label'); }} />}
         </Viewport>
