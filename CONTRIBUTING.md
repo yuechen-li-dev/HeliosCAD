@@ -57,6 +57,13 @@ in two ways:
 The brand and the description show the Aetheris and Helios commits the build
 was made from. Publish it to its own artifact; updates pass that URL.
 
+When you update a published build, send every file in `publish.json`, not
+just the files whose names changed. `aetheris-runtime/_framework/dotnet.js`
+keeps its name, but it lists the fingerprinted assemblies of its own build.
+Without it, the published page asks for files that are gone, and the worker
+never gets past "Initializing Aetheris Worker". Remove the previous build's
+fingerprinted files in the same publish.
+
 ## Application boundaries
 
 - **Aetheris owns CAD and language semantics.** Firmament source is the saved
