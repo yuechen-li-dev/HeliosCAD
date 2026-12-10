@@ -5,7 +5,9 @@ import { cloneProject, type EditableWorkspace, type ProjectSnapshot } from '../a
 import { projectHashes } from './engineeringEvidence';
 import { runLocalAgent } from './localAgent';
 import { saveFile } from '../platform/saveFile';
-import { sitesBuild } from '../platform/target';
+import { claudeEdition, sitesBuild } from '../platform/target';
+import { capability, type Sample } from '../platform/claude';
+import { runClaudeAuthor } from './claudeAuthor';
 import { browserGateway, browserProviders, connectBrowserProvider, type BrowserModel, type BrowserProvider } from './browserGateway';
 import './author.css';
 const gateway: AgentGateway = { async respond(model, snapshot, requirements, input, signal) {
@@ -37,7 +39,7 @@ const toolActivity: Record<string, string> = {
   build: 'Building the candidate…', measure: 'Measuring the candidate…',
 };
 
-export function AuthorPanel({ workspace, requirements, onRequirementsChange, onCheckpoint, restoredRevision, onBusyChange, browser = sitesBuild }: {
+export function AuthorPanel({ workspace, requirements, onRequirementsChange, onCheckpoint, restoredRevision, onBusyChange, browser = sitesBuild, claude = claudeEdition }: {
   workspace: EditableWorkspace;
   requirements: string;
   onRequirementsChange(value: string): void;
@@ -45,6 +47,8 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
   restoredRevision: number;
   onBusyChange(busy: boolean): void;
   browser?: boolean;
+  /** Helios Nightly: the viewer's own Claude answers, through the artifact's `sample` capability. */
+  claude?: boolean;
 }) {
   const current = useRef(workspace); current.current = workspace;
   const [providers, setProviders] = useState<AuthorProvider[]>([]);
@@ -66,12 +70,14 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
   const [clock, setClock] = useState(() => Date.now());
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
-  const [model, setModel] = useState('gpt-6.1-sol');
+  const [model, setModel] = useState(claude ? 'claude' : 'gpt-6.1-sol');
+  /** The viewer's Claude: undefined while resolving, null where this view cannot use it. */
+  const [sample, setSample] = useState<Sample | null | undefined>(claude ? undefined : null);
   const [prompt, setPrompt] = useState('');
   const [autoApply, setAutoApply] = useState(!browser);
   // Desktop agents reason between tool calls, so their tasks get a longer default budget.
   const [chosenMinutes, setMinutes] = useState<number | null>(null);
-  const minutes = chosenMinutes ?? (desktop ? 20 : 5);
+  const minutes = chosenMinutes ?? (desktop ? 20 : claude ? 15 : 5);
   /** The last auto-applied change, so it can be undone in one step while nothing else has changed. */
   const [applied, setApplied] = useState<{ base: ProjectSnapshot; project: ProjectSnapshot } | null>(null);
   const [activity, updateActivity] = useState('');
@@ -86,10 +92,20 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
   const [transcript, setTranscript] = useState<unknown[]>([]);
   const cancellation = useRef<AbortController | null>(null);
   const provider = mode === 'codex' ? { id: 'codex', label: 'Codex', configured: !!probe?.connected, credentialVariable: '', models: probe?.models ?? [] } : providers.find(p => p.id === providerId);
-  const configured = browser ? browserModels.length > 0 : desktop ? pairingReady : !!provider?.configured;
+  const configured = claude ? !!sample : browser ? browserModels.length > 0 : desktop ? pairingReady : !!provider?.configured;
   const [access, setAccess] = useState<AccessProblem>(null);
   const [statusAttempt, setStatusAttempt] = useState(0);
   useEffect(() => {
+    if (claude) {
+      let live = true;
+      void capability<Sample>('sample').then(async found => {
+        // A view that cannot run page tools cannot drive the compiler; treat it as unavailable.
+        const tools = found ? await found.limits().then(l => !!l.tools, () => false) : false;
+        // `sample` is itself a function: wrap it, or React would call it as a state updater.
+        if (live) setSample(() => found && tools ? found : null);
+      });
+      return () => { live = false; cancellation.current?.abort(); };
+    }
     if (browser) return () => { browserConnect.current?.abort(); browserConnect.current = null; cancellation.current?.abort(); browserKey.current = ''; };
     const abort = new AbortController();
     void request<{ providers: AuthorProvider[]; local?: LocalSettings }>('/api/helios/author/status', { signal: abort.signal }).then(status => {
@@ -100,7 +116,7 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
       else if (status.local?.defaultProvider) { const p = status.providers.find(p => p.id === status.local!.defaultProvider); if (p) { setProviderId(p.id); setModel(p.models[0].id); } }
     }).catch(async error => { const problem = await accessProblem(error); if (!abort.signal.aborted) { setAccess(problem); setConnection(''); } });
     return () => { abort.abort(); cancellation.current?.abort(); };
-  }, [browser, statusAttempt]);
+  }, [browser, claude, statusAttempt]);
   // Whether the native client has reached Helios's MCP endpoint with this pairing.
   useEffect(() => {
     setLastSeen(null);
@@ -217,7 +233,8 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
         setActivity(toolActivity[text] ?? text);
       };
       const input = [...transcript, { role: 'user', content: task }];
-      const result = mode !== 'api'
+      const result = claude ? await runClaudeAuthor(sample!, sandbox, requirements, input, abort.signal, activity, setAnswer)
+        : mode !== 'api'
         ? await runLocalAgent(gateway, sandbox, desktop ? '' : model, requirements, input, abort.signal, activity, setAnswer,
           { agent: mode, pairingToken: pairing?.token, applyMode: autoApply ? 'auto' : 'review', budgetMinutes: minutes })
         : await runAgent(browser ? browserGateway(browserProvider, browserKey.current) : gateway, sandbox, model, requirements, input, abort.signal, activity);
@@ -239,7 +256,7 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
   }
   return <section className="author-panel" aria-label="AI Author">
     <header className="author-header">
-      <div><h2>AI Author</h2>{browser && <span>{configured ? browserProviders[browserProvider].label + ' · ' + model : 'Connect a provider'}</span>}</div>
+      <div><h2>AI Author</h2>{claude && <span>{sample ? 'Claude · your account' : sample === null ? 'Claude unavailable here' : 'Connecting to Claude…'}</span>}{browser && <span>{configured ? browserProviders[browserProvider].label + ' · ' + model : 'Connect a provider'}</span>}</div>
       <button type="button" className="author-new" disabled={!!activity || !messages.length && !candidate} onClick={resetConversation}>New conversation</button>
     </header>
     <div className="author-body">
@@ -279,7 +296,9 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
           : <p>AI needs the Helios host. Run the standalone Helios app, or start Leviathan for source-workspace development. <a href="https://github.com/yuechen-li-dev/HeliosCAD/blob/main/docs/public/ai-connections.md" target="_blank" rel="noopener">Setup</a></p>}
         <button onClick={() => setStatusAttempt(value => value + 1)}>Retry</button>
       </div>}
-      {!browser && <p role="status">{connection || (desktop ? `${desktopLabel(mode)} · native chat and subscription. ${pairingReady ? 'Pairing ready; start a task to grant candidate access.' : 'Prepare or renew your desktop connection below.'}` : mode === 'codex' ? (probe?.connected ? 'Codex · ChatGPT subscription' : 'Test the Codex connection. Sign in with ChatGPT in Codex first.') : configured ? `${provider?.label} · ${local ? 'API usage · local credentials' : 'server credentials'}` : local ? 'Configure this provider in helios.toml, then reload connections.' : `Configure ${provider?.credentialVariable} on the host. Keys stay out of source and chat.`)}</p>}
+      {claude && sample === null && <p role="status">Claude can’t be used in this view. Open Helios Nightly on claude.ai, signed in, and allow it to use Claude when asked. The editor, examples and exports work without it.</p>}
+      {claude && sample && !messages.length && <p className="author-claude-note">Claude edits a copy of your project, builds it with the Aetheris compiler and fixes what the compiler reports. Each request uses your own Claude account.</p>}
+      {!browser && !claude && <p role="status">{connection || (desktop ? `${desktopLabel(mode)} · native chat and subscription. ${pairingReady ? 'Pairing ready; start a task to grant candidate access.' : 'Prepare or renew your desktop connection below.'}` : mode === 'codex' ? (probe?.connected ? 'Codex · ChatGPT subscription' : 'Test the Codex connection. Sign in with ChatGPT in Codex first.') : configured ? `${provider?.label} · ${local ? 'API usage · local credentials' : 'server credentials'}` : local ? 'Configure this provider in helios.toml, then reload connections.' : `Configure ${provider?.credentialVariable} on the host. Keys stay out of source and chat.`)}</p>}
       {local && <>
         <label>Connection<select aria-label="AI connection" value={mode} disabled={!!activity || settingsBusy} onChange={e => {
           setMode(e.target.value); changeModel(providerId, e.target.value === 'codex' ? probe?.models[0]?.id ?? '' : providers.find(p => p.id === providerId)!.models[0].id);
@@ -316,13 +335,13 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
           <p>Pairing is limited to eight hours on this local host. Start a task here, then send the copied prompt in {desktopLabel(mode)}. Stop agent revokes the current candidate; your desktop app stays open.</p>
         </>}
       </div>}
-      {!browser && mode === 'api' && <label>Provider<select aria-label="AI provider" value={providerId} disabled={!!activity || settingsBusy || !providers.length} onChange={e => {
+      {!browser && !claude && mode === 'api' && <label>Provider<select aria-label="AI provider" value={providerId} disabled={!!activity || settingsBusy || !providers.length} onChange={e => {
         const next = providers.find(p => p.id === e.target.value)!; changeModel(next.id, next.models[0].id);
       }}>{providers.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>}
-      {!browser && !desktop && <label>Model<select aria-label="AI model" value={model} disabled={!!activity || settingsBusy || !provider} onChange={e => changeModel(providerId, e.target.value)}>
+      {!browser && !claude && !desktop && <label>Model<select aria-label="AI model" value={model} disabled={!!activity || settingsBusy || !provider} onChange={e => changeModel(providerId, e.target.value)}>
         {provider?.models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
       </select></label>}
-      <details className="author-task-settings" open={!browser || undefined}>
+      <details className="author-task-settings" open={!(browser || claude) || undefined}>
       <summary>Task settings</summary>
       <div className="author-task-fields">
       <label>Engineering requirements<textarea aria-label="Engineering requirements" value={requirements} disabled={!!activity || workspace.busy} placeholder="Interfaces, envelope, material, tolerances…" onChange={e => { onRequirementsChange(e.target.value); setCandidate(null); }} /></label>
@@ -357,9 +376,9 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
     <form className="author-composer" onSubmit={event => { event.preventDefault(); void run(); }}><textarea aria-label="Engineering intent" value={prompt} disabled={!!activity} placeholder={desktop ? `Optional: describe the change here, or just ask ${desktopLabel(mode)} in its chat.` : 'Describe the part or change…'} onChange={e => setPrompt(e.target.value)}
       onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
       <div className="author-composer-actions">
-      <span>{browser && configured ? (candidate?.built ? 'Apply or discard the candidate' : autoApply ? 'Apply after build' : 'Review before applying') : ''}</span>
+      <span>{(browser || claude) && configured ? (candidate?.built ? 'Apply or discard the candidate' : autoApply ? 'Apply after build' : 'Review before applying') : ''}</span>
       {activity ? <button type="button" disabled={activity === 'Applying built candidate…' || !cancellation.current} onClick={() => cancellation.current?.abort(new Error('Cancelled. Candidate changes were not applied.'))}>{activity === 'Applying built candidate…' || !cancellation.current ? 'Finishing transaction…' : 'Stop agent'}</button>
-        : <button type="submit" disabled={!configured || (!desktop && !model) || settingsBusy || !!local?.error || (!desktop && !prompt.trim()) || (browser && !!candidate?.built) || workspace.busy}>{desktop ? 'Start desktop task' : browser ? 'Send' : 'Run agent'}</button>}
+        : <button type="submit" disabled={!configured || (!desktop && !model) || settingsBusy || !!local?.error || (!desktop && !prompt.trim()) || (browser && !!candidate?.built) || workspace.busy}>{desktop ? 'Start desktop task' : browser || claude ? 'Send' : 'Run agent'}</button>}
       </div>
     </form>
   </section>;

@@ -62,7 +62,7 @@ import { TutorialPanel } from '../learn/TutorialPanel';
 import type { PlacementActions, PlacementGuide } from '../viewport/featurePlacement';
 import { navigate } from '../navigation';
 import { saveFile } from '../platform/saveFile';
-import { artifactBuild } from '../platform/target';
+import { artifactBuild, buildStamp, claudeEdition } from '../platform/target';
 
 const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ default: m.LearnCenter })));
 
@@ -1233,7 +1233,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
 
   return <div className={`helios-app${project ? ' cloud-mode' : ''}`}>
     <header className="topbar">
-      <button className="brand" disabled={documentControlsBlocked} title={documentControlsHint} onClick={() => project ? navigate('/') : onShowcase ? onShowcase() : setExamplesOpen(true)} aria-label="Aetheris Helios home"><KnotLogo /><div><small>AETHERIS</small><strong>HELIOS</strong></div></button>
+      <button className="brand" disabled={documentControlsBlocked} title={documentControlsHint} onClick={() => project ? navigate('/') : onShowcase ? onShowcase() : setExamplesOpen(true)} aria-label="Aetheris Helios home"><KnotLogo /><div><small title={buildStamp || undefined}>{claudeEdition ? 'AETHERIS NIGHTLY' : 'AETHERIS'}</small><strong>HELIOS</strong></div></button>
       <div className="workspace-identity"><strong title={partName}>{partName}</strong><small>{sourceName} · {project ? 'Saved project' : 'Local workspace'}</small></div>
       <nav className="workspace-tabs" aria-label="Workspace">
         <button aria-label="Undo" title="Undo · Ctrl+Z" disabled={!historyState.undo || !!busy || documentControlsBlocked} onClick={() => void runHistory('undo')}>↶</button>
@@ -1460,9 +1460,9 @@ function isTyping(target: EventTarget | null) { return target instanceof HTMLInp
 function toDiagnostic(error: unknown, code: string): Diagnostic { return { severity: 'error', code: error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : code, message: error instanceof Error ? error.message : String(error), details: error instanceof Error && 'details' in error && typeof error.details === 'string' ? error.details : undefined }; }
 function isWorkerFailure(error: unknown) { return !!error && typeof error === 'object' && 'code' in error && ['worker-error', 'worker-message-error', 'worker-terminated', 'worker-protocol', 'worker-revision'].includes(String(error.code)); }
 function downloadText(value: string, name: string) { downloadBlob(new Blob([value], { type: 'text/plain' }), name); }
-/** The AI Author needs the Helios server, which the artifact build does not have. */
+/** The AI Author needs the Helios server, which the artifact build does not have, except the Claude edition's. */
 const utilityTabs = ([['files', 'Files'], ['inspector', 'Inspector'], ['tutorial', 'Tutorial'], ['examples', 'Examples'], ['llm', 'AI Author'], ['version-control', 'Version Control']] as const)
-  .filter(([id]) => !artifactBuild || id !== 'llm');
+  .filter(([id]) => !artifactBuild || claudeEdition || id !== 'llm');
 function downloadBlob(blob: Blob, name: string) { void saveFile(blob, name).catch(error => console.error(error)); }
 /** Hole tools in the order the kernel's palette lists them; the bar offers the common ones, the inspector all of them. */
 const HOLE_TOOLS: readonly string[] = ['hole', 'hole-blind', 'counterbore', 'countersink'];

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AuthorPanel } from '../author/AuthorPanel';
-import { Checkpoints, type Checkpoint } from '../version-control/checkpoints';
+import { artifactAccount, Checkpoints, type Checkpoint } from '../version-control/checkpoints';
 import { VersionControlPanel } from '../version-control/VersionControlPanel';
 import type { EditableWorkspace, ProjectSnapshot } from './projectSnapshot';
 import { ReferenceLibrary } from '../author/ReferenceLibrary';
-import { artifactBuild } from '../platform/target';
+import { artifactBuild, claudeEdition } from '../platform/target';
 
-const history = new Checkpoints();
+const history = new Checkpoints(claudeEdition ? artifactAccount : null);
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** Shared checkpoint ownership; both tabs stay mounted when inspecting other utilities. */
@@ -64,8 +64,8 @@ export function WorkspacePanels({ workspace, active }: { workspace: EditableWork
     } finally { setRestoring(false); }
   }
   return <>
-    {/* The AI Author and its reference library need the Helios server, which the artifact build has none of. */}
-    {!artifactBuild && <div hidden={active !== 'llm'}><AuthorPanel workspace={{ ...current.current, busy: !!workspace.busy || referenceBusy || saving || restoring }}
+    {/* The AI Author needs the Helios server, or in the Claude edition the viewer's Claude. The reference library always needs the server. */}
+    {(!artifactBuild || claudeEdition) && <div hidden={active !== 'llm'}><AuthorPanel workspace={{ ...current.current, busy: !!workspace.busy || referenceBusy || saving || restoring }}
       requirements={requirements} onRequirementsChange={setRequirements} onCheckpoint={checkpoint}
       restoredRevision={restoredRevision} onBusyChange={setAgentBusy} /></div>}
     <div hidden={active !== 'version-control'}><VersionControlPanel checkpoints={checkpoints} busy={busy}

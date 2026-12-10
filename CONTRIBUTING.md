@@ -41,6 +41,22 @@ The artifact uses the interpreted WASM runtime. Saving and exporting ask for
 download confirmation, and formats the publisher cannot deliver directly
 are wrapped in a ZIP.
 
+`npm run build:artifact -- --claude` builds Helios Nightly, the Claude edition,
+under `artifacts/local/helios-nightly/`. It differs from the artifact edition
+in two ways:
+
+- The AI Author uses the viewer's own Claude through the artifact's `sample`
+  capability, with no key, provider choice or Helios server. Each request is
+  one step of up to six. In each step Claude edits the candidate, builds it
+  and fixes the diagnostics using the compiler tools the other providers use.
+- Checkpoints are kept in the viewer's private `data/users/<id>/checkpoints`
+  in the artifact's database. Writing there needs Contributor access or
+  above. View-only visitors, and checkpoints over 250 KB, stay in the
+  browser.
+
+The brand and the description show the Aetheris and Helios commits the build
+was made from. Publish it to its own artifact; updates pass that URL.
+
 ## Application boundaries
 
 - **Aetheris owns CAD and language semantics.** Firmament source is the saved
