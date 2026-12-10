@@ -33,6 +33,9 @@ describe('readStatus', () => {
     expect(readStatus('Half way.\n**STATUS: continue**\n')).toEqual({ done: false, body: 'Half way.' });
   });
   it('treats a reply without a status as done', () => expect(readStatus('Just an answer.')).toEqual({ done: true, body: 'Just an answer.' }));
+  it('finds the status even when a next-step note follows it', () =>
+    expect(readStatus('Not built yet.\n\nSTATUS: continue\nNext step: name the Side face and rebuild.'))
+      .toEqual({ done: false, body: 'Not built yet.\n\nNext step: name the Side face and rebuild.' }));
 });
 
 describe('toolResult', () => {
