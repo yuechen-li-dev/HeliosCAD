@@ -1,4 +1,5 @@
 import { Aetheris, type ModelSession, type MeasurementRequest, type ExportFormat } from '@aetheris/cad';
+import { drawingCoverage } from '../sdk/drawingCoverage';
 import { reviewZip, sha256, type ReviewManifest } from './engineeringEvidence';
 import { buildSummary, describeConstruct, outlineSummary, schemaIndex, measureHole } from './agentResults';
 
@@ -18,7 +19,7 @@ export class AgentWorkspace {
   private model: ModelSession | null = null;
   private disposed = false;
   reviewManifest: ReviewManifest | null = null;
-  reviewPackage: { fileName: string; bytes: Uint8Array; project: ProjectSnapshot; revision: string } | null = null;
+  reviewPackage: { fileName: string; bytes: Uint8Array; project: ProjectSnapshot; revision: string; drawing?: ReturnType<typeof drawingCoverage> } | null = null;
   private readonly abort = () => this.dispose();
   constructor(project: ProjectSnapshot, private cad: Aetheris, private signal?: AbortSignal) {
     this.project = cloneProject(project);
@@ -110,7 +111,8 @@ export class AgentWorkspace {
       const version = this.version, manifest = this.reviewManifest, project = cloneProject(this.project);
       const artifacts = await this.model!.exportArtifacts(formats);
       if (!artifacts.length) throw new Error('The compiler produced no review exports.');
-      const bytes = await reviewZip(project, { ...manifest, compilerBuild: {
+      const drawing = drawingCoverage(formats, artifacts);
+      const bytes = await reviewZip(project, { ...manifest, drawing, compilerBuild: {
         status: 'candidate-built-not-applied', minimumMm: this.model!.mesh.minimumMm, maximumMm: this.model!.mesh.maximumMm,
       } }, artifacts);
       const revision = (await sha256(new TextEncoder().encode(JSON.stringify([
@@ -120,8 +122,8 @@ export class AgentWorkspace {
         throw new Error('The candidate changed during export. Rebuild and prepare a new review.');
       const stem = project.root.split('/').pop()!.replace(/\.firmament$/i, '').replace(/[^a-z0-9._-]/gi, '_').slice(0, 80);
       const fileName = stem + '-' + revision + '-review.zip';
-      this.reviewPackage = { fileName, bytes, project, revision };
-      return { status: 'draft-review-package-ready-to-download', root: project.root, revision, fileName, files: artifacts.map(a => a.fileName), approved: false };
+      this.reviewPackage = { fileName, bytes, project, revision, drawing };
+      return { status: 'draft-review-package-ready-to-download', root: project.root, revision, fileName, drawing, files: artifacts.map(a => a.fileName), approved: false };
     }
     throw new Error(`Unknown engineering tool '${name}'.`);
   }

@@ -60,6 +60,37 @@ async function connect(page: Page) {
 
 test.beforeEach(async ({ page }) => { await page.goto('/local'); await ready(page); });
 
+test('manual drawing export distinguishes nominal geometry from reference views', async ({ page }, info) => {
+  await open(page, adapter);
+  await button(page, 'Export ▾').click();
+  const dialog = page.getByRole('dialog', { name: 'Export formats' });
+  await dialog.getByRole('checkbox', { name: /STEP AP242/ }).uncheck();
+  await dialog.getByRole('checkbox', { name: /SVG drawing/ }).check();
+  async function download(name: string) {
+    const event = page.waitForEvent('download');
+    await button(page, 'Download selected format').click();
+    const path = info.outputPath(name);
+    await (await event).saveAs(path);
+    return readFile(path, 'utf8');
+  }
+  expect(await download('adapter.svg')).toContain('DEPTH 6.5 FROM TOP');
+  const status = page.locator('.export-picker [role=status]');
+  await expect(status).toContainText('Nominal dimensions complete · 5 holes');
+  await status.getByText('What needs review').click();
+  await expect(status).toContainText('Material is unspecified.');
+  await button(page, 'Dismiss').click();
+  await page.getByRole('banner').locator('input[type=file]').setInputFiles({
+    name: 'bevel.firmament', mimeType: 'text/plain',
+    buffer: Buffer.from('Model Bevel { units: mm Box Stock { size: [40mm, 30mm, 8mm] } Modify Stock { EdgeFinish<Chamfer> rim { face: +Z; target: Boundary; distance: 1mm } } }'),
+  });
+  await expect(page.locator('.workspace-identity small')).toContainText('bevel.firmament');
+  await ready(page);
+  await button(page, 'Export ▾').click();
+  expect(await download('reference.svg')).toContain('REFERENCE ONLY');
+  await expect(status).toContainText('Reference only · Incomplete dimensions');
+  await expect(status).not.toContainText('Nominal dimensions complete');
+});
+
 test('review follows the exact adapter candidate through apply, undo, discard and file replacement', async ({ page }, info) => {
   await open(page, adapter);
   const { start, tool, measure } = await connect(page);
@@ -88,7 +119,7 @@ test('review follows the exact adapter candidate through apply, undo, discard an
   const download = button(page, 'Download draft review package');
   const exportDraft = async () => {
     await tool('engineering__prepare_review', { plan: { Title: 'Adapter review', Evidence: [], OpenIssues: ['Check annotation coverage.'] } });
-    const result = await tool('export_review', { formats: '["step","pdf"]' });
+    const result = await tool('export_review', { formats: '["step","pdf","svg","pptx"]' });
     await tool('finish_task', { summary: 'Checked plate.' });
     await expect(download).toBeVisible();
     return result;
@@ -105,13 +136,22 @@ test('review follows the exact adapter candidate through apply, undo, discard an
   const files = unzipSync(await readFile(archive));
   expect(strFromU8(files['source/' + path])).toContain('116mm');
   const manifest = JSON.parse(strFromU8(files['review.json']));
-  expect(manifest).toMatchObject({ root: path, approved: false });
+  expect(draft.drawing).toMatchObject({ family: 'MachinedPlate', nominalGeometryComplete: true, scheduledHoles: 5,
+    sheetCount: 1, dimensionalTolerancesComplete: false, processCapabilityVerified: false });
+  expect(manifest).toMatchObject({ root: path, approved: false, drawing: draft.drawing });
+  await expect(page.locator('.author-review')).toContainText('Nominal dimensions complete · 5 holes');
   const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   expect(hash(files['source/' + path])).toBe(manifest.documentHashes[path]);
   const bundle = files['exports/' + manifest.exports[0].name];
   expect(hash(bundle)).toBe(manifest.exports[0].sha256);
   const parts = unzipSync(bundle);
-  expect(Object.keys(parts)).toEqual(expect.arrayContaining(['sensor-adapter.step', 'sensor-adapter.pdf']));
+  expect(Object.keys(parts)).toEqual(expect.arrayContaining(['sensor-adapter.step', 'sensor-adapter.pdf', 'sensor-adapter.svg', 'sensor-adapter.pptx']));
+  const svg = strFromU8(parts['sensor-adapter.svg']);
+  expect(svg).toContain('4X Ø6.6');
+  expect(svg).toContain('DEPTH 6.5 FROM TOP');
+  const slide = strFromU8(unzipSync(parts['sensor-adapter.pptx'])['ppt/slides/slide1.xml']);
+  expect(slide).toContain('HOLE COORDINATES (mm)');
+  expect(slide).toContain('DEPTH 6.5 FROM TOP');
   await writeFile(info.outputPath('adapter.step'), parts['sensor-adapter.step']);
   await button(page, 'Apply candidate').click();
   await expect(page.locator('.author-review')).toContainText('Current source');
@@ -141,7 +181,7 @@ test('review follows the exact adapter candidate through apply, undo, discard an
   await expect(download).toHaveCount(0);
 });
 
-test('upright hole follows width after a real face pick and a checked agent correction', async ({ page }) => {
+test('upright hole follows width after a real face pick and a checked agent correction', async ({ page }, info) => {
   await open(page, bracket);
   const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
   await tab('Graph');
@@ -192,7 +232,22 @@ test('upright hole follows width after a real face pick and a checked agent corr
   await edit('Point2(10mm, 35mm)', 'Point2(width / 2, 35mm)');
   expect((await tool('build')).accepted).toBe(true);
   expect(await measure('Hole')).toMatchObject({ entryMm: [3, -13, 38], exitMm: [0, -13, 38], diameterMm: 6, depthMm: 3 });
+  await tool('engineering__prepare_review', { plan: { Title: 'Upright', Evidence: [], OpenIssues: [] } });
+  const drawing = await tool('export_review', { formats: '["step","pdf","svg","pptx"]' });
+  expect(drawing.drawing).toMatchObject({ family: 'AngleStock', nominalGeometryComplete: true, scheduledHoles: 1 });
   await tool('finish_task', { summary: 'Centred the hole.' });
+  const event = page.waitForEvent('download');
+  await button(page, 'Download draft review package').click();
+  const archive = info.outputPath('bracket-review.zip');
+  await (await event).saveAs(archive);
+  const contents = unzipSync(await readFile(archive));
+  const manifest = JSON.parse(strFromU8(contents['review.json']));
+  expect(manifest.drawing).toEqual(drawing.drawing);
+  const bundle = unzipSync(contents['exports/' + manifest.exports[0].name]);
+  const svg = strFromU8(bundle[Object.keys(bundle).find(name => name.endsWith('.svg'))!]);
+  expect(svg).toContain('RIGHT');
+  expect(svg).toContain('>13</text>');
+  expect(svg).toContain('>38</text>');
   await button(page, 'Apply candidate').click();
   await expect(button(page, 'Undo AI changes')).toBeVisible();
   const source = await save();

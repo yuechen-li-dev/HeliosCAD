@@ -47,6 +47,16 @@ together so you can reopen them. [Label guide](docs/public/label.md) ·
 
 ![A STEP part in Helios with a datum, a diameter tolerance, and the corresponding faces highlighted](docs/images/step-pmi-workspace.png)
 
+## Make a drawing
+
+Choose **Export** and select PDF, SVG or PowerPoint. Try the simple bracket
+with a hole in the upright. Its drawing gives both leg lengths, both wall
+thicknesses and the width. Look up the hole in the table and measure from
+the left and bottom of the right view.
+
+Check the title block. **Reference only** means the compiler could not
+fully dimension the part. [Read the drawing status](docs/public/exports.md#read-the-drawing-status)
+
 ## Run the Windows release
 
 Extract the entire ZIP and run **Helios.exe**. It opens the workbench in your

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ExportFormat, ExportFormatOption } from '@aetheris/cad';
 
-export function ExportPicker({ formats, disabled, open, onOpen, onExport }: {
+export function ExportPicker({ formats, disabled, open, onOpen, onExport, notice, onDismiss }: {
+  notice?: { message: string; reasons: readonly string[] } | null; onDismiss?(): void;
   formats: readonly ExportFormatOption[]; disabled: boolean; open: boolean;
   onOpen(value: boolean): void; onExport(formats: readonly ExportFormat[]): Promise<void>;
 }) {
@@ -25,7 +26,15 @@ export function ExportPicker({ formats, disabled, open, onOpen, onExport }: {
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, [open, onOpen]);
   return <div className="export-picker" ref={root}>
-    <button ref={trigger} disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={() => onOpen(!open)}>Export ▾</button>
+    <button ref={trigger} disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={() => { onDismiss?.(); onOpen(!open); }}>Export ▾</button>
+    {!open && notice && <div className="export-popover drawing-notice" role="status">
+      <strong>{notice.message}</strong>
+      {!!notice.reasons.length && <details>
+        <summary>What needs review</summary>
+        {notice.reasons.map(reason => <p key={reason}>{reason}</p>)}
+      </details>}
+      <button onClick={onDismiss}>Dismiss</button>
+    </div>}
     {open && <div className="export-popover" role="dialog" aria-label="Export formats">
       <strong>Export model</strong>
       <p>Choose formats. Multiple formats download as one ZIP.</p>
@@ -37,7 +46,7 @@ export function ExportPicker({ formats, disabled, open, onOpen, onExport }: {
           <span><b>{option.label}</b><small>{option.available ? option.description : option.reason}</small></span>
         </label>)}
       </fieldset>
-      <p className="export-note">Drawings retain compiler checks and missing-requirement notices. No tolerances or approvals are invented.</p>
+      <p className="export-note">Parts the compiler cannot fully dimension get reference views. Check the drawing status before use.</p>
       <button className="export-download" disabled={disabled || !available.length} onClick={() => void onExport(available)}>Download {available.length > 1 ? `ZIP · ${available.length} formats` : 'selected format'}</button>
     </div>}
   </div>;

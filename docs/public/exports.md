@@ -12,7 +12,7 @@ is open in the editor. The command palette's **Export model…** opens the same 
 | OpenUSD / USDA | Yes | Yes | Yes |
 | STL | Qualified closed mesh | No | No |
 | OBJ | Supported SurfaceMeshIR geometry | No | No |
-| PDF, SVG, PPTX drawing | Supported dimensioned part families | No | No |
+| PDF, SVG, PPTX drawing | Single part, dimensioned or reference only | No | No |
 
 Unavailable formats remain visible with an explanation. A supported format can
 still reject particular geometry; the compiler's message appears in Problems and
@@ -76,13 +76,29 @@ retains the original file, and opens a hash-pinned local annotation workspace.
 The add-in validates each part; this does not qualify arbitrary vendor geometry
 or existing vendor PMI for direct browser import.
 
-Automatic drawings currently cover rectangular plate/box stock with disjoint
-circular Z-through holes. Other shapes fail with a precise drawing diagnostic.
-The picker does not bypass this check or substitute reference-only sheets. Drawing
-formats share the existing dimension plan and preserve supported AP242 PMI; missing
-stock/position/angle tolerances, material and signoffs remain visibly unspecified.
-A downloaded drawing is not manufacturing approval. To author those requirements,
-use the [Aetheris drawing workflow](../../../Aetheris/docs/public/drawings.md).
+## Read the drawing status
+
+Choose **PDF**, **SVG**, or **PowerPoint drawing** in Export. All three use the
+same dimensions. The PowerPoint views, hole tables and callouts are editable.
+Read the status after export or check the sheet title block.
+
+- **Nominal dimensions complete** means the compiler accounted for the stock and
+  every hole. Check the list of missing requirements. The sheet can still lack
+  limits, material or engineering approval.
+- **Reference only** means the views are incomplete. Use an authored drawing
+  before manufacturing. This is common for fillets, pockets, bosses and complex
+  imported parts. A conflict between geometry and PMI or a missing printed
+  dimension stops the export.
+
+For a rectangular plate, read hole centres from the left and bottom edges
+in the top view. For a square-cornered bracket like **Simple bracket**, T
+marks holes in the foot and R marks holes in the upright. Measure U from the
+left and V from the bottom of that view. A blind depth measures the
+full-diameter portion. Counterbores and countersinks name the entry face.
+
+AI Author includes the drawing status and missing requirements in the draft
+review package and the export tool result. For the supported geometry and
+tolerance rules, see the [Aetheris drawing workflow](../../../Aetheris/docs/public/drawings.md).
 
 If you edited the source, Export first rebuilds the project. A failed build prevents
 exporting the retained last-good geometry as if it were the current source. Editing

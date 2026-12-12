@@ -47,6 +47,7 @@ import type { AssemblyView } from '../graph/GraphPanel';
 import { MotionStrip } from '../viewport/MotionStrip';
 import { poseCoverage } from '../viewport/pose';
 import type { ExportFormat, PmiOffsets } from '@aetheris/cad';
+import { drawingCoverage, drawingSummary } from '../sdk/drawingCoverage';
 import { ExportPicker } from './ExportPicker';
 import { importedProject, isStep, localFileLimit, localWorkspaceLimit, packProject, sourceFiles, stepTextSha256, unpackProject } from './localProject';
 import { registerRecoverableSource } from './crashRecovery';
@@ -83,6 +84,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const [model, setModel] = useState<ModelSession | null>(null);
   const [pmiOffsets, setPmiOffsets] = useState<PmiOffsets>({});
   const [showConcepts, setShowConcepts] = useState(false);
+  const [drawingNotice, setDrawingNotice] = useState<{ revision: number; message: string; reasons: readonly string[] } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [semanticSchema, setSemanticSchema] = useState<SemanticSchema | null>(null);
   const [fieldProjection, setFieldProjection] = useState<ConstructProjection | null>(null);
@@ -1114,6 +1116,12 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         ? await runtime.exportArtifacts(formats, { pmiOffsets })
         : await runtime.exportArtifacts(formats);
       if (revision !== sourceRevisionRef.current) { pushOutput('Export discarded · source changed while preparing files.'); return; }
+      const drawing = drawingCoverage(formats, files);
+      if (drawing) {
+        const message = drawingSummary(drawing);
+        pushOutput([message, ...drawing.missingRequirements].join(' · '));
+        setDrawingNotice({ revision, message, reasons: drawing.missingRequirements });
+      } else setDrawingNotice(null);
       for (const file of files) {
         downloadBlob(new Blob([Uint8Array.from(file.bytes).buffer], { type: file.mediaType }), file.fileName);
         pushOutput(`Download started · ${file.fileName} · ${file.bytes.length} bytes`);
@@ -1246,7 +1254,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           : <button disabled={documentControlsBlocked || !!busy} title={documentControlsHint ?? 'Open a STEP part or assembly'} onClick={() => fileInput.current?.click()}>Import STEP</button>}
         <button disabled={pendingGraphFields} title="Download source, or a portable workspace with all imported assets · Ctrl+S" onClick={() => onSave ? void save() : downloadSource()}>{!onSave && Object.keys(projectDocuments.current).length > 1 ? 'Save workspace' : 'Save source'}</button>
         <button className="build-action" disabled={buildStarted !== null || !!busy || documentControlsBlocked} title={documentControlsHint ?? 'Build project · Ctrl+Enter'} onClick={() => void rebuildSource()}>{buildStarted !== null ? `Building · ${elapsedSeconds.toFixed(1)} s` : 'Build'}</button>
-        <ExportPicker formats={model?.exportFormats ?? []} disabled={!model || !!busy || buildStarted !== null || !!pendingAuthoring} open={exportOpen} onOpen={setExportOpen} onExport={exportSelected} />
+        <ExportPicker formats={model?.exportFormats ?? []} disabled={!model || !!busy || buildStarted !== null || !!pendingAuthoring} open={exportOpen} onOpen={setExportOpen} onExport={exportSelected}
+          notice={drawingNotice?.revision === sourceRevision ? drawingNotice : null} onDismiss={() => setDrawingNotice(null)} />
       </nav>
       <div className="toolbar">
         <LocalHostControl />

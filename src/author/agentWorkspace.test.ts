@@ -28,6 +28,9 @@ describe('agent compiler workspace', () => {
     expect(workspace.reviewPackage?.bytes.length).toBeGreaterThan(0);
     expect(workspace.reviewPackage?.fileName).toMatch(/^part-[0-9a-f]{12}-review\.zip$/);
     const exported = workspace.reviewPackage!.project;
+    await expect(workspace.execute('export_review', { formats: '["pdf"]' })).rejects.toThrow('coverage');
+    expect(workspace.reviewPackage).toBeNull();
+    await workspace.execute('export_review', { formats: '["step"]' });
     await workspace.execute('edit_file', { path: project().root, before: '10mm', after: '20mm' });
     expect(workspace.reviewPackage).toBeNull();
     expect(workspace.reviewManifest).toBeNull();

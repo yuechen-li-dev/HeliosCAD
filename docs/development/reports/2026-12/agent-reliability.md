@@ -42,4 +42,4 @@ The desktop test used a self-contained local build of the pinned host and a Play
 
 The named checks cover through-holes with identifiable rims, including supported counterbores, countersinks and keyed pattern members. Blind holes and unlabelled imported geometry still need other evidence. A fixed coordinate assertion records a design target for that revision. The bracket's placement expression drives future changes. The 13 mm assertion must change if the target width changes again.
 
-The next handoff risk is the reference-only counterbored drawing. A successful ZIP or geometry check says nothing about whether the PDF fully dimensions the part.
+At the time of this replay the counterbored drawing was reference only. The [drawing follow-up](drawing-completeness.md) reconstructs both parts from their PDFs and compares them with the STEP files.

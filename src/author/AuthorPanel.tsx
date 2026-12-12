@@ -1,3 +1,4 @@
+import { drawingSummary } from '../sdk/drawingCoverage';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, request } from '../cloud/api';
 import { AgentWorkspace, runAgent, type AgentGateway, type AgentTurn } from './agentWorkspace';
@@ -378,6 +379,10 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
       {applied && !activity && <button onClick={() => void undoApplied()}>Undo AI changes</button>}
       {reviewPackage && review && !activity && <div className="author-review">
         <p>{reviewPackage.project.root} · {reviewPackage.revision} · {review}</p>
+        {reviewPackage.drawing && <p>{drawingSummary(reviewPackage.drawing)}</p>}
+        {!!reviewPackage.drawing?.missingRequirements.length && <details><summary>Drawing requirements</summary>
+          <ul>{reviewPackage.drawing.missingRequirements.map(item => <li key={item}>{item}</li>)}</ul>
+        </details>}
         <button onClick={() => {
           if (!reviewStatus(current.current.snapshot())) { setReviewPackage(null); return; }
           void saveFile(new Blob([reviewPackage.bytes.slice().buffer], { type: 'application/zip' }), reviewPackage.fileName).catch(error => setError(errorText(error)));
