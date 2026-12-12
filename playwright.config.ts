@@ -12,7 +12,7 @@ import { resolve } from 'node:path';
  * Checks that need the compiler but not a browser belong in the kernel tests (`*.kernel.test.ts`, run by `npm test`):
  * they boot the same runtime in about a second.
  */
-const elsewhere = ['author-local.spec.ts', 'worker-production-bundle.spec.ts', 'worker-aot-cache.spec.ts'];
+const elsewhere = ['author-local.spec.ts', 'worker-production-bundle.spec.ts'];
 const area = (name: string, testMatch: string[], width: number, height: number, timeout = 120_000): Project =>
   ({ name, testMatch, timeout, use: { viewport: { width, height } } });
 
