@@ -74,7 +74,7 @@ test('Simple Bracket accepts a through hole along its XZ sketch extrusion using 
   await page.screenshot({ path: resolve(output, 'simple-bracket-through-hole.png'), fullPage: true });
 });
 
-test('a picked bracket foot supports a draggable gold hole, exact coordinates, cancel and atomic Apply', async ({ page }) => {
+test('a picked bracket foot supports a draggable gold hole, exact coordinates, cancel and atomic Apply', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/'); await page.getByRole('button', { name: 'Open Simple bracket', exact: true }).click();
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   await page.getByRole('tab', { name: 'Graph', exact: true }).click();
@@ -873,3 +873,106 @@ async function saveImportedWorkspace(page: Page, name: string) {
   const { root } = JSON.parse(strFromU8(entries['helios-workspace.json']!));
   return { source: strFromU8(entries[root]!), asset: strFromU8(entries['block-basic.step']!) };
 }
+
+test('a keyed Pattern hole is named as a Selection and its entry rounded through that name', async ({ page }) => {
+  await page.goto('/local');
+  await page.locator('header input[type=file]').setInputFiles(resolve('fixtures/selection/keyed-mounts.firmament'));
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  // With Auto picking, the rim of the left hole is its entry edge: it offers the hole, as its wall does.
+  await clickWorld(page, [-15 - 3 * Math.SQRT1_2, 3 * Math.SQRT1_2, 8]);
+  const actions = page.getByRole('group', { name: 'Selected hole actions' });
+  await expect(actions).toContainText('Hole mounts.left');
+  // A hole a Pattern made has its Pattern as its source.
+  await expect(page.locator('.inspector')).toContainText('keyed-mounts.firmament:16');
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  // The far side of the left hole's wall, just under the top face.
+  const wall = [-17.114, 2.114, 7.5];
+  await clickWorld(page, wall);
+  await expect(actions).toContainText('Hole mounts.left');
+  await expect(actions.getByLabel('Selection name', { exact: true })).toHaveValue('leftBore');
+  await actions.getByRole('button', { name: 'Name selection', exact: true }).click();
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  const named = (await saveSource(page, 'keyed-selection-named')).source;
+  expect(named).toMatch(/Pattern mounts over sites[^\n]*\n\s*}\n\s*Selection leftBore = mounts\.left\n/);
+
+  // The rebuilt model is framed again; pick once the view has settled.
+  // The round is offered once a trial build of it succeeds; the panel then shows the radii it builds with.
+  await expect(async () => {
+    if (!await actions.getByText('Selection leftBore').isVisible()) await clickWorld(page, wall);
+    await expect(actions.getByRole('button', { name: 'Round hole entry…', exact: true })).toBeEnabled({ timeout: 10_000 });
+  }).toPass({ timeout: 120_000 });
+  await actions.getByRole('button', { name: 'Round hole entry…', exact: true }).click();
+  await expect(panel(page).getByRole('heading', { name: 'Round the entry of leftBore' })).toBeVisible();
+  await expect(panel(page).locator('.edge-size-range')).toContainText(/Builds with Radius [\d.]+ mm to [\d.]+ mm/, { timeout: 120_000 });
+  await panel(page).getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(panel(page).getByRole('status')).toContainText('Preview ready');
+  await panel(page).getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await expect(panel(page)).toHaveCount(0);
+  const rounded = (await saveSource(page, 'keyed-selection-rounded')).source;
+  expect(rounded).toMatch(/EdgeFinish<Fillet> EntryRound \{ target: leftBore\.Entry; radius: 0\.5mm \}/);
+  const validation = JSON.parse(execFileSync('dotnet', [cli, 'validate', resolve(output, 'keyed-selection-rounded.firmament'), '--json'], { encoding: 'utf8' }));
+  expect(validation.firmamentV2Validation).toMatchObject({ status: 'valid', validationLevel: 'Built' });
+});
+
+test('a hole is placed by clicking the top of a Compose plate', { tag: '@smoke' }, async ({ page }) => {
+  await page.goto('/local');
+  await page.locator('header input[type=file]').setInputFiles(resolve('fixtures/selection/keyed-mounts.firmament'));
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  await clickWorld(page, [0, 8, 8]);
+  await page.getByRole('button', { name: 'Add hole on selected face', exact: true }).click();
+  await expect(panel(page).getByRole('status')).toContainText('Preview ready');
+  await panel(page).getByLabel('Center X', { exact: true }).fill('0');
+  await panel(page).getByLabel('Center Y', { exact: true }).fill('8');
+  await expect(panel(page).getByRole('status')).toContainText('Preview ready');
+  await panel(page).getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  const edited = await saveSource(page, 'compose-top-hole');
+  expect(edited.source).toMatch(/Compose Plate \{[\s\S]*Hole<Shaft> [\s\S]*face\(Stock\.Top\)[\s\S]*Point2\(0mm, 8mm\)/);
+  const validation = JSON.parse(execFileSync('dotnet', [cli, 'validate', edited.path, '--json'], { encoding: 'utf8' }));
+  expect(validation.firmamentV2Validation).toMatchObject({ status: 'valid', validationLevel: 'Built' });
+});
+
+test('the action bar sketches, measures by key, and sends a picked hole to Label with its diameter chosen', { tag: '@smoke' }, async ({ page }) => {
+  await page.goto('/local');
+  await page.locator('header input[type=file]').setInputFiles(resolve('fixtures/selection/keyed-mounts.firmament'));
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  const bar = page.getByRole('navigation', { name: 'Modeling commands' });
+  await expect(bar.getByRole('group', { name: 'Draft' }).getByRole('button', { name: 'New IntelliDraft part…' })).toBeEnabled();
+  await page.screenshot({ path: resolve(output, 'action-bar-keyed-mounts.png') });
+  const measure = bar.getByRole('group', { name: 'Inspect' }).getByRole('button', { name: 'Measure', exact: true });
+  await expect(measure).toHaveAttribute('aria-keyshortcuts', 'M');
+
+  // M starts measuring: each click adds one face or edge, a third starts over, Esc ends.
+  await page.locator('body').press('m');
+  await expect(measure).toHaveAttribute('aria-pressed', 'true');
+  const prompt = page.locator('.step-prompt');
+  await expect(prompt).toContainText('Click a face or edge to measure from');
+  await clickWorld(page, [0, 8, 8]);
+  await expect(prompt).toContainText('Click a second face or edge');
+  await clickWorld(page, [-17.114, 2.114, 7.5]);
+  await expect(page.locator('.selection-chip')).toHaveCount(2);
+  await expect(prompt).toContainText('start a new measurement');
+  await clickWorld(page, [0, 8, 8]);
+  await expect(page.locator('.selection-chip')).toHaveCount(1);
+  await page.locator('body').press('Escape');
+  await expect(measure).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.selection-chip')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  await clickWorld(page, [-17.114, 2.114, 7.5]);
+  await page.getByRole('group', { name: 'Selected hole actions' }).getByRole('button', { name: 'Label diameter…', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Label', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(bar.getByRole('group', { name: 'Sizes' }).getByRole('button', { name: /^Diameter Ø6\.000/ })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await bar.getByRole('button', { name: 'New IntelliDraft part…' }).click();
+  await expect(page.getByRole('dialog', { name: 'IntelliDraft', exact: true })).toBeVisible();
+});

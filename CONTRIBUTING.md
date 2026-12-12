@@ -41,6 +41,29 @@ The artifact uses the interpreted WASM runtime. Saving and exporting ask for
 download confirmation, and formats the publisher cannot deliver directly
 are wrapped in a ZIP.
 
+`npm run build:artifact -- --claude` builds Helios Nightly, the Claude edition,
+under `artifacts/local/helios-nightly/`. It differs from the artifact edition
+in two ways:
+
+- The AI Author uses the viewer's own Claude through the artifact's `sample`
+  capability, with no key, provider choice or Helios server. Each request is
+  one step of up to six. In each step Claude edits the candidate, builds it
+  and fixes the diagnostics using the compiler tools the other providers use.
+- Checkpoints are kept in the viewer's private `data/users/<id>/checkpoints`
+  in the artifact's database. Writing there needs Contributor access or
+  above. View-only visitors, and checkpoints over 250 KB, stay in the
+  browser.
+
+The brand and the description show the Aetheris and Helios commits the build
+was made from. Publish it to its own artifact; updates pass that URL.
+
+When you update a published build, send every file in `publish.json`, not
+just the files whose names changed. `aetheris-runtime/_framework/dotnet.js`
+keeps its name, but it lists the fingerprinted assemblies of its own build.
+Without it, the published page asks for files that are gone, and the worker
+never gets past "Initializing Aetheris Worker". Remove the previous build's
+fingerprinted files in the same publish.
+
 ## Application boundaries
 
 - **Aetheris owns CAD and language semantics.** Firmament source is the saved
@@ -99,12 +122,29 @@ isolated local data; hosted PostgreSQL/S3 deployment is a separate path.
 ## Checks
 
 ```powershell
-npm test
+npm test                  # unit tests (jsdom) and kernel tests (the real runtime in Node)
+npm run lint
 npm run docs:check
 npm run build:fast
-npx playwright test --config playwright.showcase.config.ts
+npm run test:e2e:smoke    # eight browser tests across the workspace, a few minutes
+npm run test:e2e          # every browser test that runs on the dev server
 npm run test:learning
 ```
+
+Tests come in three tiers. Prefer the cheapest one that can see the behaviour:
+
+- **Unit** (`*.test.ts(x)`): components and pure logic in jsdom, with the runtime mocked.
+- **Kernel** (`*.kernel.test.ts`): the SDK's runtime in Node, booted in about a second
+  (`src/test/kernel.ts`). Use it for anything that is about what the compiler builds, offers or refuses: compiling
+  examples, source edits Helios sends, admissions, selectors and supports on the mesh.
+- **Browser** (`tests/*.spec.ts`, Playwright): clicks, layout, focus, the viewport. Each test pays a page load and
+  a build. The config's projects give each area the window its tests were written for: `--project graph`,
+  `intellidraft`, `language`, `shell`, `mvp`, `rest`.
+
+Builds on the development runtime are interpreted .NET WebAssembly, many times slower than production. With the
+AOT package installed (`npm run sdk:install:production`), `AETHERIS_DEV_AOT=1` runs the dev server's geometry on
+it, and kernel tests use it on their own. The canonical showcase models and the Helix Worker benchmark take minutes
+on the interpreted runtime; they run with `HELIOS_E2E_SHOWCASE=1 npx playwright test --project showcase`.
 
 Use browser tests appropriate to the changed workflow. A native .NET test pass
 alone does not qualify a change to the production WASM runtime.

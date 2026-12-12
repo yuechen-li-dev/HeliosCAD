@@ -128,7 +128,7 @@ test('an existing extrusion remains editable and pending height edits cannot bui
   expect(volume.success).toBe(true); expect(volume.exact).toBe(true); expect(volume.volume).toBeCloseTo(60 * 40 * 10, 8);
 });
 
-test('named points and lines trace an L, edit upstream, reject a broken trace, undo and build without source editing', async ({ page }) => {
+test('named points and lines trace an L, edit upstream, reject a broken trace, undo and build without source editing', { tag: '@smoke' }, async ({ page }) => {
   await start(page); const p = panel(page); await layout(p);
   for (const [name, x, y] of [['a', 0, 0], ['b', 60, 0], ['c', 60, 8], ['d', 8, 8], ['e', 8, 40], ['f', 0, 40]] as const) await point(p, name, x, y);
   await p.getByRole('button', { name: 'Line', exact: true }).click();
@@ -476,8 +476,8 @@ test('the line menu declares an Axis2 and the rounded menu draws a SmoothRounded
   await select(p);
   const axis = p.locator('.draft-axis-guide line'), before = await axis.getAttribute('x1');
   await pointerDrag(page, p, [-10, -5], [-5, 0], true);
-  expect(await axis.getAttribute('x1')).not.toBe(before);
-  await act(p, 'Undo'); expect(await axis.getAttribute('x1')).toBe(before);
+  await expect(axis).not.toHaveAttribute('x1', before);
+  await act(p, 'Undo'); await expect(axis).toHaveAttribute('x1', before);
   await act(p, 'Redo');
   await expect(p).toBeFocused();
   await page.keyboard.press('Delete');
@@ -548,25 +548,25 @@ test('centre-first circles and arcs move in Draw, lock in Trace, and survive a b
   const originalLine = await line.getAttribute('points'), originalArc = await arc.getAttribute('points');
   // Horizontal Line2 has a zero-height bounding box: the visible stroke must still be draggable.
   await pointerDrag(page, p, [-10, 25], [-5, 30], true);
-  expect(await line.getAttribute('points')).not.toBe(originalLine);
-  await act(p, 'Undo'); expect(await line.getAttribute('points')).toBe(originalLine);
+  await expect(line).not.toHaveAttribute('points', originalLine);
+  await act(p, 'Undo'); await expect(line).toHaveAttribute('points', originalLine);
   await act(p, 'Redo');
   // All three arc points translate together. A partial edit would fail radius admission.
   await pointerDrag(page, p, [27.0710678, 17.0710678], [32.0710678, 22.0710678], true);
-  expect(await arc.getAttribute('points')).not.toBe(originalArc);
-  await act(p, 'Undo'); expect(await arc.getAttribute('points')).toBe(originalArc);
+  await expect(arc).not.toHaveAttribute('points', originalArc);
+  await act(p, 'Undo'); await expect(arc).toHaveAttribute('points', originalArc);
   await act(p, 'Redo');
   await pointerDrag(page, p, [-25, -15], [-20, -15], true);
   await p.getByRole('button', { name: 'Trace', exact: true }).click();
   await expect(p.getByRole('button', { name: /^Move / })).toHaveCount(0);
   const lockedLine = await line.getAttribute('points');
-  await stroke(page, p, [-5, 30], [0, 35]); expect(await line.getAttribute('points')).toBe(lockedLine);
+  await stroke(page, p, [-5, 30], [0, 35]); await expect(line).toHaveAttribute('points', lockedLine);
   await p.getByRole('button', { name: 'Select circle1', exact: true }).click();
   await expect(p.getByRole('button', { name: 'Trace', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(p.getByRole('button', { name: /^Move / })).toHaveCount(0);
   await p.getByRole('button', { name: 'Draw', exact: true }).click();
   await pointerDrag(page, p, [-5, 30], [0, 35], true);
-  expect(await line.getAttribute('points')).not.toBe(lockedLine);
+  await expect(line).not.toHaveAttribute('points', lockedLine);
   await p.getByRole('button', { name: 'Trace', exact: true }).click();
   await act(p, 'Use whole shape outline'); await act(p, 'Use this outline'); await act(p, 'Extrude Profile');
   await page.screenshot({ path: resolve(output, 'dejank-locked-trace.png') });
@@ -612,8 +612,8 @@ test('group selection translates shared guides once and the guide inspector keep
   await pointerDrag(page, p, [30.6066017, 10.6066017], [32.6066017, 13.6066017], true);
   await expect(p.getByRole('status')).not.toContainText('Checking with compiler');
   await expect(p.getByRole('alert')).toHaveCount(0);
-  expect(await arc.getAttribute('points')).not.toBe(original);
-  await act(p, 'Undo'); expect(await arc.getAttribute('points')).toBe(original);
+  await expect(arc).not.toHaveAttribute('points', original);
+  await act(p, 'Undo'); await expect(arc).toHaveAttribute('points', original);
   await p.getByLabel('Move X', { exact: true }).fill('5'); await p.getByLabel('Move Y', { exact: true }).fill('7'); await act(p, 'Move selection');
   await page.screenshot({ path: resolve(output, 'group-move.png') });
   await select(p);

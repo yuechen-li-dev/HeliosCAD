@@ -25,6 +25,10 @@ interface Props {
   onPreview(model: ModelSession | null): void;
   onApply(operations: readonly LanguageEditOperation[], label: string): Promise<string | null>;
   onSelectTargets(selectors: readonly string[]): void;
+  /** A record chosen elsewhere (the action bar); a new nonce chooses it again. */
+  choice?: { readonly id: string; readonly nonce: number } | null;
+  /** The records this selection can take, reported whenever they change, for the action bar. */
+  onOffer?(offer: readonly LabelOffer[]): void;
 }
 
 const GROUPS: readonly [string, readonly string[]][] = [
@@ -52,6 +56,9 @@ const summary = (fields: Readonly<Record<string, string>>) =>
 const sourceFaceSelector = (model: ModelSession | null, entity: number) => model?.mesh.definitions.flatMap(d => d.ranges ?? [])
   .find(r => r.selector?.endsWith(`.face("#${entity}")`))?.selector ?? null;
 
+/** A record the selection can take, as the action bar shows it. */
+export interface LabelOffer { readonly id: string; readonly record: string; readonly title: string; readonly disabled: string | null; readonly chosen: boolean }
+
 /** Label: the `Pmi` block as a list of records, and the records the current selection can take. */
 export function LabelPanel(props: Props) {
   const { picks, model, outline } = props;
@@ -72,6 +79,10 @@ export function LabelPanel(props: Props) {
   const [chosen, setChosen] = useState<{ key: string; id: string } | null>(null);
   const action = enabled.find(a => a.id === chosen?.id && (a.id === 'note' || chosen.key === key)) ?? enabled[0]!;
   const [editing, setEditing] = useState<string | null>(null);
+  useEffect(() => { if (props.choice) setChosen({ key, id: props.choice.id }); }, [props.choice?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  const offer = offered.map(a => ({ id: a.id, record: a.record, title: a.title, disabled: a.disabled, chosen: a.id === action?.id }));
+  const offerKey = JSON.stringify(offer);
+  useEffect(() => { props.onOffer?.(outline ? offer : []); }, [offerKey, !!outline]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!outline) return <section className="label-panel" aria-label="Label">
     <p className="label-updating" role="status">{props.disabled ?? 'Updating labels for the current part…'}</p>
   </section>;

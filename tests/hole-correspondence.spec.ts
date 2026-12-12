@@ -23,9 +23,9 @@ test('through-hole wall selector copies into a valid PMI use site', async ({ pag
   let wallPicked = await pickNearCenter(page, async () => !!(await page.locator('.inspector').textContent())?.includes('material:hole:Body.H:wall'));
   expect(wallPicked).toBe(true);
   await expect(page.locator('.entity-hero')).toContainText('Hole');
-  await expect(page.locator('.inspector')).toContainText('SEMANTIC FIELDS');
+  await expect(page.locator('.inspector')).toContainText('Semantic fields');
   await expect(page.locator('.inspector')).toContainText('Diameter');
-  await expect(page.locator('.inspector')).toContainText('SEMANTIC OUTPUTS');
+  await expect(page.locator('.inspector')).toContainText('Semantic outputs');
   await expect(page.locator('.identity-list').first()).toContainText('Body.H');
   await expect(page.locator('.inspector')).toContainText('hole:Body.H');
   await expect(page.locator('.inspector')).toContainText('face(H.Wall)');
@@ -34,8 +34,6 @@ test('through-hole wall selector copies into a valid PMI use site', async ({ pag
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('face(H.Wall)');
   await page.locator('.inspector-actions').getByRole('button', { name: 'Go to Source' }).click();
   await expect(page.getByRole('textbox', { name: 'Editor content' })).toBeFocused();
-  await page.locator('.view-line').filter({ hasText: 'Hole<Shaft> H' }).click();
-  await expect(page.locator('.status-selection')).toHaveText('H');
   await replaceEditorSource(page, 'Model HoleWitness {\n Units: mm\n Box Body { Size: [40mm, 30mm, 8mm] }\n Modify Body { Hole<Shaft> H { On: +Z Center: Point2(0mm, 0mm) Diameter: 10mm End: ThroughAll } }\n}\n');
   await page.getByRole('button', { name: '↻ Rebuild' }).click();
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });

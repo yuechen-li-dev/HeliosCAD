@@ -1,8 +1,11 @@
 // Builds Helios to run as a claude.ai artifact and writes the publish manifest.
 //
-//   npm run build:artifact
+//   npm run build:artifact              the artifact edition (artifacts/local/helios-artifact/)
+//   npm run build:artifact -- --claude  Helios Nightly, the Claude edition (artifacts/local/helios-nightly/):
+//                                       the AI Author answers with the viewer's own Claude, and each
+//                                       viewer's checkpoints are kept with the artifact
 //
-// Output (artifacts/local/helios-artifact/):
+// Output:
 //   page.html     the artifact page (the host adds <!doctype>, <head> and <body> itself)
 //   site/         every file the page loads, at the paths it loads them from
 //   publish.json  the Artifact publish arguments: file_path, root, files, capabilities, icon
@@ -14,7 +17,13 @@ import { spawnSync } from 'node:child_process';
 import { extname, join, relative, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const out = join(root, 'artifacts/local/helios-artifact');
+const claude = process.argv.includes('--claude');
+const out = join(root, 'artifacts/local', claude ? 'helios-nightly' : 'helios-artifact');
+const git = (cwd, ...args) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
+// What the build was made from, shown on the brand and in the description.
+const stamp = `Aetheris ${git(resolve(root, '../Aetheris'), 'rev-parse', '--short=8', 'HEAD')} · Helios ${git(root, 'rev-parse', '--short=8', 'HEAD')} · ${new Date().toISOString().slice(0, 10)}`;
+process.env.HELIOS_EDITION = claude ? 'claude' : '';
+process.env.HELIOS_BUILD_STAMP = stamp;
 const build = join(out, 'build'), site = join(out, 'site'), runtimePublish = join(out, 'runtime-publish');
 // The real path: a symlinked checkout would build its project references twice under two names.
 const project = await realpath(resolve(root, '../Aetheris/Aetheris.Web.Runtime/Aetheris.Web.Runtime.csproj'));
@@ -70,7 +79,7 @@ const script = index.match(/<script type="module"[^>]*src="([^"]+)"/)?.[1];
 const styles = [...index.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g)].map(m => m[1]);
 if (!script) throw new Error('index.html has no module entry script.');
 await writeFile(join(out, 'page.html'), [
-  '<title>Aetheris Helios</title>',
+  `<title>${claude ? 'Helios Nightly' : 'Aetheris Helios'}</title>`,
   '<link rel="icon" type="image/svg+xml" href="./helios.svg">',
   `<script type="module" crossorigin src="${script}"></script>`,
   ...styles.map(href => `<link rel="stylesheet" crossorigin href="${href}">`),
@@ -92,9 +101,13 @@ await writeFile(join(out, 'publish.json'), JSON.stringify({
   file_path: join(out, 'page.html'),
   root: site,
   files,
-  capabilities: { downloads: true },
+  // Claude edition: `sample` (the viewer's Claude, for the AI Author), and `db` with `user` for each
+  // viewer's private checkpoints under data/users/<id>/ (writable at Contributor and above; others keep them locally).
+  capabilities: claude ? { downloads: true, sample: {}, db: {}, user: {} } : { downloads: true },
   icon: 'cube',
-  description: 'Aetheris Helios in the browser: the showcase, the local editor, the Firmament manual and STEP import.',
+  description: claude
+    ? `Helios Nightly, the Claude edition: the Aetheris CAD kernel's editor with an AI Author that uses your own Claude to write, build and fix Firmament. ${stamp}.`
+    : 'Aetheris Helios in the browser: the showcase, the local editor, the Firmament manual and STEP import.',
 }, null, 2) + '\n');
 await rm(build, { recursive: true, force: true });
 await rm(runtimePublish, { recursive: true, force: true });

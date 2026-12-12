@@ -99,6 +99,6 @@ test('an altered STEP asset is refused instead of reusing old face attachments',
   await page.goto('/local'); await expect(page.locator('.status-ready')).toContainText('Ready');
   await page.getByRole('banner').locator('input[type=file]').setInputFiles(path);
   await expect(page.locator('.status-ready')).toContainText('Build failed');
-  await expect(page.getByRole('button', { name: /firmament-inline-step-source-pin-mismatch/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /firmament-inline-step-source-pin-mismatch/ }).first()).toBeVisible();
   await expect(page.locator('.status-stale')).toContainText('last good build');
 });

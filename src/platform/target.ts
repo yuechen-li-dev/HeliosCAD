@@ -5,3 +5,10 @@
  */
 export const artifactBuild = import.meta.env.VITE_HELIOS_TARGET === 'artifact';
 export const sitesBuild = import.meta.env.VITE_HELIOS_TARGET === 'sites';
+/**
+ * Helios Nightly, the Claude edition of the artifact build: the AI Author answers with the viewer's
+ * own Claude (no key, no server) and each viewer's checkpoints are kept with the artifact.
+ */
+export const claudeEdition = artifactBuild && import.meta.env.VITE_HELIOS_EDITION === 'claude';
+/** What this build was made from, shown in the Claude edition: `Aetheris <sha> · Helios <sha> · <date>`. */
+export const buildStamp: string = import.meta.env.VITE_HELIOS_BUILD_STAMP ?? '';
