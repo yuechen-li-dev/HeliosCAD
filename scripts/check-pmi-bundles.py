@@ -37,13 +37,21 @@ def svg(data: bytes) -> list[list[str]]:
 
 
 def read_tables(pages: list[list[str]]) -> dict[str, list[list[str]]]:
-    """This fixture has one register per named view and no continuation sheets."""
+    """Match each register to its own columns even on sheets with multiple views."""
+    if len(pages) != 2:
+        raise ValueError("Expected two compact sheets")
+    expected_views = [
+        {"Stock / TOP", "Pockets / TOP", "PocketCenters / TOP", "Heights / FRONT", "Recess / RIGHT"},
+        {"Bore / TOP", "Mounting / TOP", "HubCenter / TOP"},
+    ]
     tables = {}
     locations = []
     for number, labels in enumerate(pages, 1):
         if "REFERENCE ONLY" not in labels:
             raise ValueError(f"Missing reference status on sheet {number}")
         if "BASIC AXIS LOCATIONS (mm)" in labels:
+            if number != 2:
+                raise ValueError("Axis register separated from position controls")
             start = labels.index("AXIS")
             if labels[start:start + 5] != ["AXIS", "POS ID", "Ø NOM", "X FROM B", "Y FROM C"]:
                 raise ValueError("Wrong basic datum frame")
@@ -52,22 +60,25 @@ def read_tables(pages: list[list[str]]) -> dict[str, list[list[str]]]:
                 locations.append(labels[start:start + 5])
                 start += 5
         captions = [label for label in labels if label.startswith("PMI / ")]
-        if not captions:
-            continue
-        caption, = captions
-        view = caption.split(" / ")[-1]
-        if not any(label.upper().replace(" · ", "  ").startswith(view + "  SCALE") for label in labels):
-            raise ValueError(f"View disagrees with {caption}")
-        if caption in tables:
-            raise ValueError(f"Duplicate {caption}")
-        start = labels.index("DATUMS") + 1
-        rows = []
-        while start < len(labels) and re.fullmatch(r"[ABC]|\d+", labels[start]):
-            rows.append(labels[start:start + 5])
-            start += 5
-        if not rows or len({row[0] for row in rows}) != len(rows):
-            raise ValueError(f"Empty register or duplicate ID in {caption}")
-        tables[caption] = rows
+        assigned = {c.removeprefix("PMI / ") for c in captions}
+        if number == 1:
+            assigned.discard("Processes / FRONT")
+        if assigned != expected_views[number - 1]:
+            raise ValueError(f"Unexpected register assignments on sheet {number}")
+        for caption in captions:
+            view = caption.split(" / ")[-1]
+            if not any(label.upper().replace(" · ", "  ").startswith(view + "  SCALE") for label in labels):
+                raise ValueError(f"View disagrees with {caption}")
+            if caption in tables:
+                raise ValueError(f"Duplicate {caption}")
+            start = labels.index("DATUMS", labels.index(caption)) + 1
+            rows = []
+            while start < len(labels) and re.fullmatch(r"[ABC]|\d+", labels[start]):
+                rows.append(labels[start:start + 5])
+                start += 5
+            if not rows or len({row[0] for row in rows}) != len(rows):
+                raise ValueError(f"Empty register or duplicate ID in {caption}")
+            tables[caption] = rows
 
     # Include the bore fit, the order of its datums, the pattern quantity and the pocket depth.
     checks = [
@@ -79,6 +90,8 @@ def read_tables(pages: list[list[str]]) -> dict[str, list[list[str]]]:
     for sheet, requirement in checks:
         if not any(row[1:] == requirement for row in tables.get("PMI / " + sheet, [])):
             raise ValueError(f"{sheet} is missing {requirement}")
+    if sum(map(len, tables.values())) != (29 if "PMI / Processes / FRONT" in tables else 28):
+        raise ValueError("Incomplete bundle registers")
     controls = {row[1]: row[0] for rows in tables.values() for row in rows if row[2] == "POSITION"}
     expected = [["H1", controls["BoreLocation"], "22", "65", "45"]]
     for i, (x, y) in enumerate([(12, 12), (118, 12), (12, 78), (118, 78)], 2):
@@ -96,12 +109,16 @@ def check(archive: Path, printed: Path | None):
 
         pages = pdf(artifact(".pdf"))
         tables = read_tables(pages)
+        start = next(i for i, text in enumerate(pages[0]) if text.startswith("GENERAL NOTES"))
+        notes = pages[0][start:pages[0].index("ENGINEERING DRAWING", start)]
+        if len(notes) != (8 if "PMI / Processes / FRONT" in tables else 9):
+            raise ValueError("Incomplete general notes")
         outputs = {"SVG": svg(artifact(".svg")), "PPTX": slides(artifact(".pptx"))}
     if printed:
         outputs["printed slides"] = pdf(printed.read_bytes())
     for format_name, other in outputs.items():
-        if len(pages) != len(other) or read_tables(other) != tables:
-            raise ValueError(f"{format_name} disagrees with PDF on sheet count or register contents")
+        if len(pages) != len(other) or read_tables(other) != tables or any(line not in other[0] for line in notes):
+            raise ValueError(f"{format_name} disagrees with PDF on sheet count, notes or register contents")
     print(f"{len(pages)} sheets, {len(tables)} bundles, {sum(map(len, tables.values()))} matching rows and 5 basic axis locations")
 
     for before, after in [("Y FROM C", "Y FROM B"), ("118", "117"), ("Ø22 +0.021/0", "Ø22"), ("4X Ø0.25 (M)", "Ø4X 0.25 (M)"), ("A | B | C", "A | C | B")]:

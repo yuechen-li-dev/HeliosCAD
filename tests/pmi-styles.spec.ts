@@ -209,6 +209,9 @@ test('PMI bundles remember each view and export independently of visibility', as
   expect(strFromU8(artifact('.pdf').slice(0, 5))).toBe('%PDF-');
   const slides = Object.entries(unzipSync(artifact('.pptx'))).filter(([path]) => path.startsWith('ppt/slides/slide'))
     .map(([, bytes]) => strFromU8(bytes));
+  expect(slides).toHaveLength(2);
+  expect(svg.match(/data-page=/g)).toHaveLength(2);
+  expect(svg).toContain('width="420mm"');
   for (const caption of ['Bore / TOP', 'Heights / FRONT', 'Pockets / TOP', 'Recess / RIGHT', 'Processes / FRONT']) {
     expect(svg).toContain('PMI / ' + caption);
     expect(slides.filter(slide => slide.includes('PMI / ' + caption))).toHaveLength(1);

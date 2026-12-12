@@ -10,9 +10,22 @@ Saving the Firmament source preserves those assignments.
 
 ## What I could recover
 
-I read the eleven-sheet PDF from the [example](../../../../fixtures/showcase/bearing-mount/showcase-bearing-mount.firmament).
-The overview establishes orientation. Sheet 2 locates the five axes. Sheets 3–10 separate eight inspection groups.
-The final sheet carries the ungrouped notes.
+The [bearing mount](../../../../fixtures/showcase/bearing-mount/showcase-bearing-mount.firmament)
+now prints on two A3 landscape sheets. The eight inspection bundles still
+work independently in the viewport. Their 28 table rows, five axis locations
+and eight general notes match the earlier eleven-sheet drawing.
+
+1. **Form and dimensions** pairs full-scale top, front and right views with
+   a half-scale isometric. Read the stock and pocket dimensions, heights,
+   datum features and general notes here.
+2. **Axis locations and controls** enlarges the top view to 1.5 times actual
+   size. Match H1–H5 to the basic coordinates, then use POS ID to find the
+   associated position control. The bore, hub centre and mounting requirements
+   share the same sheet.
+
+Print at actual size to retain the labelled scales. The compact layout
+requires a resolved basic frame and enough room for every register and
+leader. The separate A4 sheets remain the fallback.
 
 | Review question | Where to look | What the drawing says |
 | --- | --- | --- |
@@ -27,7 +40,7 @@ The final sheet carries the ungrouped notes.
 The quantity used to appear between the diameter symbol and the position limit.
 It now reads **4X Ø0.25 (M)**. Separate leader endpoints distinguish the bore controls.
 At the side of the part, the earlier wireframe lost the hub outline and made the
-top edge appear to float. The profile sheets now use hidden-line classification.
+top edge appear to float. The profile views now use hidden-line classification.
 
 ## What still requires engineering review
 
@@ -52,9 +65,9 @@ The general compiler cannot certify arbitrary combinations of bosses,
 pockets, edge breaks and notes. It derives basic locations only for cylinder
 axes parallel to Z with a fully resolved orthogonal datum frame.
 The browser check added a process bundle and hid all PMI before export.
-Its 12 sheets carried 29 bundled requirements and the same five axis rows
+Its two sheets carried 29 bundled requirements and the same five axis rows
 in PDF, SVG and PPTX. The downloaded PDF rebuilt with zero extra or missing
-volume. The 11-sheet CLI export also matched a LibreOffice print of the slides.
+volume. The two-sheet CLI export also matched a LibreOffice print of the slides.
 
 The example has 5 mm nominal clearance between the hub OD and each pocket.
 The PDF check does not certify worst-case clearance or a mating fit.
@@ -72,7 +85,7 @@ No supplier capability or manufacturing approval was established.
    It expects this example's short tables and record names.
 2. Run [the PMI browser tests](../../../../tests/pmi-styles.spec.ts). These also
    exercise a new process-note bundle, an empty viewport, export, reassignment
-   and ungrouping. The extra process sheet changes the total.
+   and ungrouping. The process register fits between the two rows of views.
 3. With CadQuery and PyMuPDF installed, run
    `python scripts/check-bearing-drawing.py <pdf> artifacts/local/bearing-rebuild --compare <step>`.
    Omit `--compare` to reconstruct without access to any reference model.

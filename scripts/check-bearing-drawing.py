@@ -35,21 +35,24 @@ def read(pages):
                 require(labels[:labels.index("AXIS")].count(tag) == 1, f"Unkeyed axis {tag}")
                 axes.append((tag, control, float(diameter), float(x), float(y)))
                 i += 5
-        if "DATUMS" not in labels:
-            continue
-        i = labels.index("DATUMS") + 1
-        if labels[i] == "STEP":
+        for i, label in enumerate(labels):
+            if label.startswith("GENERAL NOTES"):
+                notes.update(labels[i + 1:labels.index("ENGINEERING DRAWING", i)])
+            if label != "DATUMS":
+                continue
             i += 1
-        while i < len(labels) and re.fullmatch(r"[ABC]|\d+", labels[i]):
-            identity, feature, kind, value, datums = labels[i:i+5]
-            if feature == "NOTE":
-                notes.add(kind)
-            elif kind == "NOTE":
-                notes.add(value)
-            else:
-                require((feature, kind) not in specs, f"Duplicate {feature} {kind}")
-                specs[feature, kind] = (identity, value, datums)
-            i += 5
+            if labels[i] == "STEP":
+                i += 1
+            while i < len(labels) and re.fullmatch(r"[ABC]|\d+", labels[i]):
+                identity, feature, kind, value, datums = labels[i:i+5]
+                if feature == "NOTE":
+                    notes.add(kind)
+                elif kind == "NOTE":
+                    notes.add(value)
+                else:
+                    require((feature, kind) not in specs, f"Duplicate {feature} {kind}")
+                    specs[feature, kind] = (identity, value, datums)
+                i += 5
 
     for note in (
         "RECTANGULAR STOCK. LENGTH ALONG X, WIDTH ALONG Y. A BASE, B LEFT, C FRONT.",
