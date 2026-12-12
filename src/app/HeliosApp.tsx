@@ -131,6 +131,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const finishes = useEdgeFinishAdmission(model);
   const selectionFinishes = useSelectionFinishAdmission(model);
   const [viewMode, setViewMode] = useState<ViewMode>('perspective');
+  const [pmiView, setPmiView] = useState('ISO');
+  const [pmiDocument, setPmiDocument] = useState(0);
   const [viewCommand, setViewCommand] = useState('iso-0'); // Parts open in an isometric view; fit follows each new model.
   const [runtimeName, setRuntimeName] = useState('Aetheris');
   const [lastTiming, setLastTiming] = useState<{ label: string; milliseconds: number } | null>(null);
@@ -203,6 +205,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     if (/\brefused\b/i.test(message)) shellLayout.setBottomOpen(true);
   };
   const namedView = (view: 'front' | 'top' | 'bottom' | 'right' | 'iso') => {
+    setPmiView(view.toUpperCase());
     setViewMode(view === 'iso' ? 'perspective' : 'orthographic');
     setViewCommand(`${view}-${Date.now()}`);
   };
@@ -302,7 +305,11 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     setSaveState(project ? 'Unsaved' : 'Saved');
     setDirtyFiles(project ? new Set([nextName]) : new Set());
     if (!project) savedSources.current = { ...projectDocuments.current, [nextName]: nextSource };
-    if (await submitBuild(nextSource, nextName, sourceRevisionRef.current)) setPmiOffsets({});
+    if (await submitBuild(nextSource, nextName, sourceRevisionRef.current)) {
+      setPmiOffsets({});
+      setPmiDocument(value => value + 1);
+      setPmiView('ISO');
+    }
   }, [source, sourceName]);
 
   useEffect(() => {
@@ -1370,7 +1377,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <div className="viewport-stage" style={shellLayout.place('stage')}>
         <div className="selection-actions">{stepPrompt() && <p className="step-prompt" role="status">{stepPrompt()}</p>}{selectionActions()}</div>
         {previewModel && <div className="authoring-preview-banner" role="status">Preview · {wireframePreview ? 'gold boundaries · ' : ''}source unchanged · Apply or Cancel</div>}
-        <Viewport placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
+        <Viewport pmiView={pmiView} pmiDocument={pmiDocument} placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
           pmiOffsets={pmiOffsets} onPmiOffsetsChange={setPmiOffsets} arrangePmi={!previewModel && !pendingAuthoring && !busy && buildStarted === null}
           extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={editorMode === 'label' && !finishPick ? 'face' : selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
           {!previewModel && !pendingAuthoring && <SelectionCard picks={picks} measurement={selectionMeasurement} inches={measureInches} onToggleUnits={() => setMeasureInches(v => !v)}

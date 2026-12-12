@@ -109,6 +109,15 @@ export function LegacyViewport(props: Props) {
   }, [props.wireframePreview]);
   useEffect(() => {
     const current = state.current; if (!current) return;
+    current.annotations = props.pmiAnnotations;
+    for (const mesh of current.group.children) {
+      if (!(mesh instanceof THREE.Mesh) || !(mesh.material instanceof THREE.MeshStandardMaterial)) continue;
+      const look = current.model?.mesh.occurrences.find(o => o.id === mesh.userData.occurrenceId)?.material;
+      const opacity = pmiBodyMaterial({ opacity: look?.opacity ?? 1 }, !!props.pmiAnnotations?.length, !!look).opacity;
+      if (mesh.material.opacity !== opacity) {
+        Object.assign(mesh.material, { opacity, transparent: opacity < 1, depthWrite: opacity >= 1, needsUpdate: true });
+      }
+    }
     const group = pmiGroup(props.pmiAnnotations, props.pmiStyle); current.scene.add(group); current.invalidate();
     return () => { disposePmiGroup(group); current.invalidate(); };
   }, [props.pmiAnnotations, props.pmiStyle]);
@@ -249,7 +258,7 @@ function createScene(host: HTMLDivElement, onSelect: Props['onSelect']) {
     onSelect(resolved?.semanticEntityId ?? null, resolved?.faceId ?? null, resolved, additive);
   });
   controls.addEventListener('change', () => publishCamera(renderer.domElement, camera, controls.target, authority));
-  const state = { scene, renderer, perspective, orthographic, authority, lights, backdrop, theme: 'apollonia' as ThemeName, displayMode: 'shaded' as DisplayMode, get camera() { return camera; }, set camera(value) { camera = value; }, controls, grid, group, model: null as ModelSession | null, selectionMode: 'face' as 'face' | 'edge' | 'auto', selectedIds: new Set<string>(), finishLit: null as ReadonlySet<string> | null, hovered: null as THREE.Mesh | THREE.LineSegments | null, invalidate,
+  const state = { scene, renderer, perspective, orthographic, authority, lights, backdrop, theme: 'apollonia' as ThemeName, displayMode: 'shaded' as DisplayMode, get camera() { return camera; }, set camera(value) { camera = value; }, controls, grid, group, model: null as ModelSession | null, annotations: undefined as readonly PmiDisplayAnnotation[] | undefined, selectionMode: 'face' as 'face' | 'edge' | 'auto', selectedIds: new Set<string>(), finishLit: null as ReadonlySet<string> | null, hovered: null as THREE.Mesh | THREE.LineSegments | null, invalidate,
     capture() { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
     dispose() { cancelAnimationFrame(raf); resize.disconnect(); controls.dispose(); renderer.dispose(); host.replaceChildren(); } };
   invalidate();
@@ -260,6 +269,7 @@ function loadModel(state: ReturnType<typeof createScene>, model: ModelSession | 
   const started = performance.now();
   for (const child of [...state.group.children]) { state.group.remove(child); disposeObject(child); }
   state.model = model;
+  state.annotations = model?.mesh.annotations;
   if (!model) { state.invalidate(); return; }
   const geometries = new Map(model.mesh.definitions.map(definition => {
     const geometry = new THREE.BufferGeometry();
@@ -592,7 +602,7 @@ function fit(state: ReturnType<typeof createScene>, objects: readonly THREE.Obje
   const box = new THREE.Box3();
   for (const object of objects) if (!(object.userData as MeshMeta).highlight) box.expandByObject(object);
   if (objects.length === 1 && objects[0] === state.group)
-    for (const annotation of state.model?.mesh.annotations ?? [])
+    for (const annotation of state.annotations ?? [])
       for (const line of annotation.lines) for (const point of line)
         box.expandByPoint(new THREE.Vector3(point[0], point[1], point[2]));
   if (box.isEmpty()) { state.invalidate(); return; }

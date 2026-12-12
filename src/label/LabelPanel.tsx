@@ -4,6 +4,7 @@ import type { CadRuntime } from '../sdk/CadRuntime';
 import { parseQuantity } from '../graph/fieldEdit';
 import { uniqueName } from '../graph/graphAuthoring';
 import { CONTROL_MODIFIERS, PART_NOTE, checkNoteText, checkValues, type LabelRecordEntry, emitDeclarations, labelActions, labelOperations, pmiRecords, recognizeNames, targetItems, type ControlModifier, type LabelAction, type LabelDatum, type LabelValues, type ZoneForm } from './actions';
+import { PmiBundles } from './PmiBundles';
 import { labelRefusal } from './feedback';
 import { allFaces, findFace } from './geometry';
 import { recognizedHoles } from './holes';
@@ -62,7 +63,8 @@ export interface LabelOffer { readonly id: string; readonly record: string; read
 /** Label: the `Pmi` block as a list of records, and the records the current selection can take. */
 export function LabelPanel(props: Props) {
   const { picks, model, outline } = props;
-  const records = useMemo(() => pmiRecords(outline), [outline]);
+  const entries = useMemo(() => pmiRecords(outline), [outline]);
+  const records = useMemo(() => entries.filter(r => r.kind !== 'Bundle' && r.kind !== 'Label'), [entries]);
   const faces = useMemo(() => picks.map(p => model && p.selector && p.topologyKind !== 'Edge' ? findFace(model.mesh, p.selector, p.occurrenceId) : null), [picks, model]);
   const datums = useMemo<LabelDatum[]>(() => records.filter(r => r.kind === 'Datum' && r.target).map(r => ({
     name: r.name, selector: r.target!, nodeId: r.nodeId, face: model ? findFace(model.mesh, r.target!) : null })), [records, model]);
@@ -88,6 +90,8 @@ export function LabelPanel(props: Props) {
   </section>;
   return <section className="label-panel" aria-label="Label">
     <div className="label-records" aria-label="PMI records">
+      <PmiBundles outline={outline} records={records} bundles={entries.filter(r => r.kind === 'Bundle')}
+        imported={sourcePmi} disabled={props.disabled} onApply={props.onApply} />
       {holes.length > 0 && <div className="label-group"><h3>Holes</h3>
         {holes.map(h => <button key={h.nodeId} type="button" className="label-record" title={h.entities.join(', ')}
           onClick={() => props.onSelectTargets(h.entities.map(e => `${h.body}.face("${e}")`))}>
@@ -110,7 +114,7 @@ export function LabelPanel(props: Props) {
                 <button type="button" className="label-edit" aria-expanded={editing === r.nodeId} aria-label={`Edit ${r.name}`}
                   onClick={() => setEditing(e => e === r.nodeId ? null : r.nodeId)}>{editing === r.nodeId ? 'Close' : 'Edit'}</button>
               </div>
-              {editing === r.nodeId && <RecordEditor key={`${r.nodeId}:${outline?.revision}`} record={r} records={records} disabled={props.disabled}
+              {editing === r.nodeId && <RecordEditor key={`${r.nodeId}:${outline?.revision}`} record={r} records={entries} disabled={props.disabled}
                 onApply={async (ops, label) => { const failure = await props.onApply(ops, label); if (!failure && ops.some(o => o.kind === 'removeDeclaration')) setEditing(null); return failure; }} />}
             </div>; })}</div> : null;
       })}
@@ -296,6 +300,7 @@ function RecordEditor({ record, records, disabled, onApply }: {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const owner = records.find(r => r.kind === 'Bundle' && targetItems(r.fields.records?.replace(';', '')).includes(record.name));
   const users = record.kind === 'Datum' ? records.filter(r => r.nodeId !== record.nodeId && new RegExp(`\\b${record.name}\\b`).test(r.fields.datumRefs ?? r.fields.datum ?? '')).map(r => r.name) : [];
   const updates: Record<string, string> = Object.fromEntries(shown.filter(f => values[f] !== initial[f]).map(f =>
     [f, f === 'text' ? JSON.stringify(values[f]!.trim()) : quantityFields.includes(f) ? fieldValue(values[f]!) : values[f]!.trim()]));
@@ -339,12 +344,13 @@ function RecordEditor({ record, records, disabled, onApply }: {
         {record.fields.between && <p className="label-hint">Between {record.fields.between}</p>}
       </details>}
     </fieldset>
+    {owner && <p className="label-hint">In {owner.name}. Remove this record from the bundle before deleting it.</p>}
     {users.length > 0 && <p className="label-hint">Datum {record.name} is used by {users.join(', ')}. Change those datum references before deleting it.</p>}
     {errors.map(error => <p key={error} className="label-error">{error}</p>)}
     {message && <p className="label-error" role="alert">{message}</p>}
     {disabled && <p className="label-hint">{disabled}</p>}
     <div className="label-buttons">
-      <button type="button" className="danger" disabled={blocked || users.length > 0}
+      <button type="button" className="danger" disabled={blocked || !!owner || users.length > 0}
         onClick={() => { if (!confirmDelete) { setConfirmDelete(true); return; } void run([{ kind: 'removeDeclaration', node: record.nodeId }], `Removed ${record.kind} ${record.name}`); }}>
         {confirmDelete ? `Delete ${record.name}?` : 'Delete'}</button>
       <button type="submit" className="primary" disabled={!canSave}>Save</button>

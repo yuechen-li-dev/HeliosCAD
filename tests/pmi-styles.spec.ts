@@ -1,6 +1,6 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { zipSync } from 'fflate';
+import { strFromU8, unzipSync, zipSync } from 'fflate';
 const out = 'artifacts/local/pmi-styles';
 
 async function downloadGlb(page: Page, info: TestInfo, filename: string) {
@@ -157,4 +157,68 @@ test('Markers number and colour each record over the view; Drawing shows the ASM
   await page.reload(); await expect(page.locator('.status-ready')).toContainText('Ready');
   await page.getByRole('banner').locator('input[type=file]').setInputFiles(`${out}/pmi.zip`);
   await expect(page.getByRole('radio', { name: 'Drawing', exact: true })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('PMI bundles remember each view and export independently of visibility', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Bearing mount', exact: true }).click();
+  await expect(page.locator('.status-ready')).toHaveText('Ready');
+  const legend = page.getByLabel('PMI annotations');
+  const group = legend.getByRole('group', { name: 'Visible PMI bundles' });
+  const bore = group.getByRole('checkbox', { name: /^Bore\b/ });
+  await expect(bore).toBeChecked();
+  await legend.getByRole('radio', { name: 'Drawing', exact: true }).click();
+  const view = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await view('Front');
+  await expect(bore).not.toBeChecked();
+  await expect(legend).not.toContainText('BoreSize');
+  await view('Top');
+  await group.getByRole('button', { name: 'None', exact: true }).click();
+  await expect(page.locator('.pmi-legend-row')).toHaveCount(0);
+  await group.getByRole('button', { name: 'Show only Bore', exact: true }).click();
+  await expect(bore).toBeChecked();
+  await expect(legend).toContainText('BoreSize');
+  await expect(legend).not.toContainText('MountSize');
+  await view('Front');
+  await expect(bore).not.toBeChecked();
+  await view('Top');
+  await expect(legend.locator('.pmi-legend-row')).toHaveCount(4);
+  const canvas = await page.getByLabel('Model workspace').locator('canvas').first().boundingBox();
+  expect(canvas!.y + canvas!.height).toBeLessThanOrEqual((await legend.boundingBox())!.y + 1);
+  await page.screenshot({ path: info.outputPath('bore-only.png') });
+  await page.getByRole('tab', { name: 'Label', exact: true }).click();
+  await view('New bundle');
+  const form = page.getByRole('form', { name: 'PMI bundle' });
+  await form.getByLabel('Bundle name').fill('Processes');
+  await form.getByLabel('Drawing view').selectOption('FRONT');
+  await form.getByRole('checkbox', { name: 'Finish', exact: true }).check();
+  await view('Save bundle');
+  await expect(page.getByRole('button', { name: 'Edit bundle Processes' })).toBeVisible();
+  await group.getByRole('button', { name: 'None', exact: true }).click();
+  await view('Export ▾');
+  await page.getByRole('checkbox', { name: /^STEP AP242/ }).uncheck();
+  for (const label of [/SVG drawing/, /PDF drawing/, /PowerPoint drawing/])
+    await page.getByRole('checkbox', { name: label }).check();
+  const event = page.waitForEvent('download', { timeout: 90_000 });
+  await view('Download ZIP · 3 formats');
+  const file = info.outputPath('bundles.zip');
+  await (await event).saveAs(file);
+  const files = unzipSync(await readFile(file));
+  const artifact = (suffix: string) => files[Object.keys(files).find(name => name.endsWith(suffix))!]!;
+  const svg = strFromU8(artifact('.svg'));
+  expect(strFromU8(artifact('.pdf').slice(0, 5))).toBe('%PDF-');
+  const slides = Object.entries(unzipSync(artifact('.pptx'))).filter(([path]) => path.startsWith('ppt/slides/slide'))
+    .map(([, bytes]) => strFromU8(bytes));
+  for (const caption of ['Bore / TOP', 'Heights / FRONT', 'Pockets / TOP', 'Recess / RIGHT', 'Processes / FRONT']) {
+    expect(svg).toContain('PMI / ' + caption);
+    expect(slides.filter(slide => slide.includes('PMI / ' + caption))).toHaveLength(1);
+  }
+  expect(svg).toContain('4X Ø0.25 (M)');
+  await view('Edit bundle Processes');
+  await form.getByLabel('Drawing view').selectOption('RIGHT');
+  await view('Save bundle');
+  await expect(legend.getByRole('checkbox', { name: /Processes.*RIGHT/ })).toBeAttached();
+  await view('Edit bundle Processes');
+  await view('Ungroup');
+  await expect(page.getByRole('button', { name: 'Edit bundle Processes' })).toHaveCount(0);
 });

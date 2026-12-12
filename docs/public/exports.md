@@ -19,6 +19,13 @@ still reject particular geometry; the compiler's message appears in Problems and
 Output. If any selected export fails, no partial ZIP downloads. Uncheck that format
 to download the others.
 
+Assign records to [drawing bundles in Label](label.md#make-a-bundle) to give
+each group its own view and requirement table in PDF, SVG and PPTX. A bundle
+with more than five rows continues on another sheet. The main dimensions
+remain on the definition sheets. Reference drawings keep their warning.
+Viewport filters never remove requirements from a drawing, STEP or annotated
+GLB. Keep the Firmament source for the grouping and view assignments.
+
 STEP contains the compiled exact engineering geometry and supported semantic PMI.
 Part-level notes appear as named properties in the AP242 file.
 GLB and USDA contain static presentation geometry at the authored assembly pose,

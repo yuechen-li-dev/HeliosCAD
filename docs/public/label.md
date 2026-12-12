@@ -105,9 +105,28 @@ the new faces.
 
 ## Viewing what is labeled
 
-The viewport's PMI legend lists every record. In the **Markers** style each record's
-surface carries its own colour and a numbered tag; the numbers follow the `Pmi`
-block and the legend. **Drawing** shows the ASME presentation that annotated GLB
+Try **Bearing mount**. Select **Top** and click **Only** next to **Bore**
+in the PMI legend. Switch to **Front** to inspect the heights. Return to
+**Top** to see the bore again. Each named camera remembers your filter
+while the part is open. **All** and **None** change that camera. **Default**
+returns to the view assignments. Iso and Bottom start with everything visible.
+Hide list collapses the controls and keeps the current filter.
+
+### Make a bundle
+
+1. In **Label**, choose **New bundle**. Give it a name such as `Fasteners`.
+2. Select the records to inspect together. Records already in another
+   group must be removed from that group first.
+3. Choose **Top**, **Front** or **Right** for a particular drawing view.
+   **Automatic by feature** lets the compiler choose for each requirement.
+4. Choose **Save bundle**. Save the source to keep the grouping. Reopen a
+   bundle to change it or choose **Ungroup** to keep its requirements without
+   the grouping.
+
+The legend lists visible records. A filter changes only the viewport.
+Use **Drawing** to move a visible callout. **Reset layout** affects the
+visible callouts, preserving hidden placements. In the **Markers** style each record's
+surface carries its own colour and a numbered tag; the numbers follow the visible list. **Drawing** shows the ASME presentation that annotated GLB
 export carries. See [Exports](exports.md).
 
 ## Limits

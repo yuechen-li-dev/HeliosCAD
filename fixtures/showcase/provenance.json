@@ -343,7 +343,7 @@
     "project": "bearing-mount",
     "origin": "HeliosCAD/fixtures/showcase/bearing-mount/showcase-bearing-mount.firmament",
     "document": "showcase-bearing-mount.firmament",
-    "sha256": "76cecdb63a27c782efa7e636845616a4d8676f836991ff6178bd8805ee19d419",
+    "sha256": "2f64c4b8e7549b951d4c2d2c98c435bd2073281469242fd12f0ba01b5b2ff270",
     "adaptedFrom": "fixtures/Canonical/PMI/showcase-bearing-mount.firmament"
   }
 ]

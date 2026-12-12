@@ -33,6 +33,14 @@ Model BearingMount {
   Assert Topology body { shells: 1; note: "The hub and mounting stock must be one shell." }
 
   Pmi {
+    Bundle Bore { records: [BoreSize, BoreSquare, BoreLocation, HubDiameter]; view: Top }
+    Bundle Mounting { records: [MountSize, MountLocation]; view: Top }
+    Bundle Stock { records: [B, C, BlockLength, BlockWidth, EdgeBreak]; view: Top }
+    Bundle Heights { records: [A, MountingFace, BlockThickness, HubHeight, HubFace]; view: Front }
+    Bundle Pockets { records: [PocketLength, PocketWidth, PocketCorner]; view: Top }
+    Bundle Recess { records: [PocketDepth]; view: Right }
+    Bundle PocketCenters { records: [LeftPocketFromB, RightPocketFromB, PocketsFromC]; view: Top }
+
     Datum A { target: face(-Z) }
     Datum B { target: face(-X) }
     Datum C { target: face(-Y) }

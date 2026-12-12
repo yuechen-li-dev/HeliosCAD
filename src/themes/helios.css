@@ -512,6 +512,29 @@ button.viewport-renderer-note:hover { color: var(--text-primary); border-color: 
 .pmi-legend-head button { padding: 1px 8px; background: transparent; color: #153356; font: inherit; cursor: pointer; }
 .pmi-legend-head button.active { background: #153356; color: #fff; }
 .pmi-legend-head .pmi-legend-toggle { border: 1px solid #ccd4df; }
+.pmi-docked { display: grid; grid-template-rows: minmax(0, 1fr) min(30%, 248px); }
+.pmi-docked .pmi-legend {
+  position: relative; inset: auto; max-width: none; max-height: none; min-width: 0; padding: 6px 10px;
+  display: grid; grid-template: auto minmax(0, 1fr) / minmax(215px, 42%) minmax(0, 1fr);
+  column-gap: 12px; container-type: inline-size;
+}
+.pmi-docked .pmi-legend-head { grid-column: 1 / -1; padding-bottom: 5px; border-bottom: 1px solid #ccd4df; }
+.pmi-docked .pmi-legend-toggle { margin-left: auto; }
+.pmi-docked .pmi-visible-list, .pmi-docked .pmi-filters { overflow: auto; padding: 4px 6px 0 0; margin: 0; border: 0; }
+.pmi-docked .pmi-legend-row { overflow-wrap: anywhere; }
+.pmi-docked .pmi-legend-row:nth-child(even) { background: #f3f6fa; }
+@container (width < 480px) {
+  .pmi-docked .pmi-filters, .pmi-docked .pmi-visible-list { grid-column: 1 / -1; min-height: 100px; }
+}
+.pmi-filters { border-block: 1px solid #ccd4df; padding-block: 5px; margin-block: 5px; }
+.pmi-filters div, .pmi-filters label { display: flex; align-items: center; gap: 6px; }
+.pmi-filters label { flex: 1; cursor: pointer; min-height: 23px; overflow-wrap: anywhere; }
+.pmi-filters label:hover { background: #edf3fa; }
+.pmi-filters label small { margin-inline-start: auto; white-space: nowrap; }
+.pmi-filters strong { margin: 0 auto 0 0; }
+.pmi-filters button { border: 1px solid #ccd4df; color: inherit; background: white; padding: 1px 6px; cursor: pointer; }
+.pmi-filters button:hover, .pmi-filters button:focus-visible { background: #153356; color: #fff; }
+.pmi-filters input { accent-color: #153356; }
 .pmi-legend-row b { display: inline-block; min-width: 16px; margin-right: 6px; text-align: center; color: #10131a; font-weight: 700; }
 .pmi-legend small { display: block; color: #4a5a70; }
 .pmi-layout-controls { display: flex; align-items: center; gap: 8px; }

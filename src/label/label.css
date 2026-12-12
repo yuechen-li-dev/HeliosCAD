@@ -75,3 +75,14 @@
   font: inherit;
   font-size: var(--type-ui);
 }
+
+.label-bundles header, .label-bundles footer, .label-bundles form label { display: flex; align-items: center; gap: 8px; }
+.label-bundles header { justify-content: space-between; }
+.label-bundles form { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--accent); }
+.label-bundles form input:not([type=checkbox]), .label-bundles select { margin-left: auto; width: 60%; }
+.label-bundles .bundle-members { max-height: 24vh; overflow: auto; }
+.label-bundles .bundle-members label { cursor: pointer; padding-block: 4px; }
+.label-bundles .bundle-members label:hover { background: #bf93261a; }
+.label-bundles .bundle-members small { margin-left: auto; }
+.label-bundles footer { flex-wrap: wrap; }
+.label-bundles footer button:last-child { margin-left: auto; }

@@ -41,6 +41,8 @@ const LegacyViewport = lazy(() =>
 );
 
 interface Props extends FeaturePlacementProps {
+  pmiView?: string;
+  pmiDocument?: number;
   /** Witness lines of the current selection's measurement. */
   measurement?: MeasurementResult | null;
   /** Further selected faces or edges beyond the primary one, highlighted the same way. */
@@ -115,7 +117,27 @@ export function Viewport(props: Props) {
   const rendererCapture = useRef<(() => string) | null>(null);
   const shell = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLElement>(null);
-  const baseAnnotations = props.model?.mesh.annotations;
+  const allAnnotations = props.model?.mesh.annotations;
+  const view = props.pmiView ?? 'ISO';
+  const groups = useMemo(() => {
+    const result = new Map<string, { count: number; view?: string | null }>();
+    for (const item of allAnnotations ?? []) {
+      const name = item.bundle ?? '';
+      result.set(name, { count: (result.get(name)?.count ?? 0) + 1, view: item.bundleView });
+    }
+    return result;
+  }, [allAnnotations]);
+  // A visibility override is local to this named camera. Fit and free orbit keep the active filter.
+  const [filters, setFilters] = useState<Map<string, Set<string>>>(new Map());
+  useEffect(() => { setFilters(new Map()); }, [props.pmiDocument]);
+  const hidden = useMemo(() => filters.get(view) ?? new Set([...groups].filter(([, group]) =>
+    ['TOP', 'FRONT', 'RIGHT'].includes(view) && group.view && group.view !== view).map(([name]) => name)), [filters, groups, view]);
+  const show = (next: Set<string> | null) => setFilters(previous => {
+    const updated = new Map(previous);
+    if (next) updated.set(view, next); else updated.delete(view);
+    return updated;
+  });
+  const baseAnnotations = useMemo(() => allAnnotations?.filter(item => !hidden.has(item.bundle ?? '')), [allAnnotations, hidden]);
   const annotations = baseAnnotations ?? [];
   const labels = useMemo(() => drawingLabels(baseAnnotations ?? []), [baseAnnotations]);
   const [draft, setDraft] = useState<{ key: string; offset: Point3 } | null>(null);
@@ -143,21 +165,24 @@ export function Viewport(props: Props) {
     return () => { captureRef.current = null; };
   }, [captureRef, markers]);
   const choose = (style: PmiStyle) => { setPmiStyle(style); try { localStorage.setItem(PMI_STYLE_KEY, style); } catch { /* per-viewer preference */ } };
-  return <div ref={shell} tabIndex={0} style={{position:'relative',width:'100%',height:'100%'}} aria-label="Model workspace">
-    <ViewportRenderer {...props} pmiStyle={pmiStyle} pmiAnnotations={drawing} projectRef={projectRef} rayRef={rayRef} captureRef={rendererCapture} />
-    {markers && <PmiMarkers annotations={annotations} projectRef={projectRef} composeRef={composeRef} legendRef={legendRef} />}
-    {canArrange && <PmiDrawingDrag key={`${props.model?.id}:${props.model?.revision}`} labels={labels} offsets={activeOffsets} projectRef={projectRef} rayRef={rayRef}
-      preview={(key, offset) => setDraft({ key, offset })} commit={(key, offset) => {
-        setDraft(null);
-        if (offset) {
-          const next = { ...offsets };
-          if (offset.some(value => Math.abs(value) > 1e-7)) next[key] = offset;
-          else delete next[key];
-          props.onPmiOffsetsChange?.(next);
-        }
-      }} />}
-    {props.children}
-    {annotations.length > 0 && <aside ref={legendRef} className="pmi-legend" aria-label="PMI annotations">
+  const docked = legendOpen && [...groups.keys()].some(Boolean);
+  return <div tabIndex={0} style={{position:'relative',width:'100%',height:'100%'}} className={docked ? 'pmi-docked' : ''} aria-label="Model workspace">
+    <div ref={shell} style={{position:'relative',width:'100%',height:'100%',minHeight:0}}>
+      <ViewportRenderer {...props} pmiStyle={pmiStyle} pmiAnnotations={drawing} projectRef={projectRef} rayRef={rayRef} captureRef={rendererCapture} />
+      {markers && <PmiMarkers annotations={annotations} projectRef={projectRef} composeRef={composeRef} legendRef={legendRef} />}
+      {canArrange && <PmiDrawingDrag key={`${props.model?.id}:${props.model?.revision}`} labels={labels} offsets={activeOffsets} projectRef={projectRef} rayRef={rayRef}
+        preview={(key, offset) => setDraft({ key, offset })} commit={(key, offset) => {
+          setDraft(null);
+          if (offset) {
+            const next = { ...offsets };
+            if (offset.some(value => Math.abs(value) > 1e-7)) next[key] = offset;
+            else delete next[key];
+            props.onPmiOffsetsChange?.(next);
+          }
+        }} />}
+      {props.children}
+    </div>
+    {!!allAnnotations?.length && <aside ref={legendRef} className="pmi-legend" aria-label="PMI annotations">
       <div className="pmi-legend-head"><strong>PMI · mm</strong>
         <span role="radiogroup" aria-label="PMI style">{(['markers', 'drawing'] as const).map(style =>
           <button key={style} type="button" role="radio" aria-checked={pmiStyle === style} className={pmiStyle === style ? 'active' : ''}
@@ -165,13 +190,39 @@ export function Viewport(props: Props) {
             onClick={() => choose(style)}>{style === 'markers' ? 'Markers' : 'Drawing'}</button>)}</span>
         <button type="button" className="pmi-legend-toggle" aria-expanded={legendOpen}
           onClick={() => setLegendOpen(open => !open)}>{legendOpen ? 'Hide list' : 'Show list'}</button></div>
-      {canArrange && <div className="pmi-layout-controls">
-        <small>Drag callouts to rearrange them. GLB uses this layout.</small>
-        {labels.some(label => offsets[label.key]) && <button type="button" onClick={() => props.onPmiOffsetsChange?.({})}>Reset layout</button>}
+      {legendOpen && <div className="pmi-filters" role="group" aria-label="Visible PMI bundles">
+        <div><strong>{view} · {annotations.length}/{allAnnotations.length}</strong>
+          <button type="button" onClick={() => show(new Set())}>All</button>
+          <button type="button" onClick={() => show(new Set(groups.keys()))}>None</button>
+          <button type="button" onClick={() => show(null)} title="Use drawing view assignments">Default</button>
+        </div>
+        {[...groups].map(([name, group]) => <div key={name}>
+          <label>
+            <input type="checkbox" checked={!hidden.has(name)} onChange={event => {
+              const next = new Set(hidden);
+              if (event.target.checked) next.delete(name); else next.add(name);
+              show(next);
+            }} />
+            {name || (groups.size === 1 ? 'All PMI' : 'Other PMI')} <small>{group.view && group.view + ' · '}{group.count}</small>
+          </label>
+          {groups.size > 1 && <button type="button" aria-label={'Show only ' + (name || 'Other PMI')}
+            onClick={() => show(new Set([...groups.keys()].filter(key => key !== name)))}>Only</button>}
+        </div>)}
+        <small>Display only. Manage drawing bundles in Label.</small>
       </div>}
-      {legendOpen && annotations.map((item, i) => <div key={item.id} className="pmi-legend-row">
-        {pmiStyle === 'markers' && <b style={{ background: markerColor(i) }}>{i + 1}</b>}<span>{item.name}</span> {item.text}</div>)}
-      {legendOpen && pmiStyle === 'markers' && <small>Numbers follow the Pmi block; each colour marks its referenced surface.</small>}
+      <div className="pmi-visible-list">
+        {canArrange && <div className="pmi-layout-controls">
+          <small>Drag callouts to rearrange them. GLB uses this layout.</small>
+          {labels.some(label => offsets[label.key]) && <button type="button" onClick={() => {
+            const next = { ...offsets };
+            for (const label of labels) delete next[label.key];
+            props.onPmiOffsetsChange?.(next);
+          }}>Reset layout</button>}
+        </div>}
+        {legendOpen && annotations.map((item, i) => <div key={item.id} className="pmi-legend-row">
+          {pmiStyle === 'markers' && <b style={{ background: markerColor(i) }}>{i + 1}</b>}<span>{item.name}</span> {item.text}</div>)}
+        {legendOpen && pmiStyle === 'markers' && <small>Numbers follow the visible list. Each colour marks its referenced surface.</small>}
+      </div>
     </aside>}
   </div>;
 }
@@ -264,7 +315,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     const topology = !!value.selectedTopologyId;
     const meshes: TelosMesh[] = scene.meshes.map((mesh) => ({
       ...mesh,
-      material: pmiBodyMaterial(mesh.material, !!value.model?.mesh.annotations?.length,
+      material: pmiBodyMaterial(mesh.material, !!value.pmiAnnotations?.length,
         !!value.model?.mesh.occurrences.find(o => o.id === mesh.identity.occurrenceId)?.material),
       selected: !topology && selectedIds.has(mesh.identity.occurrenceId),
       visible: value.displayMode !== "wireframe",
