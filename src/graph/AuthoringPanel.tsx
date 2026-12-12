@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Diagnostic, EdgeFinishRange, LanguageEdit, LanguageEditOperation, LanguageOutline, ModelSession, OutlineNode, PaletteItem, SelectionDescription, SemanticSchema } from '@aetheris/cad';
 import type { CadRuntime } from '../sdk/CadRuntime';
+import { hostProfile, placementAxes, placementValue, resolveCenter, type PlacementMode } from './holeIntent';
 import { FieldRow, FieldSet } from './NodeInspector';
-import { parseQuantity, spliceField } from './fieldEdit';
+import { formatNumber, parseQuantity, spliceField } from './fieldEdit';
 import { PatternEditor } from './PatternEditor';
 import { bodyParent, featureTarget, paletteOperation, uniqueName } from './graphAuthoring';
 import { jointOperations, type AssemblyGraph, type AssemblyEnd } from './assemblyGraph';
@@ -128,9 +129,33 @@ export function AuthoringPanel(props: Props) {
   const [placementEpoch, setPlacementEpoch] = useState(0);
   const interactiveHole = featureKind !== null && isHoleTool(featureKind);
   const recessedHole = featureKind === 'counterbore' || featureKind === 'countersink';
-  const coordinate = center.map(Number);
-  const centerProblem = support?.support ? holePlacementProblem(support.support, center, diameter) : '';
-  const placementError = centerProblem || (support?.selector ? holeEndProblem(support.selector, holeEnd) : '');
+  const [modes, setModes] = useState<PlacementMode[]>(['absolute', 'absolute']);
+  const [checkHole, setCheckHole] = useState(false);
+  const [tolerance, setTolerance] = useState('0.001');
+  const host = bodies.find(n => n.id === body);
+  const profileId = interactiveHole ? hostProfile(outline, host)?.id : undefined;
+  const [plane, setPlane] = useState<{ id: string; normal: readonly number[] } | null>(null);
+  useEffect(() => {
+    if (!profileId || !runtime.sketch) return;
+    let current = true;
+    void runtime.sketch(source, profileId, sourceName, String(pending.revision)).then(sketch => {
+      if (current && sketch.frame) setPlane({ id: profileId, normal: sketch.frame.normal });
+    }).catch(() => { /* Unresolved profiles retain absolute placement. */ });
+    return () => { current = false; };
+  }, [runtime, profileId, source, sourceName, pending.revision]);
+  const axes = placementAxes(outline, host, support, plane && plane.id === profileId ? plane.normal : undefined);
+  const { coordinates, point: centerSource } = resolveCenter(center, modes, axes);
+  const coordinate = coordinates.map(Number);
+  const through = !!support && /^ThroughAll$/i.test(holeEnd.trim());
+  const verify = through && checkHole;
+  const missingAxis = modes.some((mode, i) => mode !== 'absolute' && !axes.some(a => a.axis === i));
+  const invalidOffset = modes.some((mode, i) => (mode === 'low' || mode === 'high') && !(Number(center[i]) > 0));
+  const centerProblem = missingAxis ? 'This face no longer has a matching width. Clear the face and pick it again.'
+    : invalidOffset ? 'Enter a positive offset from the selected edge.'
+    : support?.support ? holePlacementProblem(support.support, coordinates, diameter) : '';
+  const checkProblem = verify && !(Number.isFinite(Number(tolerance)) && Number(tolerance) > 0)
+    ? 'Use a positive check tolerance in mm.' : '';
+  const placementError = centerProblem || checkProblem || (support?.selector ? holeEndProblem(support.selector, holeEnd) : '');
   const generation = useRef(0), preview = useRef<ModelSession | null>(null);
   const show = useRef(props.onPreview); show.current = props.onPreview;
   const release = () => {
@@ -154,7 +179,12 @@ export function AuthoringPanel(props: Props) {
     invalidate(); setSupport(selection);
     const bodyName = /^face\((\w+)\.Side/.exec(selection.selector)?.[1] ?? selection.originFeature;
     const host = bodies.find(n => n.name === bodyName); if (host) setBody(host.id);
-    setCenter(position.map(v => String(Math.round(v * 1e6) / 1e6)));
+    const sameFace = support?.faceId === selection.faceId && support?.selector === selection.selector;
+    if (!sameFace) setModes(['absolute', 'absolute']);
+    setCenter(position.map((v, i) => {
+      const axis = sameFace && axes.find(a => a.axis === i);
+      return axis ? placementValue(axis, modes[i], v) : formatNumber(v);
+    }));
   };
   if (props.placementRef) props.placementRef.current = {
     place,
@@ -191,7 +221,7 @@ export function AuthoringPanel(props: Props) {
   }, [diameter, draftNode]);
   useEffect(() => {
     props.onPlacementGuide?.(support?.support && !centerProblem ? { selection: support, center: coordinate, diameter, shaftDiameter } : null);
-  }, [support, center, diameter, shaftDiameter, centerProblem]);
+  }, [support, center, modes, diameter, shaftDiameter, centerProblem]);
   useEffect(() => () => { props.onPlacementGuide?.(null); if (props.placementRef) props.placementRef.current = null; }, []);
   useEffect(() => { invalidate(); return () => { generation.current++; release(); }; }, []);
   useEffect(() => {
@@ -247,10 +277,15 @@ export function AuthoringPanel(props: Props) {
         if (placementError) throw new Error(placementError);
         const overrides = edge?.edgeFinish ? [{ field: 'Face', value: edge.edgeFinish.face }, { field: 'Target', value: edge.edgeFinish.target }]
           : support?.selector ? [{ field: draftNode?.fields.find(f => f.name.toLowerCase() === 'on')?.name ?? 'On', value: support.selector },
-          { field: draftNode?.fields.find(f => f.name.toLowerCase() === 'center')?.name ?? 'Center', value: `Point2(${coordinate[0]}mm, ${coordinate[1]}mm)` }] : [];
+          { field: draftNode?.fields.find(f => f.name.toLowerCase() === 'center')?.name ?? 'Center', value: centerSource }] : [];
         const operation = paletteOperation({ ...pending.action.item, source: editedDraft(overrides) }, outline, body || pending.node);
         if ('reason' in operation) throw new Error(operation.reason);
-        return [{ ...operation, name } as LanguageEditOperation];
+        const feature = { ...operation, name } as LanguageEditOperation;
+        if (!verify) return [feature];
+        if (!host?.parentId || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+          throw new Error('Give the hole a unique identifier before adding a check.');
+        return [feature, { kind: 'insertDeclaration', parent: host.parentId,
+          source: `Assert.Near Hole ${name} { center: ${centerSource}; diameter: ${shaftDiameter}mm; tolerance: ${Number(tolerance)}mm }` }];
       }
       case 'patternEditor': { if (!patternOperations.length) throw new Error('Change a layout or recipe, or choose New Pattern.'); return patternOperations; }
       case 'pattern': return [{ kind: 'patternFeature', node: seed, name, grid: { columns: numeric('columns'), rows: numeric('rows'), pitchXmm: numeric('pitchX'), pitchYmm: numeric('pitchY') } }];
@@ -311,7 +346,7 @@ export function AuthoringPanel(props: Props) {
       if (generation.current === ticket) void runPreview();
     }, 280);
     return () => clearTimeout(timer);
-  }, [support, center, diameter, placementEpoch, draftNode, singleEdge, name, placementError]);
+  }, [support, center, modes, verify, tolerance, diameter, shaftDiameter, placementEpoch, draftNode, singleEdge, name, placementError]);
   const choose = (label: string, value: string, items: readonly { value: string; label: string }[], change: (value: string) => void, locked = false) =>
     <label>{label}<select aria-label={label} value={value} disabled={locked || state === 'preparing'} onChange={e => { invalidate(); change(e.target.value); }}>
       {(!value || !items.length) && <option value="">{items.length ? 'Choose…' : 'None available'}</option>}{items.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}
@@ -370,15 +405,46 @@ export function AuthoringPanel(props: Props) {
           : edgeRangeText(props.edgeRange?.range) ? `Builds with ${featureKind === 'fillet' ? 'Radius' : 'Distance'} ${edgeRangeText(props.edgeRange?.range)}.`
           : 'Finding the sizes this edge takes…'}</p></section> : bodyChoice}
         {interactiveHole && <p className="placement-hint">{support
-          ? 'Drag the gold ring or adjust Center X and Center Y. Shift-drag or right-drag moves the camera.'
+          ? modes.includes('center')
+            ? 'Centered coordinates stay locked. Choose Absolute position to move them freely.'
+            : 'Drag the gold ring or enter the position below. Shift-drag or right-drag moves the camera.'
           : featureKind === 'hole-blind' ? 'Click the top of a block to place the blind hole, or enter the face and center below.'
           : 'Click a flat face to place the hole, or enter the face and center below.'}</p>}
         {support ? <section aria-label="Face placement">
           <div className="placement-heading"><strong>Selected face · local coordinates</strong>
-            <button onClick={() => { invalidate(); setSupport(null); }}>Clear face</button></div>
+            <button onClick={() => { invalidate(); setSupport(null); setModes(['absolute', 'absolute']); setCheckHole(false); }}>Clear face</button></div>
           {recessedHole && <p>Gold arrow points into the material. The recess opens on the selected face.</p>}
-          {center.map((value, i) => <label key={i}>Center {['X', 'Y'][i]} (mm)<input aria-label={`Center ${['X', 'Y'][i]}`} type="number" step="0.1" value={value}
-            onChange={event => { invalidate(); setCenter(values => values.map((v, index) => index === i ? event.target.value : v)); }} /></label>)}
+          {center.map((value, i) => {
+            const axis = axes.find(a => a.axis === i), letter = ['X', 'Y'][i];
+            const mode = axis ? modes[i] : 'absolute';
+            const offset = mode === 'low' || mode === 'high';
+            const label = (offset ? 'Offset ' : 'Center ') + letter;
+            const change = (next: string) => {
+              invalidate();
+              setCenter(values => values.map((v, index) => index === i ? next : v));
+            };
+            return <div className="hole-coordinate" key={i}>
+              {axis && <label>{letter} placement<select aria-label={letter + ' placement'} value={mode} onChange={e => {
+                const next = e.target.value as PlacementMode;
+                setModes(old => old.map((m, j) => i === j ? next : m));
+                change(coordinates[i].trim() ? placementValue(axis, next, coordinate[i]) : '');
+              }}>
+                <option value="absolute">Absolute position</option>
+                <option value="center">Centre across {axis.driver}</option>
+                <option value="low">Offset from edge · min {letter}</option>
+                <option value="high">Offset from edge · max {letter}</option>
+              </select></label>}
+              <label>{label} (mm)<input aria-label={label} type="number" step="any" disabled={mode === 'center'}
+                value={mode === 'center' ? coordinates[i] : value} onChange={e => change(e.target.value)} /></label>
+            </div>;
+          })}
+          {axes.length > 0 && !centerProblem && <code className="hole-expression">{centerSource}</code>}
+          {through && <><label className="hole-check"><input type="checkbox" checked={checkHole}
+            onChange={e => { invalidate(); setCheckHole(e.target.checked); }} />Check center and diameter on rebuild</label>
+            {checkHole && <><label>Check tolerance (mm)<input aria-label="Check tolerance" type="number" step="any"
+              value={tolerance} onChange={e => { invalidate(); setTolerance(e.target.value); }} /></label>
+              <small>Checks the finished hole against these coordinates and shaft diameter. This does not add a manufacturing tolerance.</small></>}
+          </>}
           </section> : null}
         {perforation && <p className="placement-hint">Use +Z for the top of a block. Pitch is the distance between opening centers, and Margin leaves material around the edges.</p>}
         {namedTarget && <><p className="placement-hint">Rounds the entry of the Selection <code>{namedTarget.name}</code>, the hole <code>{namedTarget.reference}</code>. Point the Selection at another hole and the round follows it.</p>

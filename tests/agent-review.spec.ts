@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { createHash } from 'node:crypto';
-import { clickWorld } from './clickWorld';
+import { clickWorld, worldPixel } from './clickWorld';
 
 const adapter = 'fixtures/production-usage/sensor-adapter.firmament';
 const bracket = 'fixtures/showcase/basic-bracket/bracket.firmament';
@@ -181,7 +181,41 @@ test('review follows the exact adapter candidate through apply, undo, discard an
   await expect(download).toHaveCount(0);
 });
 
-test('upright hole follows width after a real face pick and a checked agent correction', async ({ page }, info) => {
+test('placement intent uses both edges of a parameterized box', async ({ page }) => {
+  await page.getByRole('banner').locator('input[type=file]').setInputFiles({
+    name: 'plate.firmament', mimeType: 'text/plain',
+    buffer: Buffer.from(`Model Mount {
+      units: mm
+      Static length: Length = 60mm
+      Static width: Length = 40mm
+      Box stock { size: [length, width, 8mm] }
+    }`),
+  });
+  await expect(page.locator('.workspace-identity small')).toContainText('plate.firmament');
+  await ready(page);
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await button(page, 'Top').click();
+  await clickWorld(page, [0, 0, 4]);
+  await button(page, 'Add hole on selected face').click();
+  const form = page.locator('.authoring-panel');
+  await form.getByLabel('X placement').selectOption('low', { timeout: 10_000 });
+  await form.getByLabel('Offset X', { exact: true }).fill('10');
+  await form.getByLabel('Y placement').selectOption('high');
+  await form.getByLabel('Offset Y', { exact: true }).fill('8');
+  await form.getByLabel('Check center and diameter on rebuild').check();
+  await expect(form.getByRole('status')).toContainText('Preview ready');
+  await form.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(form).toBeHidden();
+  await ready(page);
+  const { start, tool, measure } = await connect(page);
+  const path = await start('Test the offsets after changing both dimensions.');
+  await tool('edit_file', { path, before: '60mm', after: '70mm' });
+  await tool('edit_file', { path, before: '40mm', after: '46mm' });
+  expect((await tool('build')).accepted).toBe(true);
+  expect((await measure('Hole')).centerMm).toEqual([-25, 15]);
+});
+
+async function pickUpright(page: Page) {
   await open(page, bracket);
   const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
   await tab('Graph');
@@ -203,6 +237,64 @@ test('upright hole follows width after a real face pick and a checked agent corr
   await button(page, 'Fit').click();
   await clickWorld(page, [3, -10, 38]);
   await button(page, 'Add hole on selected face').click();
+  return resize;
+}
+
+for (const [mode, title, expression, worldY] of [
+  ['center', 'centered', 'width / 2', -13],
+  ['high', 'offset', 'width - 5mm', -5],
+  ['absolute', 'absolute', '10mm', -16],
+] as const) test('placement intent on a widened upright: ' + title, async ({ page }, info) => {
+  const resize = await pickUpright(page);
+  const form = page.locator('.authoring-panel');
+  const rule = form.getByLabel('X placement');
+  await expect(rule).toBeVisible({ timeout: 20_000 });
+  await rule.selectOption(mode);
+  const x = form.getByLabel('Center X', { exact: true });
+  if (mode === 'center') {
+    await expect(x).toBeDisabled();
+    const y = form.getByLabel('Center Y', { exact: true });
+    await y.fill('35');
+    await expect(form.getByRole('status')).toContainText('Preview ready');
+    await page.mouse.move(...await worldPixel(page, [3, -10, 38]));
+    await page.mouse.down();
+    await page.mouse.move(...await worldPixel(page, [3, -6, 32]), { steps: 10 });
+    await page.mouse.up();
+    await expect(y).not.toHaveValue('35');
+    await expect(x).toHaveValue('10');
+  } else if (mode === 'high') {
+    const offset = form.getByLabel('Offset X', { exact: true });
+    await offset.fill('0');
+    await expect(form.getByRole('alert')).toContainText('positive offset');
+    await offset.fill('5');
+  } else await x.fill('10');
+  await form.getByLabel('Center Y', { exact: true }).fill('35');
+  await form.getByLabel('Check center and diameter on rebuild').check();
+  await form.getByLabel('Check tolerance').fill('0');
+  const apply = form.getByRole('button', { name: 'Apply', exact: true });
+  await expect(apply).toBeDisabled();
+  await form.getByLabel('Check tolerance').fill('0.001');
+  await expect(apply).toBeEnabled({ timeout: 20_000 });
+  await page.screenshot({ path: info.outputPath(title + '.png') });
+  await apply.click();
+  await expect(apply).toBeHidden();
+  await ready(page);
+  await resize('width', '26');
+  const download = page.waitForEvent('download');
+  await button(page, 'Save source').click();
+  const source = await readFile(await (await download).path(), 'utf8');
+  expect(source.split('Point2(' + expression + ', 35mm)')).toHaveLength(3);
+  expect(source).toContain('Assert.Near Hole Hole');
+  await writeFile(info.outputPath(title + '.firmament'), source);
+  await page.screenshot({ path: info.outputPath(title + '-resized.png') });
+  const { start, tool, measure } = await connect(page);
+  await start('Measure the widened upright.');
+  expect((await tool('build')).accepted).toBe(true);
+  expect((await measure('Hole')).entryMm).toEqual([3, worldY, 38]);
+});
+
+test('upright hole follows width after a real face pick and a checked agent correction', async ({ page }, info) => {
+  const resize = await pickUpright(page);
   const x = page.getByLabel('Center X', { exact: true });
   await x.fill('1');
   const apply = page.locator('.authoring-panel').getByRole('button', { name: 'Apply', exact: true });

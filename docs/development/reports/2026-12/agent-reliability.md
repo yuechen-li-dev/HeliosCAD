@@ -40,6 +40,37 @@ The first undo after a multiline edit failed on Windows. The agent inserted LF i
 
 The desktop test used a self-contained local build of the pinned host and a Playwright MCP client over the Claude Code HTTP connection. It required no paid provider session. Production builds used Aetheris `fb442d85` and Leviathan `651215cf`. Run the two tests as part of `node scripts/qualify-standalone.mjs --usage` on a packaged build.
 
-The named checks cover through-holes with identifiable rims, including supported counterbores, countersinks and keyed pattern members. Blind holes and unlabelled imported geometry still need other evidence. A fixed coordinate assertion records a design target for that revision. The bracket's placement expression drives future changes. The 13 mm assertion must change if the target width changes again.
+The named checks cover through-holes with identifiable rims, including supported counterbores, countersinks and keyed pattern members. Blind holes and unlabelled imported geometry still need other evidence. A fixed coordinate assertion records a design target for that revision. The bracket's placement expression drives future changes. In this replay the literal 13 mm assertion needed an edit each time the target width changed.
 
 At the time of this replay the counterbored drawing was reference only. The [drawing follow-up](drawing-completeness.md) reconstructs both parts from their PDFs and compares them with the STEP files.
+
+## Follow-up on hole placement
+
+Pick the upright of **Simple bracket**, choose **Add hole on selected face**,
+then choose **Centre across width** under **X placement**. Drag the gold ring
+along the upright or enter the local Y coordinate. **Check center and diameter
+on rebuild** adds a named check in the same Apply operation. Its tolerance
+defaults to 0.001 mm and controls the numerical check only.
+
+With the upright height set to 52 mm and local Y set to 35 mm, the standalone
+browser test saved the following expressions and measured the rebuilt holes.
+
+| Placement | Local X at 20 mm | Local X at 26 mm | Entry in world coordinates at 26 mm |
+| --- | ---: | ---: | --- |
+| Centre across width, `width / 2` | 10 | 13 | (3, -13, 38) |
+| 5 mm from maximum X, `width - 5mm` | 15 | 21 | (3, -5, 38) |
+| Absolute, `10mm` | 10 | 10 | (3, -16, 38) |
+
+The check records the chosen relationship separately from the feature.
+Changing only the feature to a fixed or mirrored point fails once it differs
+from the expected point. If the initial pick itself is wrong, the generated
+check preserves that mistake. Use an independently specified target for a
+mating interface.
+
+Relative placement requires a named length with a literal millimetre value
+and a matching full face extent. It covers the extrusion direction on
+profile side faces and the named size axes on the top of a Box. A second
+test resized a Box from 60 by 40 to 70 by 46 mm. The measured centre was
+(-25, 15) mm, keeping 10 mm from minimum X and 8 mm from maximum Y.
+Other axes keep absolute placement. The rebuild checkbox applies to
+through-holes with measurable rims.

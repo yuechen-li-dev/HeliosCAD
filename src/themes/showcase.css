@@ -203,6 +203,11 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .edge-feature-actions .selected-edge-kind { flex-basis: 100%; max-width: max-content; font-weight: 600; }
 .authoring-panel .placement-hint { border-left: 2px solid var(--gold); padding: 8px; }
 .authoring-panel [aria-label="Face placement"] { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--gold); }
+.hole-coordinate { display: grid; gap: 5px; min-width: 0; }
+.hole-coordinate input:disabled { color: var(--text-secondary); background: var(--app-bg); border-style: dashed; }
+.hole-expression { color: var(--text-primary); overflow-wrap: anywhere; }
+.authoring-fields .hole-check { display: flex; gap: 7px; padding-top: 6px; border-top: 1px solid var(--border); }
+.authoring-fields .hole-check input { width: auto; margin: 0; accent-color: var(--gold); }
 .placement-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .authoring-actions { display: flex; gap: 8px; }
 .authoring-preview-banner { position: absolute; bottom: 10px; left: 12px; z-index: 4; max-width: calc(100% - 24px); background: var(--panel-bg); border: 1px solid var(--gold); color: var(--text-primary); padding: 6px 8px; font-size: var(--type-caption); pointer-events: none; }

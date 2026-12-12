@@ -33,6 +33,7 @@ export interface CadRuntime {
   complete(source: string, offset: number, sourceName: string, revision: string): Promise<LanguageCompletion>;
   analyze(source: string, sourceName: string, revision: string): Promise<LanguageAnalysis>;
   outline(source: string, sourceName: string, revision: string): Promise<LanguageOutline>;
+  sketch?(source: string, node: string | null, sourceName: string, revision: string): Promise<import('@aetheris/cad').SketchProjection>;
   patterns(source: string, sourceName: string, revision: string): Promise<import('@aetheris/cad').PatternProjection>;
   edit(source: string, operations: readonly LanguageEditOperation[], sourceName: string, revision: string): Promise<LanguageEdit>;
   palette(): Promise<LanguagePalette>;
