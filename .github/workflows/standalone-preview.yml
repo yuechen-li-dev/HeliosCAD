@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/standalone-preview.yml'
       - 'scripts/*standalone*'
+      - 'fixtures/production-usage/**'
       - 'standalone-sources.json'
       - 'src/**'
       - 'package*.json'

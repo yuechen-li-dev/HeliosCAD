@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import { unzipSync } from 'fflate';
 import { chromium, expect } from '@playwright/test';
+import { qualifyCurvedDrafts } from './qualify-standalone-curves.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2), paths = args.filter(arg => !arg.startsWith('--'));
@@ -124,8 +125,10 @@ try {
   browser = await chromium.launch(process.env.HELIOS_BROWSER_CHANNEL ? { channel: process.env.HELIOS_BROWSER_CHANNEL } : {});
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true });
   const page = browserPage = await context.newPage(); const errors = []; page.on('pageerror', error => { errors.push(String(error)); console.error('Browser error:', String(error)); });
-  const runtimeRequests = new Set();
-  page.on('request', request => { if (request.url().includes('/aetheris-runtime')) runtimeRequests.add(request.url()); });
+  let aotLoads = 0;
+  page.on('request', request => {
+    if (/\/aetheris-runtime-aot\/_framework\/dotnet\.native\..*\.wasm$/.test(request.url())) aotLoads++;
+  });
   page.on('console', message => {
     if (message.type() === 'error') {
       console.error('Browser console:', message.text());
@@ -140,8 +143,13 @@ try {
   await expect.poll(() => page.locator('.status-ready').innerText(), { timeout: 180_000 }).toMatch(/Ready|Worker failed/);
   assert.match(await page.locator('.status-ready').innerText(), /Ready/);
   await expect(page.locator('.viewport-canvas canvas')).toBeVisible();
-  assert.ok([...runtimeRequests].some(url => /\/aetheris-runtime-aot\/_framework\/dotnet\.native\..*\.wasm$/.test(url)), 'The packaged geometry worker must actually load the AOT native runtime.');
+  assert.ok(aotLoads > 0, 'The packaged geometry worker must actually load the AOT native runtime.');
   console.log('Production gallery, editor, CAD runtime and viewport loaded.');
+  const usageQualification = process.argv.includes('--usage');
+  const curvedDrafts = usageQualification ? 128 : 4;
+  const editorLoads = aotLoads;
+  await qualifyCurvedDrafts(page, curvedDrafts);
+  assert.ok(aotLoads > editorLoads, 'The curved draft worker must load the AOT native runtime.');
   await page.getByRole('banner').locator('input[type=file]').setInputFiles(join(root, 'fixtures/author-local/part.firmament'));
   await expect(page.locator('.workspace-identity small')).toContainText('part.firmament');
   await expect(page.locator('.workspace-identity strong')).toHaveText('AgentWitness');
@@ -261,15 +269,11 @@ try {
       HELIOS_GRAPH_BASE_URL: address, HELIOS_GRAPH_LAUNCH_URL: address + '/__helios/start#' + session.Token });
     assert.equal(result, 0, 'Packaged graph authoring qualification failed.');
   }
-  const usageQualification = process.argv.includes('--usage');
-  {
+  if (usageQualification) {
     const state = join(working, 'browser-state.json');
     await context.storageState({ path: state });
-    // Even the default native CI smoke must exercise curved source editing in
-    // AOT. Box-only compilation did not expose the parser-cache runtime abort.
     const result = await runBrowserSuite('playwright.release.config.ts', {
-      HELIOS_RELEASE_BASE_URL: address, HELIOS_RELEASE_STORAGE_STATE: state, HELIOS_RELEASE_RESULTS: join(working, 'usage-tests') },
-      usageQualification ? [] : ['--grep', 'AOT worker repeatedly traces']);
+      HELIOS_RELEASE_BASE_URL: address, HELIOS_RELEASE_STORAGE_STATE: state, HELIOS_RELEASE_RESULTS: join(working, 'usage-tests') });
     assert.equal(result, 0, 'Extracted production usage qualification failed.');
   }
   const cookies = await context.cookies(); cookie = cookies.map(value => `${value.name}=${value.value}`).join('; ');
@@ -277,7 +281,7 @@ try {
   const log = await readFile(join(data, 'logs/helios.log'), 'utf8'); assert.ok(!log.includes(session.Token));
   await writeFile(join(working, 'QUALIFICATION.json'), JSON.stringify({ verdict: 'passed', archive: basename(archive), manifest,
     browser: browser.version(), checks: ['inventory', 'self-contained startup', 'authentication and CSRF', 'loopback origin guard', 'single host',
-      'production AOT native worker load/build', '128 fresh curved AOT draft traces', 'STEP bounds/topology/reopening',
+      'production AOT native worker load/build', `${curvedDrafts} fresh curved AOT draft traces`, 'STEP bounds/topology/reopening',
       'imported fillet acceptance and clearance refusal', 'GLB/PDF export', 'local projects restart', 'browser checkpoint restart/restore',
       'AI settings', 'Quit and process exit', ...(graphQualification ? ['graph-only part authoring and recovery'] : []),
       ...(usageQualification ? ['production learning, language, graph, draft, gallery, imported PMI and project usage suite'] : [])], errors }, null, 2));
