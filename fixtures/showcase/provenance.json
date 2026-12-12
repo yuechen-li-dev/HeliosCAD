@@ -258,6 +258,12 @@
     "sha256": "db14a6281720315a6695d253dc944d1a117eae0cb1ff1e65cd77072d86e48ac7"
   },
   {
+    "project": "bearing-mount",
+    "origin": "fixtures/Canonical/PMI/showcase-bearing-mount.firmament",
+    "document": "showcase-bearing-mount.firmament",
+    "sha256": "c14c46c70b665bb243ab32417cf81e18e1230e450baffb73ab42a3396c997106"
+  },
+  {
     "project": "spur-gear",
     "origin": "fixtures/Canonical/Gears/spur-basic.firmament",
     "document": "spur-basic.firmament",
@@ -338,12 +344,5 @@
     "document": "03-machined-block.firmament",
     "sha256": "19fb06324ad77a9f04f167b4de6732076bbb0fef05091a5bf0b17950c9876b2b",
     "adaptedFrom": "fixtures/Canonical/Learn/03-machined-block.firmament"
-  },
-  {
-    "project": "bearing-mount",
-    "origin": "HeliosCAD/fixtures/showcase/bearing-mount/showcase-bearing-mount.firmament",
-    "document": "showcase-bearing-mount.firmament",
-    "sha256": "2f64c4b8e7549b951d4c2d2c98c435bd2073281469242fd12f0ba01b5b2ff270",
-    "adaptedFrom": "fixtures/Canonical/PMI/showcase-bearing-mount.firmament"
   }
 ]

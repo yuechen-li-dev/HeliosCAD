@@ -1,4 +1,4 @@
-// A bearing mount block specified for manufacture by its model alone.
+// Bearing mount with bundled inspection views. Basic hole locations follow Position controls.
 Model BearingMount {
   units: mm
 
@@ -39,7 +39,8 @@ Model BearingMount {
     Bundle Heights { records: [A, MountingFace, BlockThickness, HubHeight, HubFace]; view: Front }
     Bundle Pockets { records: [PocketLength, PocketWidth, PocketCorner]; view: Top }
     Bundle Recess { records: [PocketDepth]; view: Right }
-    Bundle PocketCenters { records: [LeftPocketFromB, RightPocketFromB, PocketsFromC]; view: Top }
+    Bundle PocketCenters { records: [LeftPocketFromB, RightPocketFromB, LeftPocketFromC, RightPocketFromC]; view: Top }
+    Bundle HubCenter { records: [HubFromB, HubFromC]; view: Top }
 
     Datum A { target: face(-Z) }
     Datum B { target: face(-X) }
@@ -64,11 +65,20 @@ Model BearingMount {
     Dimension PocketDepth { target: [left.Depth, right.Depth] }
     Location LeftPocketFromB { origin: face(-X) to: left }
     Location RightPocketFromB { origin: face(-X) to: right }
-    Location PocketsFromC { origin: face(-Y) to: left }
+    Location LeftPocketFromC { origin: face(-Y) to: left }
+    Location RightPocketFromC { origin: face(-Y) to: right }
+    Location HubFromB { origin: face(-X) to: hub }
+    Location HubFromC { origin: face(-Y) to: hub }
     Dimension EdgeBreak { target: perimeterBreak.Distance }
 
     Note Material { text: "MATERIAL: 6061-T6 ALUMINUM" }
-    Note GeneralTolerance { text: "UNTOLERANCED DIMENSIONS PER ISO 2768-mK. NOMINAL GEOMETRY FROM MODEL." }
-    Note Finish { text: "BREAK SHARP EDGES 0.2-0.5. BORE Ra 0.8, OTHER MACHINED SURFACES Ra 3.2." }
+    Note StockForm { text: "RECTANGULAR STOCK. LENGTH ALONG X, WIDTH ALONG Y. A BASE, B LEFT, C FRONT." }
+    Note HubForm { text: "ROUND HUB RISES FROM STOCK TOP. BEARING BORE THRU HUB AND STOCK." }
+    Note MountForm { text: "MOUNT HOLES THRU. COUNTERBORE FROM STOCK TOP." }
+    Note RecessForm { text: "FLAT POCKETS FROM STOCK TOP. LENGTH ALONG X, WIDTH ALONG Y." }
+    Note Centers { text: "POCKET AND HUB LOCATIONS ARE TO CENTERS." }
+    Note EdgeForm { text: "EDGE BREAK ON ALL FOUR TOP OUTSIDE STOCK EDGES AT 45 DEG." }
+    Note GeneralTolerance { text: "UNTOLERANCED DIMENSIONS PER ISO 2768-mK. BASIC LOCATIONS EXCLUDED." }
+    Note Finish { text: "BREAK OTHER SHARP EDGES 0.2-0.5. BORE Ra 0.8, OTHER MACHINED SURFACES Ra 3.2." }
   }
 }

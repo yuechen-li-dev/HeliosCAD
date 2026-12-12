@@ -214,6 +214,10 @@ test('PMI bundles remember each view and export independently of visibility', as
     expect(slides.filter(slide => slide.includes('PMI / ' + caption))).toHaveLength(1);
   }
   expect(svg).toContain('4X Ø0.25 (M)');
+  for (const text of ['BASIC AXIS LOCATIONS (mm)', 'X FROM B', 'Y FROM C', 'RightPocketFromC', 'HubFromB']) {
+    expect(svg).toContain(text);
+    expect(slides.filter(slide => slide.includes(text))).toHaveLength(1);
+  }
   await view('Edit bundle Processes');
   await form.getByLabel('Drawing view').selectOption('RIGHT');
   await view('Save bundle');

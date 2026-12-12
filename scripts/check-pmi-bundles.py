@@ -39,9 +39,18 @@ def svg(data: bytes) -> list[list[str]]:
 def read_tables(pages: list[list[str]]) -> dict[str, list[list[str]]]:
     """This fixture has one register per named view and no continuation sheets."""
     tables = {}
+    locations = []
     for number, labels in enumerate(pages, 1):
         if "REFERENCE ONLY" not in labels:
             raise ValueError(f"Missing reference status on sheet {number}")
+        if "BASIC AXIS LOCATIONS (mm)" in labels:
+            start = labels.index("AXIS")
+            if labels[start:start + 5] != ["AXIS", "POS ID", "Ø NOM", "X FROM B", "Y FROM C"]:
+                raise ValueError("Wrong basic datum frame")
+            start += 5
+            while start < len(labels) and re.fullmatch(r"H\d+", labels[start]):
+                locations.append(labels[start:start + 5])
+                start += 5
         captions = [label for label in labels if label.startswith("PMI / ")]
         if not captions:
             continue
@@ -70,6 +79,12 @@ def read_tables(pages: list[list[str]]) -> dict[str, list[list[str]]]:
     for sheet, requirement in checks:
         if not any(row[1:] == requirement for row in tables.get("PMI / " + sheet, [])):
             raise ValueError(f"{sheet} is missing {requirement}")
+    controls = {row[1]: row[0] for rows in tables.values() for row in rows if row[2] == "POSITION"}
+    expected = [["H1", controls["BoreLocation"], "22", "65", "45"]]
+    for i, (x, y) in enumerate([(12, 12), (118, 12), (12, 78), (118, 78)], 2):
+        expected.append([f"H{i}", controls["MountLocation"], "6.6", str(x), str(y)])
+    if locations != expected:
+        raise ValueError("Basic axis schedule disagrees with the bearing mount")
     return tables
 
 
@@ -87,9 +102,9 @@ def check(archive: Path, printed: Path | None):
     for format_name, other in outputs.items():
         if len(pages) != len(other) or read_tables(other) != tables:
             raise ValueError(f"{format_name} disagrees with PDF on sheet count or register contents")
-    print(f"{len(pages)} sheets, {len(tables)} bundles, {sum(map(len, tables.values()))} matching rows")
+    print(f"{len(pages)} sheets, {len(tables)} bundles, {sum(map(len, tables.values()))} matching rows and 5 basic axis locations")
 
-    for before, after in [("Ø22 +0.021/0", "Ø22"), ("4X Ø0.25 (M)", "Ø4X 0.25 (M)"), ("A | B | C", "A | C | B")]:
+    for before, after in [("Y FROM C", "Y FROM B"), ("118", "117"), ("Ø22 +0.021/0", "Ø22"), ("4X Ø0.25 (M)", "Ø4X 0.25 (M)"), ("A | B | C", "A | C | B")]:
         try:
             read_tables([[text.replace(before, after) for text in page] for page in pages])
         except ValueError:
