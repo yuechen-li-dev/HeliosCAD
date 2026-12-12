@@ -52,7 +52,7 @@ const toolSpecs: { name: string; description: string; inputSchema?: SampleTool['
   { name: 'outline', description: 'Returns the outline of one document: its declarations and where they are, as the compiler reads them.', inputSchema: schema({ path: { type: 'string' } }, ['path']) },
   { name: 'edit_file', description: 'Edits the candidate: replaces the one exact occurrence of before with after (empty before creates a new document). Returns syntax problems found at once; geometry still needs build.', inputSchema: schema({ path: { type: 'string' }, before: { type: 'string' }, after: { type: 'string' } }, ['path', 'before', 'after']) },
   { name: 'build', description: 'Builds the whole candidate with the Aetheris compiler. Returns success or the diagnostics, the bounds and the parts built.' },
-  { name: 'measure', description: 'Measures the built candidate. request is MeasurementRequest JSON, as schema describes: picks are world-space rays against the actual model.', inputSchema: schema({ request: { type: 'string', description: 'MeasurementRequest as a JSON string.' } }, ['request']) },
+  { name: 'measure', description: 'Measures the built candidate. Pass JSON text for a named hole or world-space ray picks. See schema for examples.', inputSchema: schema({ request: { type: 'string', description: 'MeasurementRequest as a JSON string.' } }, ['request']) },
 ];
 const activityText: Record<string, string> = {
   schema: 'Checking Firmament syntax…', describe_construct: 'Checking Firmament syntax…', read_file: 'Reading source…',

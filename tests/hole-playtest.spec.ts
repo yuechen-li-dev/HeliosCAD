@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { TelosCamera } from '@aetheris/three-telos';
+import { clickWorld } from './clickWorld';
 
 const authoring = (page: Page) => page.locator('.authoring-panel');
 const inspector = (page: Page) => page.getByRole('complementary', { name: 'Node inspector' });
@@ -13,22 +13,6 @@ const advice = (page: Page) => authoring(page).getByRole('alert').locator(':scop
 
 async function ready(page: Page) {
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 90_000 });
-}
-
-async function clickWorld(page: Page, point: readonly number[]) {
-  const canvas = viewport(page);
-  await expect(canvas).toHaveAttribute('data-surface-inspection', /"camera"/);
-  const state = JSON.parse((await canvas.getAttribute('data-surface-inspection'))!).camera;
-  const rect = (await canvas.boundingBox())!;
-  const camera = new TelosCamera();
-  camera.mode = state.mode;
-  camera.span = state.span;
-  camera.position.fromArray(state.position);
-  camera.target.fromArray(state.target);
-  camera.up.fromArray(state.up);
-  camera.resize(rect.width, rect.height);
-  const pixel = camera.project(point);
-  await page.mouse.click(rect.x + pixel[0], rect.y + pixel[1]);
 }
 
 async function newBlock(page: Page) {
@@ -139,7 +123,9 @@ test('a blind hole on the bracket explains how to keep its location and finish a
   expect(edited).toContain('ThroughAll');
 });
 
-test('a second hole preserves the existing drill point and explains how to make a through-hole pair', async ({ page }, testInfo) => {
+for (const keepTip of [true, false]) test(keepTip
+  ? 'a separated through-hole preserves the existing blind drill point in the exported solid'
+  : 'changing the original blind hole to Through all creates a through-hole pair', async ({ page }, testInfo) => {
   await newBlock(page);
   await inspector(page).getByRole('button', { name: 'Blind hole…', exact: true }).click();
   await field(page, 'Blind depth').fill('4');
@@ -154,11 +140,30 @@ test('a second hole preserves the existing drill point and explains how to make 
     await clickWorld(page, [8, 5, 8]);
   }
   await startSecondHole();
-  await expect(advice(page)).toContainText('BlindHole has a drill point');
-  await expect(advice(page)).toContainText('set its End to Through all');
-  await expect(apply(page)).toBeDisabled();
+  await expect(authoring(page).getByRole('status')).toContainText('Preview ready');
   expect(await source(page)).toBe(accepted);
-  await page.screenshot({ path: testInfo.outputPath('preserved-drill-point.png'), fullPage: true });
+  if (keepTip) {
+    await field(page, 'Center X').fill('-8');
+    await field(page, 'Center Y').fill('-5');
+    await expect(advice(page)).toBeVisible();
+    await expect(apply(page)).toBeDisabled();
+    expect(await source(page)).toBe(accepted);
+    await field(page, 'Center X').fill('8');
+    await field(page, 'Center Y').fill('5');
+    await commit(page);
+    const mixed = await source(page);
+    expect(mixed).toContain('Blind(4mm)');
+    expect(mixed).toContain('ThroughAll');
+    await page.getByRole('button', { name: 'Export ▾', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download selected format', exact: true }).click();
+    const path = testInfo.outputPath('mixed.step');
+    await (await download).saveAs(path);
+    const step = await readFile(path, 'utf8');
+    expect(step.match(/CYLINDRICAL_SURFACE\(/g)).toHaveLength(2);
+    expect(step).toContain('CONICAL_SURFACE(');
+    return;
+  }
 
   await authoring(page).getByRole('button', { name: 'Cancel', exact: true }).click();
   await inspector(page).getByLabel('End', { exact: true }).selectOption('ThroughAll');

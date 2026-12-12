@@ -1,6 +1,7 @@
 import { webcrypto } from 'node:crypto';
 import { unzipSync, strFromU8 } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
+import { sameProject } from '../app/projectSnapshot';
 import { projectHashes, reviewZip } from './engineeringEvidence';
 
 vi.stubGlobal('crypto', webcrypto);
@@ -18,4 +19,12 @@ describe('engineering review package', () => {
     await expect(reviewZip({ ...project, documents: { ...project.documents, 'part.firmament': 'changed' } }, manifest, [])).rejects.toThrow('stale');
     await expect(reviewZip(project, manifest, [{ fileName: '../escape.step', mediaType: '', bytes: new Uint8Array() }])).rejects.toThrow('Unsafe');
   });
+});
+
+it('compares the root, every source file and reference identifiers independent of document insertion order', () => {
+  const a = { root: 'A', documents: { A: 'plate', B: 'sizes' }, referenceIds: ['drawing'] };
+  expect(sameProject(a, { ...a, documents: { B: 'sizes', A: 'plate' } })).toBe(true);
+  expect(sameProject(a, { ...a, root: 'B' })).toBe(false);
+  expect(sameProject(a, { ...a, documents: { A: 'plate', B: 'new sizes' } })).toBe(false);
+  expect(sameProject(a, { ...a, referenceIds: [] })).toBe(false);
 });

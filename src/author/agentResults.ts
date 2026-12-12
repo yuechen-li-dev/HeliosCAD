@@ -1,4 +1,5 @@
 import type { Diagnostic, LanguageOutline, ModelSession, SemanticSchema } from '@aetheris/cad';
+import { parameterNodes } from '../graph/parameterNodes';
 
 export type CompileResult = { model: ModelSession | null; diagnostics: readonly Diagnostic[] };
 
@@ -42,7 +43,16 @@ export function modelBounds(mesh: Model['mesh']): { minimumMm: number[]; maximum
 /** Compiler-internal boundary ids (`profile:__Boundary2Value_Outline__Boundary.Outer.Top`) as the names the source uses. */
 const featureName = (id: string) => id.replace(/^profile:/, '').replace(/__Boundary2Value_/g, '').replace(/__Boundary(?=\.)/g, '');
 
-export function buildSummary(result: CompileResult) {
+export function measureHole(model: ModelSession, feature: unknown) {
+  if (typeof feature !== 'string' || !feature.trim()) throw new Error('Provide a hole name or feature id from build.');
+  const matches = model.tree.nodes.filter(n => (n.holePlacement || n.holeMeasurement) && (n.id === feature || n.name === feature));
+  if (matches.length !== 1) throw new Error('Choose one named hole. Use a unique feature id from build.');
+  const measurement = matches[0].holeMeasurement;
+  if (!measurement) throw new Error('This hole has no verified entry and exit rims. Use face picks to measure it.');
+  return measurement;
+}
+
+export function buildSummary(result: CompileResult, outline?: LanguageOutline, source = '') {
   const diagnostics = result.diagnostics.filter(d => d.severity !== 'info').map(d => ({
     severity: d.severity, code: d.code, message: d.message, ...(d.source ? { file: d.source.source, line: d.source.line, column: d.source.column } : {}),
   }));
@@ -52,7 +62,8 @@ export function buildSummary(result: CompileResult) {
   const featureOf = (id: string) => {
     const n = nodes.get(id)!;
     const at = n.holePlacement;
-    return { name: n.name, kind: n.semanticConstruct ?? n.kind, ...(n.holeDiameterMm ? { diameterMm: n.holeDiameterMm } : {}),
+    return { id: n.id, name: n.name, kind: n.semanticConstruct ?? n.kind, ...(n.holeDiameterMm ? { diameterMm: n.holeDiameterMm } : {}),
+      ...(n.holeMeasurement ? { measurement: n.holeMeasurement } : {}),
       ...(at ? { on: at.face, centerMm: [round(at.u), round(at.v)], ...(at.pointMm ? { pointMm: at.pointMm.map(round) } : {}) } : {}),
       ...(n.source ? { line: n.source.line } : {}) };
   };
@@ -74,14 +85,20 @@ export function buildSummary(result: CompileResult) {
   for (const face of faces) surfaces[face.surface ?? 'Unknown'] = (surfaces[face.surface ?? 'Unknown'] ?? 0) + 1;
   // Non-planar faces carry the evidence (holes, rounds); planar ones are listed only when the part is small.
   const listed = faces.length <= 40 ? faces : faces.filter(f => f.surface !== 'Plane').slice(0, 60);
-  const parameters = model.properties.filter(p => p.writable).map(p => ({ name: p.name, value: round(p.value), unit: p.unit, line: p.source.line }));
+  const writableProperties = model.properties.filter(p => p.writable).map(p => ({ name: p.name, value: round(p.value), unit: p.unit, line: p.source.line }));
+  const declarations = new Map(outline?.nodes.map(n => [n.id, n.name ?? n.kind]));
+  const parameters = parameterNodes(outline ?? null).map(node => ({
+    name: node.name, type: node.annotation, expression: node.value!.text, line: lineOf(source, node.span.start),
+    kind: ['quantity', 'number', 'boolean', 'string'].includes(node.value!.shape) ? 'literal' : 'expression',
+    usedBy: [...new Set(outline!.edges.filter(edge => edge.to === node.id).map(edge => declarations.get(edge.from) ?? edge.from))],
+  }));
   return {
     accepted: true, status: 'candidate-built-not-applied', diagnostics,
     bounds: modelBounds(model.mesh),
     occurrences: model.mesh.occurrences.map(o => ({ id: o.id, body: o.semanticEntityId })),
     bodies,
     faces: { count: faces.length, bySurface: surfaces, listed, ...(listed.length < faces.length ? { omitted: 'Planar faces omitted; measure by ray to reach them.' } : {}) },
-    parameters,
+    parameters: parameters.length ? parameters : writableProperties, writableProperties,
     measurementAvailable: model.measurementAvailable,
   };
 }
@@ -99,16 +116,28 @@ export function outlineSummary(outline: LanguageOutline, source: string) {
   };
 }
 
+// Language declarations have no field schema. Keep these examples separate from the compiler's constructs.
+const languageExamples = [
+  { name: 'Static', entry: 'Static width: Length = 64mm', description: 'Named value or expression in the model.' },
+  { name: 'Feature', entry: 'Feature Mount(center: Point2) -> Hole<Shaft> { return Hole<Shaft> { on: +Z; center: center; diameter: 6mm; end: ThroughAll } }', description: 'Reusable feature declared in the model.' },
+  { name: 'Pattern', entry: 'Pattern mounts over sites { site => Mount(center: site) }', description: 'Inside Modify, use a named set of Point2 values and a declared Mount feature.' },
+  { name: 'Assert.Near', entry: 'Assert.Near Hole mounts_NE { center: Point2(38mm, 20mm); diameter: 6.6mm; counterboreDepth: 6.5mm; tolerance: 0.001mm }',
+    description: 'At model scope use a unique through-hole name from build. Check center (local), entry or exit (world), diameter, depth, counterboreDiameter, counterboreDepth, countersinkDiameter or countersinkDepth in mm. Supply a positive tolerance. Bounds and Volume also accept Assert.Near.' },
+];
+
 export function schemaIndex(schema: SemanticSchema) {
   return {
     constructs: schema.constructs.map(c => ({ name: c.name, context: c.context, entry: c.entry, description: c.description })),
-    note: 'describe_construct gives the fields of one construct. Field names are case-insensitive; entries are written in a buildable form.',
+    languageExamples: languageExamples.map(item => item.name),
+    note: 'Use describe_construct for construct fields or a language example.',
   };
 }
 
 export function describeConstruct(schema: SemanticSchema, name: string) {
   const wanted = name.trim().toLowerCase();
   const construct = schema.constructs.find(c => c.name.toLowerCase() === wanted || c.id.toLowerCase() === wanted);
+  const example = languageExamples.find(item => item.name.toLowerCase() === wanted);
+  if (!construct && example) return { ...example, context: 'Language example', fields: [] };
   if (!construct) throw new Error(`No construct named '${name}'. schema lists the available names.`);
   return {
     name: construct.name, context: construct.context, entry: construct.entry, description: construct.description,

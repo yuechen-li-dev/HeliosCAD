@@ -51,6 +51,7 @@ describe('agent tool results', () => {
       fields: [{ id: 'r', name: 'Radius', kind: 'Length', unit: 'Length', required: true, default: null, choices: [], description: 'Corner radius', sourceEditable: false }] }] } as unknown as SemanticSchema;
     expect(schemaIndex(schema).constructs).toEqual([{ name: 'RoundedRect2', context: 'Model', entry: 'RoundedRect2 O { }', description: 'Rounded' }]);
     expect(describeConstruct(schema, 'roundedrect2').fields).toEqual([{ name: 'Radius', kind: 'Length', unit: 'Length', required: true, description: 'Corner radius' }]);
+    for (const example of schemaIndex(schema).languageExamples) expect(describeConstruct(schema, example).entry).toContain(example);
     expect(() => describeConstruct(schema, 'Fillet3')).toThrow('schema lists');
   });
 });

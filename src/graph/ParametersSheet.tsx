@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { LanguageOutline, OutlineField, OutlineNode } from '@aetheris/cad';
 import { FieldRow, type GraphEditState } from './NodeInspector';
+import { parameterNodes } from './parameterNodes';
+export { parameterNodes };
 
 type Structural = Promise<string | null>;
 
@@ -13,11 +15,6 @@ interface Props {
   onDelete(node: OutlineNode): Structural;
   onAdd(name: string, value: string): Structural;
   onSelect(id: string): void;
-}
-
-/** The parameters of a document: its named value declarations (`Static Thickness: Length = 8mm`). */
-export function parameterNodes(outline: LanguageOutline | null) {
-  return (outline?.nodes ?? []).filter(node => node.kind === 'Static' && !!node.value && !!node.name);
 }
 
 /** Named dimensions that drive the model: change one and everything that uses it follows. */

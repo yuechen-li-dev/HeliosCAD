@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, request } from '../cloud/api';
 import { AgentWorkspace, runAgent, type AgentGateway, type AgentTurn } from './agentWorkspace';
-import { cloneProject, type EditableWorkspace, type ProjectSnapshot } from '../app/projectSnapshot';
+import { cloneProject, sameProject, type EditableWorkspace, type ProjectSnapshot } from '../app/projectSnapshot';
 import { projectHashes } from './engineeringEvidence';
 import { runLocalAgent } from './localAgent';
 import { saveFile } from '../platform/saveFile';
@@ -66,7 +66,7 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
   const pairing = pairings[mode];
   const pairingReady = !!pairing && Date.parse(pairing.expiresAt) > Date.now();
   const [probe, setProbe] = useState<ConnectionProbe | null>(null);
-  const [lastSeen, setLastSeen] = useState<number | null>(null);
+  const [lastSeen, setLastSeen] = useState<number | 'unavailable' | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
@@ -89,6 +89,16 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
   const [reviewPackage, setReviewPackage] = useState<AgentWorkspace['reviewPackage']>(null);
   const [error, setError] = useState('');
   const [candidate, setCandidate] = useState<{ project: ProjectSnapshot; base: ProjectSnapshot; revision: number; built: boolean } | null>(null);
+  function reviewStatus(now: ReturnType<EditableWorkspace['snapshot']>) {
+    if (!reviewPackage) return null;
+    if (candidate) return candidate.built && candidate.revision === now.revision
+      && sameProject(candidate.base, now.project) && sameProject(candidate.project, reviewPackage.project) ? 'Pending candidate' : null;
+    return sameProject(now.project, reviewPackage.project) ? 'Current source' : null;
+  }
+  const review = reviewPackage && reviewStatus(workspace.snapshot());
+  useEffect(() => {
+    if (reviewPackage && !activity && !review) setReviewPackage(null);
+  }, [reviewPackage, activity, review]);
   const [transcript, setTranscript] = useState<unknown[]>([]);
   const cancellation = useRef<AbortController | null>(null);
   const provider = mode === 'codex' ? { id: 'codex', label: 'Codex', configured: !!probe?.connected, credentialVariable: '', models: probe?.models ?? [] } : providers.find(p => p.id === providerId);
@@ -123,7 +133,7 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
     if (!desktop || !pairingReady) return;
     let stopped = false;
     const poll = () => void request<{ lastSeen: string | null }>('/api/helios/author/local/pairing-status', { method: 'POST', body: JSON.stringify({ token: pairing!.token }) })
-      .then(status => { if (!stopped) { setLastSeen(status.lastSeen ? Date.parse(status.lastSeen) : null); setClock(Date.now()); } }).catch(() => undefined);
+      .then(status => { if (!stopped) { setLastSeen(status.lastSeen ? Date.parse(status.lastSeen) : null); setClock(Date.now()); } }).catch(() => { if (!stopped) setLastSeen('unavailable'); });
     poll(); const timer = setInterval(poll, 4000);
     return () => { stopped = true; clearInterval(timer); };
   }, [desktop, pairingReady, pairing?.token]);
@@ -195,6 +205,7 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
   }
   async function apply(next: NonNullable<typeof candidate>) {
     if (!next.built) throw new Error('The candidate must build successfully before application.');
+    if (!sameProject(next.base, current.current.snapshot().project)) throw new Error('The project changed. Start a new task.');
     setActivity('Applying built candidate…');
     try {
       const built = await current.current.apply(next.project, next.revision, 'AI source changes');
@@ -208,11 +219,11 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
   async function undoApplied() {
     if (!applied) return;
     const now = current.current.snapshot();
-    if (JSON.stringify(now.project.documents) !== JSON.stringify(applied.project.documents)) {
+    if (!sameProject(now.project, applied.project)) {
       setError('The source changed after the AI change was applied. Restore the "Before AI task" checkpoint instead.'); setApplied(null); return;
     }
     setActivity('Undoing AI changes…');
-    try { await current.current.apply(cloneProject(applied.base), now.revision, 'Undo AI changes'); setApplied(null); setOutcome('AI changes undone.'); }
+    try { await current.current.apply(cloneProject(applied.base), now.revision, 'Undo AI changes'); setApplied(null); setReviewPackage(null); setOutcome('AI changes undone.'); }
     catch (error) { setError(errorText(error)); }
     finally { setActivity(''); }
   }
@@ -319,7 +330,9 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
         <p>{mode === 'claude-desktop' ? 'Use Claude Desktop local MCP settings (Developer / Extensions). A project .mcp.json is not loaded by ordinary chat. The generated bridge runs on this computer; no VM localhost access is needed.'
           : mode === 'claude-code' ? 'Open the configured project in the Code workspace and enable its .mcp.json server. Ordinary Claude chat does not load a project MCP configuration.'
           : 'Add the configuration in Antigravity MCP Servers and refresh the server. Its native chat keeps your existing account.'}</p>
-        {pairingReady && <p className="desktop-agent-presence" role="status">{lastSeen
+        {pairingReady && <p className="desktop-agent-presence" role="status">{lastSeen === 'unavailable'
+          ? 'Connection status unavailable. Check the desktop host version or try reconnecting.'
+          : lastSeen
           ? `${desktopLabel(mode)} connected ✓ · last call ${Math.max(0, Math.round((clock - lastSeen) / 1000))} s ago`
           : `${desktopLabel(mode)} has not connected yet. Add the MCP configuration and enable the server there.`}</p>}
         {pairing && <>
@@ -344,7 +357,7 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
       <details className="author-task-settings" open={!(browser || claude) || undefined}>
       <summary>Task settings</summary>
       <div className="author-task-fields">
-      <label>Engineering requirements<textarea aria-label="Engineering requirements" value={requirements} disabled={!!activity || workspace.busy} placeholder="Interfaces, envelope, material, tolerances…" onChange={e => { onRequirementsChange(e.target.value); setCandidate(null); }} /></label>
+      <label>Engineering requirements<textarea aria-label="Engineering requirements" value={requirements} disabled={!!activity || workspace.busy} placeholder="Interfaces, envelope, material, tolerances…" onChange={e => { onRequirementsChange(e.target.value); setCandidate(null); setReviewPackage(null); }} /></label>
       <fieldset className="author-apply-mode" disabled={!!activity}><legend>After a successful build</legend>
         <label><input type="radio" name="author-apply-mode" checked={autoApply} onChange={() => setAutoApply(true)} />Apply right away <small>for small steps; a checkpoint is saved first and Undo is one click</small></label>
         <label><input type="radio" name="author-apply-mode" checked={!autoApply} onChange={() => setAutoApply(false)} />Review the diff first <small>for larger changes</small></label>
@@ -363,13 +376,17 @@ export function AuthorPanel({ workspace, requirements, onRequirementsChange, onC
       {error && <p role="alert">{error}</p>}
       {outcome && <p role="status">{outcome}</p>}
       {applied && !activity && <button onClick={() => void undoApplied()}>Undo AI changes</button>}
-      {reviewPackage && <button onClick={() => {
-        void saveFile(new Blob([reviewPackage.bytes.slice().buffer], { type: 'application/zip' }), reviewPackage.fileName).catch(error => setError(errorText(error)));
-      }}>Download draft review package</button>}
+      {reviewPackage && review && !activity && <div className="author-review">
+        <p>{reviewPackage.project.root} · {reviewPackage.revision} · {review}</p>
+        <button onClick={() => {
+          if (!reviewStatus(current.current.snapshot())) { setReviewPackage(null); return; }
+          void saveFile(new Blob([reviewPackage.bytes.slice().buffer], { type: 'application/zip' }), reviewPackage.fileName).catch(error => setError(errorText(error)));
+        }}>Download draft review package</button>
+      </div>}
       {candidate && <div className="author-candidate"><strong>{candidate.built ? 'Built candidate' : 'Rejected candidate'} · source changes</strong>
         {Object.keys(candidate.project.documents).filter(p => candidate!.project.documents[p] !== candidate!.base.documents[p]).map(path => <details key={path}><summary>{path}</summary><p>Before</p><pre>{candidate!.base.documents[path] ?? '(new file)'}</pre><p>After</p><pre>{candidate!.project.documents[path]}</pre></details>)}
         <button disabled={!candidate.built || !!activity || workspace.busy} onClick={() => void apply(candidate).catch(error => setError(errorText(error)))}>Apply candidate</button>
-        <button disabled={!!activity} onClick={() => setCandidate(null)}>Discard candidate</button>
+        <button disabled={!!activity} onClick={() => { setCandidate(null); setReviewPackage(null); }}>Discard candidate</button>
       </div>}
       <div ref={chatEnd} />
     </div>

@@ -80,7 +80,7 @@ const tools = [
   tool('schema', 'Get the Firmament schema and measurement request contract.'),
   tool('describe_construct', 'Read the compiler schema for a named Firmament construct.', 'name'),
   tool('build', 'Build the full candidate and report actual diagnostics.'),
-  tool('measure', 'Measure the current built candidate. Provide a MeasurementRequest as JSON.', 'request'),
+  tool('measure', 'Measure the current built candidate. Use JSON text for a named hole or ray picks. See schema for examples.', 'request'),
 ];
 
 const instructions = 'You author Firmament in Helios. Use the compiler schema and read current source before editing. '

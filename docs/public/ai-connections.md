@@ -86,15 +86,28 @@ Explicit TOML provider settings take precedence over host environment credential
 
 ## Review, apply and recover
 
-All connection modes can read project documents, inspect compiler schemas, edit candidate source, build, measure and prepare review exports through the existing engineering tools. Installed Codex tasks do not inherit shell access or the user's MCP connectors into the candidate workspace. No agent tool directly applies changes to the working project.
+An agent can read project documents, inspect compiler schemas, edit candidate source, build and measure. Desktop connections with `engineering__prepare_review` and `export_review` can also prepare a draft ZIP. Installed Codex tasks do not inherit shell access or the user's MCP connectors into the candidate workspace. No agent tool directly applies changes to the working project.
 
 Helios saves **Before AI task** before starting work. A changed candidate must build successfully before it can be applied. Choose **Review the diff first** to inspect the source diff before applying; after an automatic application, **Undo AI changes** restores the previous source while nothing else has changed, and the **Before AI task** checkpoint remains for later recovery. The host's transaction status states whether the working project was updated; the agent's final text can describe an earlier candidate state.
 
 Cancelled, disconnected and failed tasks are not applied. Source changes made elsewhere invalidate the running task. Use **Version Control** to restore a checkpoint; restoration keeps the later checkpoints. Browser-local history is not a cloud backup.
 
+**Check a hole by name.** Ask the agent to build, then call `measure` with the `request` string
+`{"mode":"hole","feature":"mounts_NE"}`. Use a unique name or the full feature ID shown by
+`build`. The result gives the local centre, world entry and exit, drilling direction,
+shaft size and any verified recess. Blind holes or missing rim evidence require a different
+measurement. Run `schema` for ray picks and `describe_construct` with `Assert.Near` for
+a source check that runs on future builds.
+
+**Check the handoff.** The download shows the root file, a short source fingerprint and
+whether you're reviewing a pending candidate or the current source. The fingerprint covers
+the whole project. It stays the same if you export different formats from identical sources.
+Changing source, undoing or discarding the candidate clears its download. A downloaded ZIP
+remains a draft even after you apply the source.
+
 ## Local host setup for development
 
-Until the Helios desktop launcher is packaged, start the local host from the sibling Leviathan checkout:
+To develop against the local host, start it from the sibling Leviathan checkout.
 
 ```powershell
 $env:ASPNETCORE_ENVIRONMENT = 'Development'

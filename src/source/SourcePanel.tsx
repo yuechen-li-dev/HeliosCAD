@@ -109,9 +109,6 @@ monaco.editor.defineTheme('helios-apollonia', {
 });
 
 export interface SourcePanelHandle { focusAt(reference?: SourceReference): void; cursor(): number; insert(value: string, offset?: number): void; replace(reference: SourceReference, expected: string, replacement: string): boolean; formatDocument(): Promise<void>; history(direction: 'undo' | 'redo'): Promise<void> }
-// Monaco stores one EOL style per document; normalize before starting builds so
-// opening or applying external edits cannot invalidate their source revision.
-export function editorSource(source: string): string { return source.replace(/\r\n?|\n/g, source.includes('\r\n') ? '\r\n' : '\n'); }
 interface Props {
   disabled?: boolean; source: string; diagnostics: readonly Diagnostic[]; runtime?: CadRuntime; model?: ModelSession | null;
   selectedSelector?: string | null; theme?: 'bronze-age' | 'apollonia'; onSourceChange(value: string): number | void; onRebuild(): void;

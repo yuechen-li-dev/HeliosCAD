@@ -5,7 +5,7 @@ if (!process.env.HELIOS_RELEASE_BASE_URL || !process.env.HELIOS_RELEASE_STORAGE_
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['learning.spec.ts', 'language-experience.spec.ts', 'language-x2.spec.ts',
+  testMatch: ['agent-review.spec.ts', 'learning.spec.ts', 'language-experience.spec.ts', 'language-x2.spec.ts',
     'graph-authoring.spec.ts', 'hole-playtest.spec.ts', 'label-human.spec.ts', 'label-native.spec.ts', 'label.spec.ts',
     'pmi-styles.spec.ts', 'intellidraft.spec.ts', 'gallery.spec.ts', 'solidworks.spec.ts',
     'project-loading.spec.ts', 'field-rewrite-x1.spec.ts', 'branding.spec.ts'],

@@ -26,6 +26,8 @@ Model SensorAdapter {
     Pattern mounts over sites { site => Mount(center: site) }
     Hole<Shaft> sensor { on: +Z; center: Point2(6mm, 3mm); diameter: 22mm; end: ThroughAll }
   }
+  Assert.Near Hole sensor { center: Point2(6mm, 3mm); diameter: 22mm; tolerance: 0.001mm }
+  Assert.Near Hole mounts_NE { diameter: 6.6mm; counterboreDiameter: 11mm; counterboreDepth: 6.5mm; tolerance: 0.001mm }
   Assert.Near Volume plate { expected: 69014.88208mm^3; tolerance: 0.001mm^3 }
   Assert Topology plate { shells: 1 }
 }

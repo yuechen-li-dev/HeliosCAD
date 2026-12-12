@@ -26,8 +26,41 @@ describe('agent compiler workspace', () => {
     await workspace.execute('build', {});
     expect(await workspace.execute('export_review', { formats: '["step"]' })).toMatchObject({ approved: false });
     expect(workspace.reviewPackage?.bytes.length).toBeGreaterThan(0);
+    expect(workspace.reviewPackage?.fileName).toMatch(/^part-[0-9a-f]{12}-review\.zip$/);
+    const exported = workspace.reviewPackage!.project;
     await workspace.execute('edit_file', { path: project().root, before: '10mm', after: '20mm' });
     expect(workspace.reviewPackage).toBeNull();
+    expect(workspace.reviewManifest).toBeNull();
+    expect(exported).toEqual(project());
+  });
+  it('measures only unique, verified holes of the current build without ray picks', async () => {
+    const cad = compiler(), workspace = new AgentWorkspace(project(), cad as unknown as Aetheris);
+    const feature = { id: 'hole:p.a', name: 'a', holePlacement: {}, holeMeasurement: { diameterMm: 6.123456 } };
+    Object.assign(cad.model.tree, { nodes: [feature, { ...feature, id: 'hole:q.a' }, { ...feature, name: 'b', id: 'hole:q.b', holeMeasurement: null }] });
+    const measure = (feature: string) => workspace.execute('measure', { request: JSON.stringify({ mode: 'hole', feature }) });
+    await workspace.execute('build', {});
+    await expect(measure('a')).rejects.toThrow('unique');
+    await expect(measure('b')).rejects.toThrow('verified');
+    await expect(measure('hole:p.a')).resolves.toEqual(feature.holeMeasurement);
+    expect(cad.model.measure).not.toHaveBeenCalled();
+    await workspace.execute('edit_file', { path: project().root, before: '10mm', after: '40mm' });
+    await expect(measure('hole:p.a')).rejects.toThrow('Build');
+  });
+  it('refuses to attribute a pending build to a later source edit', async () => {
+    const cad = compiler(), workspace = new AgentWorkspace(project(), cad as unknown as Aetheris);
+    const build = workspace.execute('build', {});
+    const edit = workspace.execute('edit_file', { path: project().root, before: '10mm', after: '40mm' });
+    await expect(build).rejects.toThrow('changed during compilation');
+    await edit;
+    expect(workspace.built).toBe(false);
+    await expect(workspace.execute('measure', { request: '{}' })).rejects.toThrow('Build');
+  });
+  it.each([['\r\n', '\n'], ['\n', '\r\n']])('preserves the working document EOL %j across a multiline tool edit', async (eol, inserted) => {
+    const doc = project();
+    doc.documents[doc.root] = 'a' + eol + 'b';
+    const workspace = new AgentWorkspace(doc, compiler() as unknown as Aetheris);
+    await workspace.execute('edit_file', { path: doc.root, before: 'b', after: 'x' + inserted + 'y' });
+    expect(workspace.project.documents[doc.root]).toBe(['a', 'x', 'y'].join(eol));
   });
   it('edits only a candidate and requires a fresh successful build for measurements', async () => {
     const original = project(), cad = compiler(), workspace = new AgentWorkspace(original, cad as unknown as Aetheris);

@@ -1,7 +1,8 @@
 import { Aetheris, type ModelSession, type MeasurementRequest, type ExportFormat } from '@aetheris/cad';
-import { reviewZip, type ReviewManifest } from './engineeringEvidence';
-import { buildSummary, describeConstruct, outlineSummary, schemaIndex } from './agentResults';
+import { reviewZip, sha256, type ReviewManifest } from './engineeringEvidence';
+import { buildSummary, describeConstruct, outlineSummary, schemaIndex, measureHole } from './agentResults';
 
+import { editorSource } from '../source/editorSource';
 import { cloneProject, type ProjectSnapshot } from '../app/projectSnapshot';
 export interface AgentTurn { output: unknown[]; text: string; calls: { callId: string; name: string; arguments: string }[]; inputTokens: number; outputTokens: number }
 export interface AgentGateway {
@@ -17,7 +18,7 @@ export class AgentWorkspace {
   private model: ModelSession | null = null;
   private disposed = false;
   reviewManifest: ReviewManifest | null = null;
-  reviewPackage: { fileName: string; bytes: Uint8Array } | null = null;
+  reviewPackage: { fileName: string; bytes: Uint8Array; project: ProjectSnapshot; revision: string } | null = null;
   private readonly abort = () => this.dispose();
   constructor(project: ProjectSnapshot, private cad: Aetheris, private signal?: AbortSignal) {
     this.project = cloneProject(project);
@@ -43,7 +44,8 @@ export class AgentWorkspace {
       return value;
     };
     if (name === 'schema') return { ...schemaIndex(await this.cad.language.schema()), measurement: {
-      modes: ['points', 'planes', 'axes'],
+      modes: ['hole', 'points', 'planes', 'axes'],
+      hole: 'Pass request as JSON text {"mode":"hole","feature":"mounts_NE"} using a unique name or id from build. Center is support-local. Entry and exit are world coordinates in mm.',
       request: '{ mode, first: { occurrenceId: string|null, faceId: number|null, rayOrigin: number[3], rayDirection: number[3] }, second?: same pick, allowApproximate: boolean }',
       note: 'Picks are world-space rays against the actual built model. Use build bounds, occurrence ids and face ids; do not invent measurement results.'
     } };
@@ -58,10 +60,11 @@ export class AgentWorkspace {
       const current = this.project.documents[key];
       if (before === '') { if (current !== undefined) throw new Error('Empty before is only for a new document.'); }
       else if (current === undefined || !current.includes(before) || current.indexOf(before) !== current.lastIndexOf(before)) throw new Error('before must match exactly one source occurrence. Read the file again.');
-      const next = before === '' ? after : current.replace(before, () => after);
+      // Apply the editor's EOL convention before compilation, hashing and undo snapshots.
+      const next = before === '' ? editorSource(after) : current.replace(before, () => editorSource(after, current));
       if (Object.values({ ...this.project.documents, [key]: next }).reduce((n, s) => n + s.length, 0) > 2_000_000) throw new Error('Candidate project exceeds the source budget.');
       this.project.documents[key] = next; ++this.version;
-      this.reviewPackage = null;
+      this.reviewPackage = null; this.reviewManifest = null;
       // Catch a typo or an unsupported combination now rather than one build later. Geometry still needs build.
       const problems = key.endsWith('.firmament') ? await this.cad.language.analyze(next, { sourceName: key, sourceRevision: String(this.version) })
         .then(a => a.diagnostics.filter(d => d.severity === 'error').slice(0, 10).map(d => ({ code: d.code.split(': ')[0], message: d.message.replace(/^[\w-]+: /, ''),
@@ -76,17 +79,27 @@ export class AgentWorkspace {
     }
     if (name === 'build') {
       this.builtVersion = -1;
-      const result = await this.cad.compile(this.project.documents[this.project.root], { sourceName: this.project.root, sourceRevision: String(this.version), projectDocuments: this.project.documents });
+      const version = this.version;
+      const { root, documents } = cloneProject(this.project);
+      const options = { sourceName: root, sourceRevision: String(version), projectDocuments: documents };
+      const result = await this.cad.compile(documents[root], options);
       if (this.disposed) throw new Error('The candidate build was cancelled.');
-      const previous = this.model; this.model = result.model;
+      if (!result.model) this.reviewPackage = null;
+      const previous = this.model;
+      this.model = result.model;
       if (previous) await previous.dispose();
-      if (result.model) this.builtVersion = this.version;
-      return buildSummary(result);
+      const outline = result.model ? await this.cad.language.outline(documents[root], { ...options, projectRoot: root }) : undefined;
+      if (this.disposed || this.model !== result.model || version !== this.version)
+        throw new Error('The candidate changed during compilation. Build the current source again.');
+      if (result.model) this.builtVersion = version;
+      return buildSummary(result, outline, documents[root]);
     }
     if (name === 'measure') {
       if (!this.built) throw new Error('Build the current candidate successfully before measuring it.');
       if (typeof args.request !== 'string') throw new Error('request must contain MeasurementRequest JSON.');
-      return this.model!.measure(JSON.parse(args.request) as MeasurementRequest);
+      const request = JSON.parse(args.request);
+      if (request?.mode === 'hole') return measureHole(this.model!, request.feature);
+      return this.model!.measure(request as MeasurementRequest);
     }
     if (name === 'export_review') {
       if (!this.built || !this.reviewManifest) throw new Error('Build the current candidate and prepare its review manifest first.');
@@ -94,14 +107,21 @@ export class AgentWorkspace {
       if (typeof args.formats !== 'string') throw new Error('formats must contain a JSON array of admitted export format names.');
       const formats = JSON.parse(args.formats) as ExportFormat[];
       if (!Array.isArray(formats) || formats.length === 0 || formats.length > 8 || new Set(formats).size !== formats.length) throw new Error('Select 1–8 distinct export formats.');
+      const version = this.version, manifest = this.reviewManifest, project = cloneProject(this.project);
       const artifacts = await this.model!.exportArtifacts(formats);
       if (!artifacts.length) throw new Error('The compiler produced no review exports.');
-      const bytes = await reviewZip(this.project, { ...this.reviewManifest, compilerBuild: {
+      const bytes = await reviewZip(project, { ...manifest, compilerBuild: {
         status: 'candidate-built-not-applied', minimumMm: this.model!.mesh.minimumMm, maximumMm: this.model!.mesh.maximumMm,
       } }, artifacts);
-      if (this.disposed) throw new Error('The review export was cancelled.');
-      this.reviewPackage = { fileName: 'engineering-review.zip', bytes };
-      return { status: 'draft-review-package-ready-to-download', files: artifacts.map(a => a.fileName), approved: false };
+      const revision = (await sha256(new TextEncoder().encode(JSON.stringify([
+        project.root, Object.entries(manifest.documentHashes).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0), project.referenceIds ?? [],
+      ])))).slice(0, 12);
+      if (this.disposed || version !== this.version || manifest !== this.reviewManifest || !this.built)
+        throw new Error('The candidate changed during export. Rebuild and prepare a new review.');
+      const stem = project.root.split('/').pop()!.replace(/\.firmament$/i, '').replace(/[^a-z0-9._-]/gi, '_').slice(0, 80);
+      const fileName = stem + '-' + revision + '-review.zip';
+      this.reviewPackage = { fileName, bytes, project, revision };
+      return { status: 'draft-review-package-ready-to-download', root: project.root, revision, fileName, files: artifacts.map(a => a.fileName), approved: false };
     }
     throw new Error(`Unknown engineering tool '${name}'.`);
   }
@@ -137,7 +157,10 @@ export async function executeAgentTool(gateway: AgentGateway, workspace: AgentWo
   try {
     const result = name.startsWith('engineering__') && gateway.invoke
       ? await gateway.invoke(name, args, workspace.project, requirements, signal) : await workspace.execute(name, args);
-    if (name === 'engineering__prepare_review') workspace.reviewManifest = result as ReviewManifest;
+    if (name === 'engineering__prepare_review') {
+      workspace.reviewPackage = null;
+      workspace.reviewManifest = result as ReviewManifest;
+    }
     signal.throwIfAborted(); return { ok: true, result };
   } catch (error) {
     signal.throwIfAborted(); return { ok: false, error: error instanceof Error ? error.message : String(error) };

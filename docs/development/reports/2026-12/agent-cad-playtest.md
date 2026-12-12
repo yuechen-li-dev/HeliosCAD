@@ -2,6 +2,8 @@
 
 12 December 2026 · Windows desktop 0.2.0 · local design review
 
+See the [replay after the agent reliability changes](agent-reliability.md) for current results. This report records the baseline.
+
 **Fix the review handoff first.** I downloaded a sensor plate while looking at an unrelated bracket. The plate was valid, its hashes matched, and it was the wrong job. A second trap is that an agent can deliver a successful PDF export with no hole dimensions.
 
 ## What I set out to do
@@ -75,7 +77,7 @@ New-Item -ItemType Directory -Force $d | Out-Null
 & $a drawing generate $f --out-dir "$d/drawing" --json
 ```
 
-The last command should currently refuse with `drawing-definition-incomplete`. For a control, change both Counterbore type arguments to Shaft and remove the two counterbore fields and the variant-specific volume check. For the chamfer trial, use the original holes, omit the old volume check and add `EdgeFinish<Chamfer> rim { face: +Z; target: Boundary; distance: 1mm }` at the end of Modify.
+The last command should currently refuse with `drawing-definition-incomplete`. For a control, change both Counterbore type arguments to Shaft and remove the two counterbore fields, the variant-specific volume check and the new `Assert.Near Hole mounts_NE` check. For the chamfer trial, use the original holes, omit the old volume check and add `EdgeFinish<Chamfer> rim { face: +Z; target: Boundary; distance: 1mm }` at the end of Modify.
 
 The independent volume in mm³ is `L × 64 × 12 − π × (11² × 12 + 4 × (3.3² × 5.5 + 5.5² × 6.5))`. Change the length and expected volume together. The 0.001 mm³ check is a numerical verification allowance. It says nothing about machining tolerances.
 

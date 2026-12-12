@@ -62,6 +62,12 @@ export function holePreviewAdvice(issues: readonly Diagnostic[], error: string, 
       return `The blind hole reaches ${mm(depth)} mm including its drill tip, but this face has ${mm(stock)} mm of material. Reduce Blind depth or choose Through all.`;
     }
   }
+  if (has('BlindDrillToolCorridorAxialNoFloor'))
+    return 'The drill tip reaches the far surface. Reduce Blind depth or choose Through all.';
+  if (has('ComposeCounterboreDepthExceedsHost'))
+    return 'The recess reaches the far surface. Reduce Counterbore depth to leave room for the narrower shaft.';
+  if (has('ComposeCountersinkDepthExceedsHost'))
+    return 'The cone reaches the far surface. Reduce Countersink diameter or increase Countersink angle to leave room for the shaft.';
   if (has('BlindHoleBreakthrough')) return 'The blind hole reaches the far side. Reduce Blind depth to leave room for the drill tip, or choose Through all.';
   if (has('composite materialization is limited to circular shaft holes'))
     return 'To combine recessed and plain holes on this block, set their Face to +Z and End to Through all.';
