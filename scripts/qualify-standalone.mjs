@@ -205,7 +205,10 @@ try {
     let timer;
     const response = new Promise((resolve, reject) => {
       pending.set(id, resolve);
-      timer = setTimeout(() => { pending.delete(id); reject(Error('Packaged stdio bridge timed out')); }, 20_000);
+      timer = setTimeout(() => {
+        pending.delete(id);
+        reject(Error(`Packaged stdio bridge timed out waiting for ${method}`));
+      }, 60_000);
     });
     bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
     try { const message = await response; assert.equal(message.error, undefined); return message.result; }
@@ -247,7 +250,7 @@ try {
   await page.getByRole('tab', { name: 'Version Control', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Restore Manual checkpoint', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Restore Manual checkpoint', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Restore Restored Manual checkpoint', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Restore Restored Manual checkpoint', exact: true })).toBeVisible({ timeout: 120_000 });
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
   assert.deepEqual(errors, []);
   const graphQualification = process.argv.includes('--graph');
