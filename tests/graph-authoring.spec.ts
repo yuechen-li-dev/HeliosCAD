@@ -894,8 +894,21 @@ test('a keyed Pattern hole is named as a Selection and its entry rounded through
   await expect(actions.getByLabel('Selection name', { exact: true })).toHaveValue('leftBore');
   await actions.getByRole('button', { name: 'Name selection', exact: true }).click();
   await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
-  const named = (await saveSource(page, 'keyed-selection-named')).source;
-  expect(named).toMatch(/Pattern mounts over sites[^\n]*\n\s*}\n\s*Selection leftBore = mounts\.left\n/);
+  const saved = await saveSource(page, 'keyed-selection-named');
+  expect(saved.source.replaceAll('\r\n', '\n')).toMatch(/Pattern mounts over sites[^\n]*\n\s*}\n\s*Selection leftBore = mounts\.left\n/);
+
+  // Reopen from disk in a fresh workspace. Picking the wall must recover the name from source.
+  await page.reload();
+  await page.locator('header input[type=file]').setInputFiles(saved.path);
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  await expect(async () => {
+    await clickWorld(page, [13.2, 1.8, 7.4]);
+    await expect(actions).toContainText('Hole mounts.right', { timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(actions).not.toContainText('Selection leftBore');
 
   // The rebuilt model is framed again; pick once the view has settled.
   // The round is offered once a trial build of it succeeds; the panel then shows the radii it builds with.

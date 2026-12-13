@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 // marked where it is made. The dependency findings that predate this config are warnings, held at their count by
 // `npm run lint` (--max-warnings); lower the count as they are fixed.
 export default tseslint.config(
-  { ignores: ['dist/**', 'artifacts/**', 'test-results/**', 'playwright-report/**', 'node_modules/**'] },
+  { ignores: ['.cache/**', 'dist/**', 'artifacts/**', 'test-results/**', 'playwright-report/**', 'node_modules/**'] },
   {
     files: ['src/**/*.{ts,tsx}', 'tests/**/*.ts'],
     languageOptions: { parser: tseslint.parser },
