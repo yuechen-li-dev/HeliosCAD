@@ -26,9 +26,20 @@ export function holePlacementProblem(frame: PlanarFaceSupport, center: readonly 
   return 'Move Center X or Y farther inside the face, or reduce the diameter to keep positive edge clearance.';
 }
 
-const sideBlind = 'This face supports through holes only. Choose Through all to keep this location, or use the top of a block for a blind hole.';
-export function holeEndProblem(selector: string, end: string): string {
-  return selector.includes('.Side(') && /^Blind\s*\(/i.test(end) ? sideBlind : '';
+// Use the kernel's local wall interval. Round down so the limit can be
+// typed back into the depth field without losing the minimum floor.
+export function sideDrillLimit(issues: readonly Diagnostic[], error = '') {
+  for (const message of [error, ...issues.flatMap(item => [item.message, item.details ?? ''])]) {
+    const match = /hostInterval=\[([\d.e+-]+),\s*([\d.e+-]+)\];\s*tipLength=([\d.e+-]+);\s*maxShaftDepth=([\d.e+-]+)/i.exec(message);
+    if (!match) continue;
+    const stock = Number(match[2]) - Number(match[1]), tip = Number(match[3]), max = Number(match[4]);
+    if (![stock, tip, max].every(Number.isFinite) || stock <= 0 || tip <= 0) continue;
+    const limit = Math.floor(max * 1000) / 1000;
+    const step = limit >= 1 ? 1 : limit >= .1 ? 10 : 100;
+    return { stock: Number(stock.toFixed(3)), tip: Number(tip.toFixed(3)), limit,
+      preset: limit >= .01 ? Math.floor(limit * step) / step : null };
+  }
+  return null;
 }
 
 const perforationAdvice = [
@@ -53,6 +64,13 @@ export function holePreviewAdvice(issues: readonly Diagnostic[], error: string, 
   const recessDepth = messages.map(message => /recess-depth-must-leave-at-least-0\.01mm-of-shaft:\s*(.+)/.exec(message)?.[1]).find(Boolean);
   if (recessDepth) return recessDepth.replace('CounterboreDepth', 'Counterbore depth')
     .replace('CountersinkDiameter', 'Countersink diameter').replace('CountersinkAngle', 'Countersink angle');
+  const drill = sideDrillLimit(issues, error);
+  if (drill) {
+    const action = drill.preset === null ? 'Reduce Diameter or choose Through all.'
+      : 'Set Blind depth to ' + drill.limit + ' mm or less, reduce Diameter, or choose Through all.';
+    return 'This wall is ' + drill.stock + ' mm thick. The drill point adds ' + drill.tip + ' mm beyond the full diameter. ' + action;
+  }
+  if (has('blind-shaft-invalid')) return 'Set Blind depth to at least 0.01 mm of full-diameter shaft.';
   const breakthrough = messages.map(message => /BlindHoleBreakthrough:.*?totalDepth=([\d.e+-]+);\s*hostInterval=\[([\d.e+-]+),\s*([\d.e+-]+)\]/i.exec(message)).find(Boolean);
   if (breakthrough) {
     const depth = Number(breakthrough[1]);
@@ -82,9 +100,9 @@ export function holePreviewAdvice(issues: readonly Diagnostic[], error: string, 
   if (has('invalid-shaft-or-recess-diameter')) return 'Set Diameter to at least 0.02 mm. For a recess, set its diameter at least 0.02 mm larger than Diameter.';
   if (has('countersink-angle-must-be-between-0-and-180deg')) return 'Set Countersink angle between 0° and 180°.';
   if (has('compose-face-hole-contract'))
-    return 'Use a positive Diameter and choose Through all for this face. For a blind hole, click the top of a block.';
+    return 'Use a positive Diameter. For a blind hole on this face, choose a plain shaft. Recessed holes need Through all.';
   if (has('compose-hole-unsupported-variant-or-end'))
-    return 'Place a recessed through hole on a flat face with material behind it. Use the top of a block for a blind hole.';
+    return 'For a recessed hole on this face, choose Through all. Use a plain hole for a blind shaft.';
   if (has('between openings.')) return 'Move the hole away from the other opening or reduce the larger diameter. Leave at least 0.01 mm between openings.';
   if (has('clearance from the outer boundary or finish band')) return 'Move the hole inward or reduce the larger diameter to leave clearance from the rim.';
   if (has('existing-hole-envelope-clearance')) return 'The cut runs into an existing hole. Move the center away or reduce the diameter.';

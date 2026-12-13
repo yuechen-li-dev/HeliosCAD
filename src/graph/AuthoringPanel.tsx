@@ -10,7 +10,7 @@ import { jointOperations, type AssemblyGraph, type AssemblyEnd } from './assembl
 import { constrainCenter, localPoint, worldPoint, type PlacementActions, type PlacementGuide } from '../viewport/featurePlacement';
 import { geometryOnly, importedFinishPrerequisites, type ImportedFinishTarget } from './importedEdgeFinish';
 import { edgePreviewAdvice, pickedRimFace, importedFinishAdvice } from './edgePreviewAdvice';
-import { holeEndProblem, holeFieldLabel, holePlacementProblem, holePreviewAdvice, isHoleTool } from './holeAuthoring';
+import { holeFieldLabel, holePlacementProblem, holePreviewAdvice, isHoleTool, sideDrillLimit } from './holeAuthoring';
 
 export type AuthoringAction = { kind: 'base' | 'patternEditor' | 'pattern' | 'extrude' | 'pocket' | 'placement' | 'mate'; item?: never; baseId?: string }
   | { kind: 'feature'; item: PaletteItem; edge?: SelectionDescription; importedFinish?: ImportedFinishTarget;
@@ -155,7 +155,10 @@ export function AuthoringPanel(props: Props) {
     : support?.support ? holePlacementProblem(support.support, coordinates, diameter) : '';
   const checkProblem = verify && !(Number.isFinite(Number(tolerance)) && Number(tolerance) > 0)
     ? 'Use a positive check tolerance in mm.' : '';
-  const placementError = centerProblem || checkProblem || (support?.selector ? holeEndProblem(support.selector, holeEnd) : '');
+  const sideBlind = support?.selector?.includes('.Side(') && /^Blind\s*\(/i.test(holeEnd);
+  const [fittedDepth, setFittedDepth] = useState<number | null>(null);
+  const placementError = centerProblem || checkProblem || (sideBlind && recessedHole
+    ? 'Recessed holes on this face need Through all. Choose Blind hole for a plain shaft.' : '');
   const generation = useRef(0), preview = useRef<ModelSession | null>(null);
   const show = useRef(props.onPreview); show.current = props.onPreview;
   const release = () => {
@@ -307,6 +310,24 @@ export function AuthoringPanel(props: Props) {
       }
     }
   };
+  const applyBlindDepth = (depth: number) => {
+    const end = draftNode?.fields.find(f => f.name.toLowerCase() === 'end');
+    if (!end) return false;
+    const text = editedDraft([{ field: end.name, value: 'Blind(' + depth + 'mm)' }]);
+    invalidate();
+    setFittedDepth(depth);
+    if (text === draft) {
+      setDraftReset(n => n + 1);
+      setPlacementEpoch(n => n + 1);
+    } else setDraft(text);
+    return true;
+  };
+  // Only fit an untouched preset. Preserve any typed depth, including 5 mm.
+  const fitBlindPreset = (issues: readonly Diagnostic[], message = '') => {
+    if (!sideBlind || featureKind !== 'hole-blind' || placementEpoch !== 0 || fittedDepth !== null) return false;
+    const preset = sideDrillLimit(issues, message)?.preset;
+    return !!preset && applyBlindDepth(preset);
+  };
   const runPreview = async () => {
     invalidate();
     if ((singleEdge || namedTarget) && draftNode && fieldDraft.current) {
@@ -328,12 +349,15 @@ export function AuthoringPanel(props: Props) {
       if (ticket !== generation.current) { if (result.model) await result.model.dispose(); return; }
       setDiagnostics(result.diagnostics);
       if (!result.model || result.diagnostics.some(d => d.severity === 'error')) {
-        if (result.model) await result.model.dispose(); setState('failed'); return;
+        if (result.model) await result.model.dispose();
+        if (ticket !== generation.current || fitBlindPreset(result.diagnostics)) return;
+        setState('failed'); return;
       }
       preview.current = result.model; show.current(result.model); setPrepared(edit); setState('previewed');
     } catch (reason) { if (ticket === generation.current) {
       const message = reason instanceof Error ? reason.message : String(reason);
       const details = reason && typeof reason === 'object' && 'details' in reason && typeof reason.details === 'string' ? reason.details : '';
+      if (fitBlindPreset([], message + '\n' + details)) return;
       setError(details && details !== message ? `${message} ${details}` : message); setState('failed');
     } }
   };
@@ -367,6 +391,7 @@ export function AuthoringPanel(props: Props) {
   // The generic EdgeFinish schema lists axis selectors. Extrusion caps also bind by name.
   const fieldSchema = rimBody?.kind === 'Extrude' && draftSchema ? { ...draftSchema, fields: draftSchema.fields.map(field =>
     field.name.toLowerCase() === 'face' ? { ...field, choices: ['Top', 'Bottom'] } : field) } : draftSchema;
+  const suggestedDepth = sideBlind && !placementError ? sideDrillLimit(previewIssues, error)?.preset : null;
   const holeAdvice = featureKind && (interactiveHole || perforation) ? holePreviewAdvice(previewIssues, error, featureKind) : null;
   const importedAdvice = importedFinish && (featureKind === 'fillet' || featureKind === 'chamfer')
     ? importedFinishAdvice(previewIssues, error, featureKind, importedFinish.topology) : null;
@@ -408,7 +433,7 @@ export function AuthoringPanel(props: Props) {
           ? modes.includes('center')
             ? 'Centered coordinates stay locked. Choose Absolute position to move them freely.'
             : 'Drag the gold ring or enter the position below. Shift-drag or right-drag moves the camera.'
-          : featureKind === 'hole-blind' ? 'Click the top of a block to place the blind hole, or enter the face and center below.'
+          : featureKind === 'hole-blind' ? 'Click a flat face to place the blind hole. Blind depth measures the full-diameter shaft.'
           : 'Click a flat face to place the hole, or enter the face and center below.'}</p>}
         {support ? <section aria-label="Face placement">
           <div className="placement-heading"><strong>Selected face · local coordinates</strong>
@@ -439,6 +464,10 @@ export function AuthoringPanel(props: Props) {
             </div>;
           })}
           {axes.length > 0 && !centerProblem && <code className="hole-expression">{centerSource}</code>}
+          {sideBlind && !recessedHole && <small>
+            {fittedDepth !== null && placementEpoch === 0 && 'Starting depth adjusted to ' + fittedDepth + ' mm. '}
+            Blind depth excludes the 118° drill point.
+          </small>}
           {through && <><label className="hole-check"><input type="checkbox" checked={checkHole}
             onChange={e => { invalidate(); setCheckHole(e.target.checked); }} />Check center and diameter on rebuild</label>
             {checkHole && <><label>Check tolerance (mm)<input aria-label="Check tolerance" type="number" step="any"
@@ -506,6 +535,7 @@ export function AuthoringPanel(props: Props) {
       {failed ? <div role="alert">
         <strong>Preview refused · source unchanged</strong>
         <p>{refusal}</p>
+        {suggestedDepth && <button onClick={() => applyBlindDepth(suggestedDepth)}>Use {suggestedDepth} mm depth</button>}
         {(error || previewIssues.length > 0) && <details><summary>Technical details</summary>
           {error && <p>{error}</p>}
           {previewIssues.map((d, i) => <p key={i}><b>{d.code}</b> · {d.message}{d.source && <small>{d.source.source}:{d.source.line}:{d.source.column} (preview source)</small>}</p>)}

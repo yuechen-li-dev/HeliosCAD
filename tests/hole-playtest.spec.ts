@@ -103,7 +103,7 @@ for (const item of holeCases) {
   });
 }
 
-test('a blind hole on the bracket explains how to keep its location and finish as a through hole', async ({ page }) => {
+test('a blind hole on the bracket fits the initial depth and preserves explicit edits', async ({ page }, testInfo) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Simple bracket', exact: true }).click();
   await ready(page);
@@ -111,16 +111,58 @@ test('a blind hole on the bracket explains how to keep its location and finish a
   await inspector(page).getByRole('button', { name: 'Blind hole…', exact: true }).click();
   await expect(field(page, 'Blind depth')).toBeVisible();
   await clickWorld(page, [16, -10, 3]);
-  await expect(advice(page)).toContainText('Choose Through all to keep this location');
+  await expect(field(page, 'Blind depth')).toHaveValue('1', { timeout: 12_000 });
+  await expect(authoring(page).getByRole('status')).toContainText('Preview ready');
+  await expect(authoring(page)).toContainText('Starting depth adjusted');
+  await field(page, 'Blind depth').fill('5');
+  await expect(advice(page)).toContainText('This wall is 3 mm thick', { timeout: 10_000 });
+  await expect(advice(page)).toContainText('1.187 mm or less');
+  await expect(field(page, 'Blind depth')).toHaveValue('5');
   await expect(apply(page)).toBeDisabled();
   await field(page, 'Center X').fill('13');
   await field(page, 'Center Y').fill('10');
   await field(page, 'End').selectOption('ThroughAll');
+  await expect(authoring(page).getByRole('status')).toContainText('Preview ready');
+  await field(page, 'End').selectOption('Blind');
+  await field(page, 'Blind depth').fill('1.1');
+  await expect(authoring(page).getByRole('status')).toContainText('Preview ready');
+  await page.screenshot({ path: testInfo.outputPath('blind-preview.png') });
   await commit(page);
   const edited = await source(page);
   expect(edited).toContain('.Side(');
   expect(edited).toContain('Point2(13mm, 10mm)');
-  expect(edited).toContain('ThroughAll');
+  expect(edited).toContain('Blind(1.1mm)');
+  await page.getByRole('button', { name: 'Export ▾', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download selected format', exact: true }).click();
+  const path = testInfo.outputPath('blind-bracket.step');
+  await (await download).saveAs(path);
+  const step = await readFile(path, 'utf8');
+  expect(step.match(/CYLINDRICAL_SURFACE\(/g)).toHaveLength(1);
+  expect(step.match(/CONICAL_SURFACE\(/g)).toHaveLength(1);
+});
+
+test('switching to Blind on the upright offers a fitting depth without losing the chosen location', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Simple bracket', exact: true }).click();
+  await ready(page);
+  await inspector(page).getByRole('button', { name: 'Add hole…', exact: true }).click();
+  await clickWorld(page, [3, -10, 24]);
+  await field(page, 'X placement').selectOption('center');
+  await field(page, 'Center Y').fill('21');
+  await field(page, 'Diameter').fill('5');
+  await field(page, 'End').selectOption('Blind');
+  await expect(advice(page)).toContainText('This wall is 3 mm thick');
+  await expect(apply(page)).toBeDisabled();
+  await authoring(page).getByRole('button', { name: 'Use 1 mm depth' }).click();
+  await expect(field(page, 'Blind depth')).toHaveValue('1');
+  await expect(authoring(page).getByRole('status')).toContainText('Preview ready');
+  await page.screenshot({ path: testInfo.outputPath('upright-preview.png') });
+  await commit(page);
+  const edited = await source(page);
+  expect(edited).toContain('Point2(width / 2, 21mm)');
+  expect(edited).toContain('Blind(1mm)');
+  expect(edited).toMatch(/Diameter:\s*5mm/i);
 });
 
 for (const keepTip of [true, false]) test(keepTip
