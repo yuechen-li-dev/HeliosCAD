@@ -70,7 +70,6 @@ jobs:
         with:
           path: |
             Aetheris/Aetheris.Web.Runtime/sdk/dist
-            Aetheris/artifacts/local/helios-sdk/aetheris-cad-2.0.0.tgz
           key: helios-sdk-${{ steps.sources.outputs.aetheris }}-net${{ steps.dotnet.outputs.version }}-win
       - name: Build production browser SDK
         working-directory: Aetheris
@@ -80,8 +79,6 @@ jobs:
           dotnet workload install wasm-tools --skip-manifest-update
           if ('${{ steps.sdk.outputs.cache-hit }}' -ne 'true') {
             node Aetheris.Web.Runtime/sdk/scripts/build.mjs --production
-            New-Item -ItemType Directory -Force artifacts/local/helios-sdk | Out-Null
-            npm pack ./Aetheris.Web.Runtime/sdk --pack-destination artifacts/local/helios-sdk
           } else {
             dotnet restore Aetheris.Web.Runtime/Aetheris.Web.Runtime.csproj
           }
@@ -90,7 +87,6 @@ jobs:
         with:
           path: |
             Aetheris/Aetheris.Web.Runtime/sdk/dist
-            Aetheris/artifacts/local/helios-sdk/aetheris-cad-2.0.0.tgz
           key: ${{ steps.sdk.outputs.cache-primary-key }}
       - name: Install the pinned source-built SDK and qualify application
         working-directory: HeliosCAD
@@ -173,8 +169,6 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          New-Item -ItemType Directory -Force ../Aetheris/artifacts/local/helios-sdk | Out-Null
-          Copy-Item artifacts/local/qualified-frontend/aetheris-cad-2.0.0.tgz ../Aetheris/artifacts/local/helios-sdk/
           npm ci
           # Release browser suites import TelosCamera while collecting graph tests.
           # The frontend artifact supplies browser assets, not this Node test helper.

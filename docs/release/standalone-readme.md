@@ -1,4 +1,4 @@
-# Aetheris Helios 0.2.0
+# Aetheris Helios 0.2.1
 
 Helios is a CAD workspace for building parametric parts and assemblies with the
 Aetheris kernel. Edit Firmament source or use the node graph, inspect the result
