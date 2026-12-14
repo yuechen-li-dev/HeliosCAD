@@ -64,10 +64,12 @@ Assembly Planetary {
         </Assembly>
     </Assembly>
     Anchor: Planetary.Core.RingPort;
-    Interface<Gear> SunEast { A: Planetary.East.Teeth; B: Planetary.Core.SunPort; }
-    Interface<Gear> RingEast { A: Planetary.East.Teeth; B: Planetary.Core.RingPort; }
-    Interface<Gear> SunNorthWest { A: Planetary.NorthWest.Teeth; B: Planetary.Core.SunPort; }
-    Interface<Gear> RingNorthWest { A: Planetary.NorthWest.Teeth; B: Planetary.Core.RingPort; }
-    Interface<Gear> SunSouthWest { A: Planetary.SouthWest.Teeth; B: Planetary.Core.SunPort; }
-    Interface<Gear> RingSouthWest { A: Planetary.SouthWest.Teeth; B: Planetary.Core.RingPort; }
+    // Assert centered engagement on each placed mesh. Change Satellite Phase
+    // from 10deg to 0deg to see all six assertions catch tooth-on-tooth contact.
+    Interface<Gear> SunEast { A: Planetary.East.Teeth; B: Planetary.Core.SunPort; EngagementPhase: 0deg; }
+    Interface<Gear> RingEast { A: Planetary.East.Teeth; B: Planetary.Core.RingPort; EngagementPhase: 0deg; }
+    Interface<Gear> SunNorthWest { A: Planetary.NorthWest.Teeth; B: Planetary.Core.SunPort; EngagementPhase: 0deg; }
+    Interface<Gear> RingNorthWest { A: Planetary.NorthWest.Teeth; B: Planetary.Core.RingPort; EngagementPhase: 0deg; }
+    Interface<Gear> SunSouthWest { A: Planetary.SouthWest.Teeth; B: Planetary.Core.SunPort; EngagementPhase: 0deg; }
+    Interface<Gear> RingSouthWest { A: Planetary.SouthWest.Teeth; B: Planetary.Core.RingPort; EngagementPhase: 0deg; }
 }

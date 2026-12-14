@@ -43,7 +43,28 @@ tooth pitches at 120°. The checker uses a 0.000001 mm³ overlap threshold.
 Sampling can miss interference between positions and cannot establish
 continuous motion, backlash under load or manufacturability.
 
-## Three faults to try separately
+## Engagement assertions
+
+The six gallery interfaces now declare `EngagementPhase: 0deg`. On the updated
+Aetheris compiler this makes the half-tooth fault below a build error on
+every mesh. The original 2.1.0 runtime accepts the field but does not enforce
+it for spur gears. Use the independent STEP checker on that version.
+The updated compiler also includes the full pin and ring in the instance
+bounds and labels their conservative envelopes.
+
+I checked both variants in the CLI and Chrome using a local production
+WASM build. With the planets at 0°, all six meshes reported a 10° correction
+to the planet. STEP export failed without creating a file. At 10°, each
+mesh had zero residual. Both STEP exports matched their respective original
+files byte for byte. The east pin spans X = 34…50 and Y = −8…8 mm. The
+ring spans −69…69 mm in both directions.
+
+The valid assembly can still hit the five-second display budget under
+CPU load. One Chrome run reached annulus face 217 during trim sampling
+before timing out. A repeat on the idle machine opened in 7.1 seconds
+overall. The engagement check runs before display tessellation.
+
+## Original fault observations
 
 Copy both source documents together and edit the copy. These observations
 use Aetheris 2.1.0 at `4e94334a`.
