@@ -43,9 +43,17 @@ project. All three keep exports on the original kernel path.
 node scripts/benchmark-planetary.mjs 3
 node scripts/benchmark-planetary.mjs 3 --aot
 node scripts/benchmark-planetary.mjs 9 --aot --telos
+node scripts/benchmark-planetary.mjs 9 --aot --telos --profile
 ```
 
-Use Chrome and the installed SDK. Both AOT commands require the production
+Add `--profile` to log kernel time per definition, warm phase medians and
+allocated bytes for assembly meshing. Phase times include child work.
+The cold run hashes positions, normals, triangle indices, face ranges
+and picking edges after drawing. Compare these hashes for the same
+backend across revisions. Reading the arrays materializes CPU copies
+in resident mode, so timed runs skip that step.
+
+Use Chrome and the installed SDK. All AOT commands require the production
 SDK build. Each mode starts a separate worker, checks the first model for
 closed seams and winding, then times fresh model sessions in rotating order.
 Compare warm medians for total compile time and meshing. The GPU timestamp

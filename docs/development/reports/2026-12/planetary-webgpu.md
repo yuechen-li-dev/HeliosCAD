@@ -2,7 +2,37 @@
 
 Use the shared extrusion plan when comparing compute backends. It removes more work than the GPU can accelerate on this assembly. Keep the experiment opt-in until a broader set of profiles is qualified.
 
-## Direct Telos rendering
+## Kernel profile and speedup
+
+Aetheris `2b97de02` reduced median planetary mesh preparation by 78%. The carrier alone accounted for about 755 ms of the improvement. Gear cap triangulation took about 6 ms before optimization, so the triangulator stayed unchanged.
+
+The comparison used Chrome 158 and two production AOT workers on the same machine. Both used the CPU extrusion plan and phase tracing. The baseline was `2e10b3ec` with timing probes added. One build warmed each worker, then nine fresh sessions per worker alternated build order. Times below are independent medians in milliseconds. The total includes compilation and worker transport through receipt of a usable model.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Total | 1,617.8 | 557.7 |
+| Mesh including SDK expansion | 1,355.6 | 292.8 |
+| Carrier | 931.4 | 176.2 |
+| Annulus | 217.7 | 32.3 |
+| Shoulder pin | 79.5 | 60.7 |
+| Sun | 75.9 | 15.9 |
+| Satellite, shared by three occurrences | 49.5 | 12.3 |
+
+Mesh times ranged from 1,328.5–1,454.1 ms before and 286.6–371.8 ms after. Managed allocations during display meshing fell from 61.6 MB to 39.3 MB. The independent assembly compile phase took 242.6 ms after the change.
+
+| Phase across definitions | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | --- |
+| Feature bands | 392.7 | 41.9 | Compare squared clearances and resume guide refinement at the split chord. |
+| Conforming triangles to shared boundaries | 351.4 | 3.9 | Search sorted samples in the bridge bounds before testing collinearity. |
+| Planar loop classification | 289.0 | 3.6 | Sweep segment bounds before testing intersections. |
+
+Planar cell merging now joins the two neighbors at the known shared edge. Display validation still checks closure and winding and skips the export hash and crease set on its temporary mesh. The five CPU mesh digests matched across builds, including positions, normals, indices, face ranges and edge metadata.
+
+Run `node scripts/benchmark-planetary.mjs 9 --aot --telos --profile` to inspect per-definition medians and inclusive phase times. Omit `--profile` to time the viewer without tracing. The latter gave 533.2 ms for CPU, 544.2 ms for WebGPU with readback and 538.6 ms for resident WebGPU through the first shaded frame. The resident path took 5.2 ms for preparation and drawing alone. Most of the time still goes to the assembly compiler and kernel. A separate three-run check of the default kernel without the extrusion plan took 790.4 ms for meshing and 1,035.7 ms total through worker return.
+
+The production Helios UI on fresh pages reported 1.53–1.59 s to build in resident mode, with a forced shader failure and with WebGPU unavailable. All three downloaded GLBs matched the previous export byte for byte. The misaligned fixture still produced six gear engagement problems. Fresh-page timings include cold work and should be kept separate from warm benchmark runs.
+
+## Direct Telos rendering before the kernel changes
 
 Run `node scripts/benchmark-planetary.mjs 9 --aot --telos` with the Aetheris SDK and Telos from `2e10b3ec`. In Helios, load the planetary project at `/local?tessellation=resident`. The default stays unchanged.
 

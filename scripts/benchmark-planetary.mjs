@@ -11,6 +11,7 @@ const docs = Object.fromEntries(
 );
 // Serve the installed SDK exactly as built. No source or user files leave localhost.
 const root = resolve('node_modules/@aetheris/cad/dist');
+const profile = process.argv.includes('--profile');
 const telos = process.argv.includes('--telos');
 const runtimeDir = process.argv.includes('--aot') ? 'runtime-aot' : 'runtime';
 const iterations = Number(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 3);
@@ -61,11 +62,11 @@ let browser;
 try {
   browser = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu'] });
   const page = await browser.newPage();
-  page.on('console', (m) => console.log(m.text().slice(0, 500)));
+  page.on('console', (m) => console.log(m.text()));
   await page.goto('http://127.0.0.1:' + server.address().port);
   console.log(JSON.stringify({ runtimeDir, iterations, browser: browser.version() }));
   await page.evaluate(
-    async ({ docs, iterations, telos }) => {
+    async ({ docs, iterations, telos, profile }) => {
       const modes = telos ? ['cpu', 'webgpu', 'resident'] : ['kernel', 'cpu', 'webgpu'];
       const { Aetheris } = await import('/index.js');
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
@@ -165,7 +166,8 @@ try {
         const pickStart = performance.now();
         const hit = host.picker.pick(pixel);
         const firstPick = performance.now() - pickStart;
-        if (!hit?.occurrenceId.endsWith('.East.Wheel') || hit.faceId == null) throw Error('East wheel pick failed');
+        if (!hit?.occurrenceId.endsWith('.East.Wheel') || hit.faceId == null)
+          throw Error('East wheel pick failed');
         const identity = JSON.stringify([hit.occurrenceId, hit.faceId, hit.triangleIndex]);
         referencePick ??= identity;
         if (identity !== referencePick) throw Error('Changed pick ' + identity);
@@ -183,7 +185,8 @@ try {
         if (resident && !cold && !defs.some((d) => !d.residentPrism.expanded))
           throw Error('Picking one wheel expanded the entire assembly');
         host.setScene({ meshes: [], fields: [], lines: [] });
-        if (host.geometry.size || host.metrics.residentDefinitions) throw Error('Retained abandoned geometry');
+        if (host.geometry.size || host.metrics.residentDefinitions)
+          throw Error('Retained abandoned geometry');
         const prepareAndDraw = model.timings.prism.totalMilliseconds + (end - begin);
         return {
           submit: submit - begin,
@@ -202,12 +205,14 @@ try {
           tessellation: mode === 'kernel' ? undefined : mode
         });
       const rows = [];
+      const cpuHashes = new Map();
       // Each worker pays one cold build. Rotate the order on subsequent fresh model sessions.
       for (let i = 0; i <= iterations; i++)
         for (const mode of [...modes.slice(i % 3), ...modes.slice(0, i % 3)]) {
           const start = performance.now();
           const { model, diagnostics } = await sessions[mode].compile(docs['stage.firmasm'], {
             sourceName: 'stage.firmasm',
+            performance: profile,
             projectDocuments: docs
           });
           const ms = performance.now() - start;
@@ -222,6 +227,40 @@ try {
             ...t.prism
           };
           console.log(JSON.stringify(row));
+          if (profile) {
+            let definition = 0;
+            const phases = {};
+            for (const sample of t.profile.phases) {
+              if (!sample.name.startsWith('mesh.') && !sample.name.startsWith('web.assembly')) continue;
+              const name =
+                sample.name === 'mesh.definition'
+                  ? sample.name + '.' + model.mesh.definitions[definition++].identity
+                  : sample.name;
+              phases[name] = (phases[name] ?? 0) + sample.inclusiveMilliseconds;
+              if (name === 'web.assembly-display-mesh') phases.meshAllocatedBytes = sample.allocatedBytes;
+            }
+            if (definition !== model.mesh.definitions.length)
+              throw Error('Missing definition timings. Rebuild the Aetheris SDK with mesh profiling.');
+            row.phases = phases;
+            console.log(JSON.stringify({ mode, i, phases }));
+            // Hash after timing and drawing. Accessing arrays requests CPU proxies in resident mode.
+            if (i === 0) {
+              for (const d of model.mesh.definitions) {
+                const data = new Blob([
+                  d.positions,
+                  d.normals,
+                  d.indices,
+                  JSON.stringify([d.ranges, d.edges])
+                ]);
+                const hash = await crypto.subtle.digest('SHA-256', await data.arrayBuffer());
+                const meshHash = new Uint8Array(hash).toHex();
+                console.log(JSON.stringify({ mode, id: d.id, meshHash }));
+                if (mode === 'cpu') cpuHashes.set(d.id, meshHash);
+                if (mode === 'resident' && cpuHashes.get(d.id) !== meshHash)
+                  throw Error('Changed CPU proxy or topology metadata ' + d.id);
+              }
+            }
+          }
           rows.push(row);
           if (mode !== 'kernel' && t.prism?.definitions !== 3) throw Error('Missing planned wheels');
           if (
@@ -277,13 +316,19 @@ try {
           await model.dispose();
         }
       for (const mode of modes) {
-        const median = (k) => {
-          const a = rows
-            .filter((r) => r.mode === mode && r.i)
-            .map((r) => r[k])
-            .sort((x, y) => x - y);
-          return a[Math.floor(a.length / 2)];
+        const warm = rows.filter((r) => r.mode === mode && r.i);
+        const median = (k, samples = warm) => {
+          const a = samples.map((r) => r[k]).sort((x, y) => x - y);
+          if (a[0] === undefined) return undefined;
+          const mid = Math.floor(a.length / 2);
+          return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
         };
+        if (profile) {
+          const samples = warm.map((r) => r.phases);
+          const medianPhases = {};
+          for (const key of Object.keys(samples[0])) medianPhases[key] = median(key, samples);
+          console.log(JSON.stringify({ mode, medianPhases }));
+        }
         console.log(
           JSON.stringify({
             mode,
@@ -306,7 +351,7 @@ try {
       }
       host?.dispose();
     },
-    { docs, iterations, telos }
+    { docs, iterations, telos, profile }
   );
 } finally {
   await browser?.close();
