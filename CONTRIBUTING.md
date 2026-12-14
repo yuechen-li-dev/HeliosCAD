@@ -30,6 +30,59 @@ local directory link, so rebuilding it updates the runtime in place. Use the
 fast interpreted SDK for iteration; `sdk:install:production` builds the AOT SDK.
 Keep `package-lock.json` and the SDK directory dependencies intact.
 
+## Compare the planetary preview paths
+
+The experiment requires an Aetheris SDK with the prism planner. Build that
+checkout before running the benchmark. The standalone release pin predates
+the experiment. The editor keeps the standard mesh by default. Open
+`/local?tessellation=cpu`, `/local?tessellation=webgpu` (worker readback),
+or `/local?tessellation=resident` (direct Telos draw) and load the planetary
+project. All three keep exports on the original kernel path.
+
+```powershell
+node scripts/benchmark-planetary.mjs 3
+node scripts/benchmark-planetary.mjs 3 --aot
+node scripts/benchmark-planetary.mjs 9 --aot --telos
+node scripts/benchmark-planetary.mjs 9 --aot --telos --profile
+```
+
+To benchmark edits on one live model, use either of these commands.
+
+```powershell
+node scripts/benchmark-planetary.mjs 9 --aot --edits
+node scripts/benchmark-planetary.mjs 9 --aot --edits --telos --profile
+```
+
+The first runs the default kernel. The second keeps a resident Telos scene
+alive and checks compute dispatches and mesh preparation counts. Both
+alternate the sun bore between 14 and 16 mm, rebuild identical inputs,
+reject a phase error, recover, change carrier depth and resize the plate
+in the included file. They fail on unexpected definition replacements.
+The medians cover the bore edits and unchanged rebuilds separately.
+
+For the fresh-session benchmarks, add `--profile` to log kernel time per definition, warm phase medians and
+allocated bytes for assembly meshing. Phase times include child work.
+The cold run hashes positions, normals, triangle indices, face ranges
+and picking edges after drawing. Compare these hashes for the same
+backend across revisions. Reading the arrays materializes CPU copies
+in resident mode, so timed runs skip that step.
+
+Use Chrome and the installed SDK. All AOT commands require the production
+SDK build. Each fresh-session mode starts a separate worker, checks the first model for
+closed seams and winding, then times fresh model sessions in rotating order.
+Compare warm medians for total compile time and meshing. The GPU timestamp
+covers the compute pass only. Dispatch and readback include data transfer.
+For the GPU contribution compare the two prism modes with each other. Both
+reuse the same cap triangulation, unlike the original kernel baseline.
+
+The `--telos` comparison requires hardware WebGPU and a matching Telos build.
+It compares the three prism modes through a shaded frame and a first pick.
+The cold check copies the actual Telos storage buffers for comparison and
+checks a grid of face picks. Timed resident frames never copy them back.
+`firstFrame` includes compilation, worker transfer and the GPU queue fence.
+`prepareAndDraw` sums SDK prism work and the time from scene submission to
+that fence, excluding compiler work, worker transfer and scene conversion.
+
 ## Package a Claude artifact
 
 After linking the sibling SDK, run `npm run build:artifact`. The command writes

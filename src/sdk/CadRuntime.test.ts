@@ -7,6 +7,15 @@ import { WebSdkCadRuntime } from './CadRuntime';
 const cad = () => ({ info: vi.fn(async () => ({ packageVersion: 'test' })), compile: vi.fn(), terminate: vi.fn(), language: { outline: vi.fn() } });
 describe('workspace runtime ownership', () => {
   beforeEach(() => create.mockReset());
+  it.each(['cpu', 'webgpu'])('passes the %s preview option to the geometry worker', async mode => {
+    vi.stubGlobal('location', { search: '?tessellation=' + mode });
+    const runtime = new WebSdkCadRuntime();
+    create.mockResolvedValue(cad());
+    try {
+      await runtime.initialize();
+      expect(create).toHaveBeenCalledWith({ worker: true, tessellation: mode });
+    } finally { vi.unstubAllGlobals(); await runtime.dispose(); }
+  });
   it('runs language intelligence in an isolated worker', async () => {
     const engine = cad(); create.mockResolvedValue(engine);
     const runtime = new WebSdkCadRuntime(); await runtime.outline('source', 'part.firmament', '1');

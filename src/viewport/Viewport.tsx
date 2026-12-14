@@ -333,14 +333,9 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
           if (targeted(range.faceId, mesh.identity.occurrenceId)) {
             meshes.push({
               ...mesh,
-              definition: {
-                ...mesh.definition,
-                id: mesh.definition.id + ":selection:" + range.faceId,
-                indices: Array.from(mesh.definition.indices).slice(
-                  range.startTriangle * 3,
-                  (range.startTriangle + range.triangleCount) * 3,
-                ),
-              },
+              triangleRange: range,
+              identity: { ...mesh.identity, overlayId: "selection:" + range.faceId },
+              pickable: false,
               selected: true,
               overlay: true,
             });
@@ -351,8 +346,8 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
       for (const mesh of scene.meshes)
         for (const range of mesh.definition.ranges ?? [])
           if (value.candidateFaces.has(String(range.faceId)) && !targeted(range.faceId, mesh.identity.occurrenceId))
-            meshes.push({ ...mesh, definition: { ...mesh.definition, id: mesh.definition.id + ":candidate:" + range.faceId,
-              indices: Array.from(mesh.definition.indices).slice(range.startTriangle * 3, (range.startTriangle + range.triangleCount) * 3) },
+            meshes.push({ ...mesh, triangleRange: range, pickable: false,
+              identity: { ...mesh.identity, overlayId: "candidate:" + range.faceId },
               hovered: true, overlay: true });
     const lines = scene.lines.map((line) => {
       const finishable = finishLit(value.finishHighlight, line.identity.edgeId);
@@ -500,7 +495,9 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     element.addEventListener("click", click);
     element.addEventListener("pointermove", move);
     element.addEventListener("pointerleave", move);
-    void TelosHost.create(element, setDiagnostic, initialization.signal)
+    void TelosHost.create(element, setDiagnostic, initialization.signal, {
+      residentPrisms: new URLSearchParams(globalThis.location.search).get("tessellation") === "resident",
+    })
       .then((current) => {
         if (disposed) {
           current.dispose();
