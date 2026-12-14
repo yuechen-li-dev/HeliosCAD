@@ -67,6 +67,7 @@ import { saveFile } from '../platform/saveFile';
 import { artifactBuild, buildStamp, claudeEdition } from '../platform/target';
 
 const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ default: m.LearnCenter })));
+const CamWorkspace = lazy(() => import('../cam/CamWorkspace'));
 
 type UtilityTab = { kind: 'files' } | { kind: 'inspector' } | { kind: 'examples' } | { kind: 'llm' } | { kind: 'version-control' } | { kind: 'tutorial' };
 
@@ -115,6 +116,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const [sourceRevision, setSourceRevision] = useState(0);
   const sourceRevisionRef = useRef(0);
   const [displayRevision, setDisplayRevision] = useState<number | null>(null);
+  const [cam, setCam] = useState<{
+    revision: number; sourceName: string; open: boolean; settings?: import('../cam/bearingMount').Settings;
+  } | null>(null);
   const [buildStarted, setBuildStarted] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const latestSubmission = useRef(0);
@@ -300,6 +304,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   };
 
   const open = useCallback(async (nextSource: string, nextName: string) => {
+    setCam(null);
     nextSource = editorSource(nextSource);
     if (nextSource !== source || nextName !== sourceName) editSource(nextSource, nextName);
     setSaveState(project ? 'Unsaved' : 'Saved');
@@ -324,6 +329,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   useEffect(() => { if (buildStarted === null) return; const timer = setInterval(() => setElapsedSeconds((performance.now() - buildStarted) / 1000), 250); return () => clearInterval(timer); }, [buildStarted]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (cam?.open && cam.revision === sourceRevisionRef.current) return;
       if (learnPage !== null) { if (event.key === 'F1') event.preventDefault(); return; }
       if (event.key === 'F1') { event.preventDefault(); setLearnPage('helios/learning.md'); return; }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (onSave) void save(); else downloadSource(); }
@@ -350,7 +356,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       }
     };
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
-  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick, measuring, intelliDraft, editorMode]);
+  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick, measuring, intelliDraft, editorMode, cam]);
 
   const save = async () => {
     if (!canLeaveGraphFields()) return;
@@ -1270,6 +1276,13 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           : <button disabled={documentControlsBlocked || !!busy} title={documentControlsHint ?? 'Open a STEP part or assembly'} onClick={() => fileInput.current?.click()}>Import STEP</button>}
         <button disabled={pendingGraphFields} title="Download source, or a portable workspace with all imported assets · Ctrl+S" onClick={() => onSave ? void save() : downloadSource()}>{!onSave && Object.keys(projectDocuments.current).length > 1 ? 'Save workspace' : 'Save source'}</button>
         <button className="build-action" disabled={buildStarted !== null || !!busy || documentControlsBlocked} title={documentControlsHint ?? 'Build project · Ctrl+Enter'} onClick={() => void rebuildSource()}>{buildStarted !== null ? `Building · ${elapsedSeconds.toFixed(1)} s` : 'Build'}</button>
+        {partName === 'BearingMount' && <button disabled={!gate.modelCurrent || !!busy || buildStarted !== null || documentControlsBlocked}
+          title={gate.modelCurrent ? 'Prepare and verify a milling job for this bearing mount' : 'Build the current bearing mount first'}
+          onClick={() => {
+            setExportOpen(false);
+            setCam({ revision: sourceRevision, sourceName, open: true,
+              settings: cam?.sourceName === sourceName ? cam.settings : undefined });
+          }}>CAM</button>}
         <ExportPicker formats={model?.exportFormats ?? []} disabled={!model || !!busy || buildStarted !== null || !!pendingAuthoring} open={exportOpen} onOpen={setExportOpen} onExport={exportSelected}
           notice={drawingNotice?.revision === sourceRevision ? drawingNotice : null} onDismiss={() => setDrawingNotice(null)} />
       </nav>
@@ -1468,6 +1481,10 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     </main>
     <WorkspaceStatus busy={importingStep ? 'Reading STEP solids' : busy ?? (workerFailed ? 'Worker failed' : null)} elapsed={elapsedSeconds} runtimeName={runtimeName} model={model} sourceRevision={sourceRevision} displayRevision={displayRevision} diagnostics={shownDiagnostics} timing={lastTiming} theme={theme} viewMode={viewMode} onRestart={() => { void buildClient.restart().then(() => submitBuild(source, sourceName)).catch(error => setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER-RESTART')])); }} />
     {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
+    {cam && model && cam.revision === sourceRevision && cam.sourceName === sourceName && partName === 'BearingMount' && <Suspense fallback={<div role="status" className="app-loading">Opening CAM…</div>}>
+      <CamWorkspace key={sourceRevision} open={cam.open} model={model} theme={theme} source={source}
+        initialSettings={cam.settings} onClose={settings => setCam({ ...cam, settings, open: false })} />
+    </Suspense>}
     {learnPage !== null && <Suspense fallback={<div className="app-loading" role="status">Opening Firmament manual…</div>}><LearnCenter initialPage={learnPage} onClose={() => setLearnPage(null)} /></Suspense>}
     {examplesOpen && <ExampleDialog onClose={() => setExamplesOpen(false)}><ExampleGallery onOpen={id => void openExample(id)} opening={openingExample} unavailableReason={busy ? "A project operation is running. Open another example when it finishes." : undefined} /></ExampleDialog>}
     {publishOpen && onPublish && project && <div className="publish-backdrop"><form className="publish-dialog" aria-label="Publish model" onSubmit={event => { event.preventDefault(); const fields = new FormData(event.currentTarget); if (saveState !== 'Saved' || !model || model.source !== source || displayRevision !== sourceRevision) { setPublishState('Save and rebuild the current source before publishing.'); return; } const png = capturePreview.current?.(); if (!png?.startsWith('data:image/png;base64,')) { setPublishState('A preview could not be captured.'); return; } setPublishState('Publishing…'); void onPublish({ expectedRevisionId: project.revisionId, title: String(fields.get('title')).trim(), description: String(fields.get('description')).trim(), category: String(fields.get('category')), tags: String(fields.get('tags')).split(',').map(x => x.trim()).filter(Boolean), previewPngBase64: png.slice('data:image/png;base64,'.length) }).then(() => { setPublishOpen(false); setPublishState(''); }).catch(error => setPublishState(error instanceof Error ? error.message : 'Publish failed')); }}><h2>Publish model</h2><p>Publish the saved revision and this viewport view. Later edits stay private until you publish again.</p><label>Title<input name="title" defaultValue={project.name} maxLength={160} required /></label><label>Description<textarea name="description" maxLength={2000} /></label><label>Category<select name="category"><option>Mechanical</option><option>Assemblies</option><option>Sheet Metal</option><option>Surface</option><option>Furniture</option><option>Architecture</option><option>Game Assets</option></select></label><label>Tags, separated by commas<input name="tags" /></label>{publishState && <p role="status">{publishState}</p>}<div><button type="button" onClick={() => setPublishOpen(false)}>Cancel</button><button type="submit">Publish</button></div></form></div>}

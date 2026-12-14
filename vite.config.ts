@@ -86,7 +86,8 @@ export default defineConfig({
     rolldownOptions: { plugins: [{ name: 'helios-monaco-sanitizer-prebundle', resolveId: monacoSanitizer }] },
   },
   plugins: [aetherisCad(), patchedMonacoSanitizer(), react(), localTerminal()],
-  server: { port: 4173, watch: { ignored: ['**/artifacts/**', '**/test-results/**'] }, fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), telosRoot(), linkedRoot('sdk')] }, proxy: { '/api': { target: process.env.HELIOS_API_URL ?? 'http://127.0.0.1:5189', ws: true } } },
+  server: { port: 4173, watch: { ignored: ['**/artifacts/**', '**/test-results/**'] }, fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), telosRoot(), linkedRoot('sdk'),
+    fileURLToPath(new URL('../Aetheris/fixtures/Canonical/CNC', import.meta.url))] }, proxy: { '/api': { target: process.env.HELIOS_API_URL ?? 'http://127.0.0.1:5189', ws: true } } },
   test: {
     projects: [
       { extends: true, test: { name: 'unit', include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], exclude: ['src/**/*.kernel.test.ts'],

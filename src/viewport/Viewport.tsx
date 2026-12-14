@@ -84,6 +84,7 @@ interface Props extends FeaturePlacementProps {
   /** World millimetres to viewport CSS pixels and depth, or null off screen; set by the renderer. */
   projectRef?: MutableRefObject<Project | null>;
   rayRef?: MutableRefObject<ViewRay | null>;
+  /** A parent such as CAM can own bundle visibility and supply just the selected annotations. */
   pmiAnnotations?: readonly PmiDisplayAnnotation[];
   pmiOffsets?: PmiOffsets;
   onPmiOffsetsChange?: (offsets: PmiOffsets) => void;
@@ -110,7 +111,8 @@ function readPmiStyle(): PmiStyle { try { return localStorage.getItem(PMI_STYLE_
 const defaultPmiOffsets: PmiOffsets = {};
 
 export function Viewport(props: Props) {
-  const [pmiStyle, setPmiStyle] = useState<PmiStyle>(readPmiStyle);
+  const [preferredStyle, setPmiStyle] = useState<PmiStyle>(readPmiStyle);
+  const pmiStyle = props.pmiStyle ?? preferredStyle;
   const [legendOpen, setLegendOpen] = useState(true);
   const projectRef = useRef<Project | null>(null);
   const rayRef = useRef<ViewRay | null>(null);
@@ -118,7 +120,7 @@ export function Viewport(props: Props) {
   const rendererCapture = useRef<(() => string) | null>(null);
   const shell = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLElement>(null);
-  const allAnnotations = props.model?.mesh.annotations;
+  const allAnnotations = props.pmiAnnotations ?? props.model?.mesh.annotations;
   const view = props.pmiView ?? 'ISO';
   const groups = useMemo(() => {
     const result = new Map<string, { count: number; view?: string | null }>();
@@ -166,7 +168,7 @@ export function Viewport(props: Props) {
     return () => { captureRef.current = null; };
   }, [captureRef, markers]);
   const choose = (style: PmiStyle) => { setPmiStyle(style); try { localStorage.setItem(PMI_STYLE_KEY, style); } catch { /* per-viewer preference */ } };
-  const docked = legendOpen && [...groups.keys()].some(Boolean);
+  const docked = !props.pmiAnnotations && legendOpen && [...groups.keys()].some(Boolean);
   return <div tabIndex={0} style={{position:'relative',width:'100%',height:'100%'}} className={docked ? 'pmi-docked' : ''} aria-label="Model workspace">
     <div ref={shell} style={{position:'relative',width:'100%',height:'100%',minHeight:0}}>
       <ViewportRenderer {...props} pmiStyle={pmiStyle} pmiAnnotations={drawing} projectRef={projectRef} rayRef={rayRef} captureRef={rendererCapture} />
@@ -183,7 +185,7 @@ export function Viewport(props: Props) {
         }} />}
       {props.children}
     </div>
-    {!!allAnnotations?.length && <aside ref={legendRef} className="pmi-legend" aria-label="PMI annotations">
+    {!props.pmiAnnotations && !!allAnnotations?.length && <aside ref={legendRef} className="pmi-legend" aria-label="PMI annotations">
       <div className="pmi-legend-head"><strong>PMI · mm</strong>
         <span role="radiogroup" aria-label="PMI style">{(['markers', 'drawing'] as const).map(style =>
           <button key={style} type="button" role="radio" aria-checked={pmiStyle === style} className={pmiStyle === style ? 'active' : ''}

@@ -40,6 +40,7 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .showcase-card { display: block; padding: 0; background: var(--catalog-bg); border: 3px solid var(--catalog-rule); overflow: hidden; text-align: left; color: var(--catalog-ink); }
 .showcase-card:hover { background: var(--panel-elevated); }
 .showcase-image { position: relative; overflow: hidden; background: #f4f0e6; aspect-ratio: 1 / 1; }
+.showcase-cam { position: absolute; top: 10px; left: 10px; background: #192c28; color: #f7e6bd; padding: 4px 8px; font: 600 11px var(--font-family); }
 .showcase-image::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .035; background-image: url('/previews/showcase/paper-grain.svg'); mix-blend-mode: multiply; }
 .showcase-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .showcase-copy { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 68px; padding: 16px 18px; border-top: 3px solid var(--catalog-rule); }

@@ -1,0 +1,62 @@
+import type { Aetheris } from '@aetheris/cad';
+import { strToU8, zipSync } from 'fflate';
+import template from '../../../Aetheris/fixtures/Canonical/CNC/bearing-mount-production.firmament?raw';
+import shop from '../../../Aetheris/fixtures/Canonical/CNC/shop.firmament?raw';
+
+export const root = 'bearing-mount-production.firmament';
+export const defaults = {
+  width: '140', depth: '100', top: '32', clearance: '5', maxRpm: '10000',
+  maxFeed: '2000', coolant: 'Flood', slots: '12',
+};
+export type Settings = typeof defaults;
+export type Build = Awaited<ReturnType<Aetheris['buildCnc']>>;
+export type Panel = 'Part' | 'Replay' | 'Toolpaths' | 'Stock' | 'Coverage' | 'Tools' | 'Package';
+export interface Result {
+  build: Build;
+  job: {
+    canPost: boolean;
+    complete: boolean;
+    verification?: { verified: boolean; status: string; columns: number; removed: number };
+    controller?: { events: number; clockwiseArcs: number; counterclockwiseArcs: number; sha256: string };
+    coverage: { planned: number; missing: number; blocked: number }[];
+    setups: { process: { ready: boolean; passes: unknown[]; toolChanges: number } }[];
+  };
+}
+
+// Bind only known slots in the pinned example. Fail visibly if its shape changes.
+// The compiler owns every geometric, tool and process constraint.
+function replace(text: string, anchor: string, next: string) {
+  if (text.split(anchor).length !== 2) throw new Error('The installed shop template has changed. Update the Helios CAM preset.');
+  return text.replace(anchor, () => next);
+}
+
+export function project(source: string, values: Settings) {
+  for (const [key, input] of Object.entries(values)) {
+    const valid = key === 'coolant' ? ['Flood', 'Off'].includes(input)
+      : (['maxRpm', 'slots'].includes(key) ? /^\d+$/ : /^\d+(\.\d+)?$/).test(input) &&
+        Number.isFinite(Number(input)) && Number(input) > 0;
+    if (!valid) throw new Error('Check the highlighted setup values. Use positive dimensions and whole numbers for RPM and tool slots.');
+  }
+  // A flat project also opens directly in the CLI outside the Aetheris checkout.
+  let job = replace(template, '../PMI/showcase-bearing-mount', 'showcase-bearing-mount');
+  for (const key of ['width', 'depth', 'top', 'clearance'] as const)
+    job = replace(job, key + ': ' + defaults[key] + 'mm', key + ': ' + values[key] + 'mm');
+  let library = replace(shop.replaceAll('\r\n','\n'), 'maxRpm: 10000', 'maxRpm: ' + values.maxRpm);
+  library = replace(library, 'maxFeedMmPerMin: 2000.0', 'maxFeedMmPerMin: ' + (values.maxFeed.includes('.') ? values.maxFeed : values.maxFeed + '.0'));
+  library = replace(library, 'maxSlot: 12', 'maxSlot: ' + values.slots);
+  library = replace(library, 'maxSlot: ' + values.slots + '\n    coolant: "Flood"', 'maxSlot: ' + values.slots + '\n    coolant: "' + values.coolant + '"');
+  return { [root]: job, 'shop.firmament': library, 'showcase-bearing-mount.firmament': source };
+}
+
+export function packageZip({ build, job }: Result) {
+  if (!job.canPost || !build.program || !build.receipt) throw new Error('Recheck the setup before downloading.');
+  const files: Record<string, Uint8Array> = {
+    'program.ngc': strToU8(build.program), 'replay.json': strToU8(build.receipt),
+    'review.html': strToU8(build.reviewHtml), 'job.json': strToU8(build.jobJson),
+  };
+  for (const [name, text] of Object.entries(build.inputs)) {
+    if (!/^[\w.-]+$/.test(name) || name === '..' || name === '.') throw new Error('Unexpected package input path.');
+    files['inputs/' + name] = strToU8(text);
+  }
+  return new Blob([Uint8Array.from(zipSync(files, { level: 1 })).buffer], { type: 'application/zip' });
+}

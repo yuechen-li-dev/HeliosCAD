@@ -78,7 +78,7 @@
     "kind": "Part",
     "tier": "advanced",
     "root": "showcase-bearing-mount.firmament",
-    "description": "Inspect a hub, four counterbores, pockets and source-linked tolerances in the Label tab."
+    "description": "Open CAM to verify milling passes and prepare a LinuxCNC package. Inspect tolerances in Label."
   },
   {
     "id": "atlas",

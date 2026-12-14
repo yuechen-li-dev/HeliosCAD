@@ -1,0 +1,238 @@
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Aetheris, type ModelSession } from '@aetheris/cad';
+import type { ThemeName } from '../app/types';
+import { Viewport } from '../viewport/Viewport';
+import { saveFile } from '../platform/saveFile';
+import { defaults, packageZip, project, root, type Panel, type Result, type Settings } from './bearingMount';
+import './cam.css';
+
+const panels: Panel[] = ['Part', 'Replay', 'Toolpaths', 'Stock', 'Coverage', 'Tools', 'Package'];
+const visible = {
+  Replay: '#program', Toolpaths: '#motion', Stock: '#stats,#legend,#bands,footer',
+  Coverage: '#coverage', Tools: '#job',
+};
+
+// The same interactive document is used for standalone review and in Helios.
+// Only the current section is mounted visibly. No parent access or external resources.
+const Review = memo(function Review({ html, panel }: { html: string; panel: keyof typeof visible }) {
+  const style = 'main > :not(' + visible[panel] + '){display:none!important}main{padding:16px;max-width:1460px}' +
+    'body{background:#eef1ef;font-family:Inter,system-ui,sans-serif}section,article{box-shadow:none}' +
+    'button{cursor:pointer}button:focus-visible{outline:2px solid #cb8822}#program canvas{border-radius:3px}' +
+    '#program .passes button{min-height:30px}#program h2{font-family:inherit}' +
+    '#program{display:flex;flex-direction:column}#stockCheck{order:3}#processCheck{order:4}' +
+    '#program .views{margin-bottom:8px}#program output{white-space:normal}' +
+    '@media(max-width:600px){main{padding:8px}section{padding:10px!important}}';
+  const doc = html.replace('</style>', style + '</style>');
+  return <iframe title={'CAM ' + panel} sandbox="allow-scripts" srcDoc={doc} />;
+});
+
+function Package({ result }: { result: Result }) {
+  const { job, build } = result;
+  const [notice,setNotice] = useState('');
+  async function download(kind: 'zip' | 'review') {
+    try {
+      if (kind === 'zip') await saveFile(packageZip(result), 'BearingMount-linuxcnc.zip');
+      else await saveFile(new Blob([build.reviewHtml], { type: 'text/html' }), 'BearingMount-review.html');
+      setNotice('Download requested.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Download failed. Try again.'); }
+  }
+  return <div className="cam-delivery">
+    <div>
+      <small>OP10 / LinuxCNC</small>
+      <h2>{job.canPost ? 'Verified package' : 'Review available'}</h2>
+      {job.controller && <p>{job.controller.events.toLocaleString()} events · {job.controller.clockwiseArcs + job.controller.counterclockwiseArcs} arcs · G54 · mm</p>}
+      <p>The ZIP contains the program, job, replay receipt, interactive review and locked input files. The HTML review opens offline.</p>
+      <button className="cam-primary" disabled={!job.canPost} onClick={() => void download('zip')}>Download package (.zip)</button>
+      <button onClick={() => void download('review')}>Save review (.html)</button>
+      <p role="status">{notice}</p>
+      {job.controller && <><h3>Program SHA-256</h3><code>{job.controller.sha256}</code></>}
+      <h3>Before machining</h3>
+      <p>These example settings are for software review. Verify the machine units, G54, tool table, starting pose, tool changes and workholding separately. The bore fit and finish require inspection.</p>
+    </div>
+    {build.program && <section><h3>program.ngc</h3><pre tabIndex={0}>{build.program}</pre></section>}
+  </div>;
+}
+
+const PartView = memo(function PartView({ model, theme }: { model: ModelSession; theme: ThemeName }) {
+  const [bundle, setBundle] = useState('');
+  const [camera, setCamera] = useState({ view: 'iso', revision: 0 });
+  const groups = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof model.mesh.annotations>[number][]>();
+    for (const annotation of model.mesh.annotations ?? []) {
+      const key = annotation.bundle || '';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(annotation);
+    }
+    return map;
+  }, [model]);
+  const selected = bundle ? groups.get(bundle.slice(1)) : undefined;
+  function look(view: string) {
+    setCamera(previous => ({ view, revision: previous.revision + 1 }));
+  }
+  function choose(value: string) {
+    setBundle(value);
+    const view = value && groups.get(value.slice(1))?.[0]?.bundleView?.toLowerCase();
+    look(view || 'iso');
+  }
+  return <div className="cam-preview">
+    <div className="cam-views">
+      <label>PMI bundle
+        <select value={bundle} onChange={event => choose(event.target.value)}>
+          <option value="">None</option>
+          {[...groups].map(([key, records]) => <option key={key} value={'#' + key}>{key || 'Ungrouped'} ({records.length})</option>)}
+        </select>
+      </label>
+      {['Iso', 'Top', 'Front', 'Right'].map(name =>
+        <button key={name} onClick={() => look(name.toLowerCase())}>{name}</button>)}
+    </div>
+    <div className="cam-part">
+      <Viewport model={model} theme={theme} displayMode="edges" selectedEntityId={null} selectedTopologyId={null}
+        selectionMode="face" onSelect={() => {}} pmiStyle="markers" pmiAnnotations={selected ?? []}
+        viewMode={camera.view === 'iso' ? 'perspective' : 'orthographic'} viewCommand={camera.view + '-' + camera.revision} />
+    </div>
+    {selected && <ul aria-label="Selected PMI">{selected.map(item =>
+      <li key={item.id}><b>{item.name}</b> {item.text}</li>)}</ul>}
+  </div>;
+});
+
+interface Props {
+  source: string;
+  model: ModelSession;
+  theme: ThemeName;
+  open: boolean;
+  initialSettings?: Settings;
+  onClose(settings: Settings): void;
+}
+export default function CamWorkspace({ source, model, theme, open, initialSettings, onClose }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [settings,setSettings] = useState(initialSettings ?? defaults);
+  const [result,setResult] = useState<Result | null>(null);
+  const [error,setError] = useState('');
+  const [panel,setPanel] = useState<Panel>('Replay');
+  const [running,setRunning] = useState(false);
+  const [elapsed,setElapsed] = useState(0);
+  const active = useRef<{ worker?: Aetheris } | null>(null);
+  const job = result?.job;
+  const process = job?.setups[0].process;
+  const coverage = job?.coverage[0];
+
+  function cancel() {
+    const previous = active.current;
+    active.current = null;
+    previous?.worker?.terminate();
+    setRunning(false);
+  }
+  useEffect(() => {
+    if (!open) return;
+    const node = dialog.current!;
+    node.showModal();
+    return () => {
+      node.close();
+      const previous = active.current;
+      active.current = null;
+      previous?.worker?.terminate();
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!running) return;
+    const start = performance.now();
+    const tick = setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => clearInterval(tick);
+  }, [running]);
+
+  function close() { cancel(); onClose(settings); }
+  function change(values: Settings) {
+    setResult(null); setError(''); setSettings(values);
+  }
+  async function verify() {
+    if (active.current) return;
+    const token: { worker?: Aetheris } = {};
+    active.current = token;
+    setRunning(true); setElapsed(0); setResult(null); setError('');
+    try {
+      const inputs = project(source, settings);
+      const worker = token.worker = await Aetheris.create({ worker: true });
+      if (active.current !== token) return;
+      const build = await worker.buildCnc(root, inputs, { post: 'linuxcnc' });
+      if (active.current !== token) return;
+      const job: Result['job'] = JSON.parse(build.jobJson);
+      setResult({ job, build });
+      setPanel(job.complete ? 'Replay' : 'Coverage');
+    } catch (e) {
+      if (active.current === token) setError(e instanceof Error ? e.message : 'Unable to verify the job. Check the setup and try again.');
+    } finally {
+      token.worker?.terminate();
+      if (active.current === token) { active.current = null; setRunning(false); }
+    }
+  }
+  function field(key: Exclude<keyof Settings, 'coolant'>, label: string, unit = 'mm') {
+    const integer = key === 'slots' || key === 'maxRpm';
+    return <label>{label}<span><input type="number" required min={integer ? 1 : 0.001} step={integer ? 1 : 'any'}
+      value={settings[key]} onChange={e => change({ ...settings, [key]: e.target.value })} />
+      <small>{unit}</small></span></label>;
+  }
+
+  if (!open) return null;
+  return <dialog className="cam-shell" aria-label="CAM workspace" ref={dialog}
+    onCancel={e => { e.preventDefault(); close(); }} onKeyDown={e => {
+      e.stopPropagation();
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') e.preventDefault();
+    }}>
+    <header>
+      <button onClick={close}>← Design</button><strong>CAM</strong><span>Bearing mount</span>
+      <div className="cam-state" role="status">{running ? 'Checking job · ' + elapsed + ' s' : job?.canPost ? 'Replay verified' :
+        job || error ? 'Setup needs attention' : 'Setup unchecked'}</div>
+      {job && <button className="cam-primary" onClick={() => setPanel('Package')}>{job.canPost ? 'Export…' : 'Save review…'}</button>}
+    </header>
+    <form onSubmit={e => { e.preventDefault(); void verify(); }}>
+      <div className="cam-fields">
+        <div className="cam-operation"><small>OP10 &nbsp; / &nbsp; +Z</small><h2>Setup</h2><p>6061-T6 aluminum · Bonded pad</p></div>
+        <fieldset disabled={running}>
+          <legend>Stock</legend>
+          {field('width','Width X')}{field('depth','Depth Y')}{field('top','Height Z')}
+          {field('clearance','Clearance')}
+          <p>G54 at the center of the blank’s top face.</p>
+        </fieldset>
+        <fieldset disabled={running}>
+          <legend>Machine limits</legend>
+          {field('maxRpm','Max spindle','rpm')}{field('maxFeed','Max feed','mm/min')}{field('slots','Tool slots','')}
+          <label>Coolant<select value={settings.coolant} onChange={e => change({ ...settings, coolant: e.target.value })}>
+            <option>Flood</option><option>Off</option>
+          </select></label>
+          <p>ReviewMill · Example settings only</p>
+        </fieldset>
+        <button type="button" className="cam-reset" disabled={running} onClick={() => change(defaults)}>Reset setup</button>
+      </div>
+      <div className="cam-run">
+        {running ? <button key="cancel" type="button" onClick={cancel}>Cancel verification</button>
+          : <button key="verify" type="submit" className="cam-primary">Verify &amp; prepare LinuxCNC</button>}
+        <p>Runs locally for software review. No machine connection.</p>
+      </div>
+    </form>
+    <div className="cam-main">
+      {result && <nav aria-label="CAM views">{panels.map(name => <button key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>)}</nav>}
+      {(error || !!result?.build.issues.length) && <div className="cam-issues" role="alert">
+        <strong>Package blocked</strong>
+        {[...new Set(error ? [error] : result!.build.issues)].map(issue => <p key={issue}>{issue}</p>)}
+        <p>Adjust the setup and verify again, or return to Design to edit the part.</p>
+      </div>}
+      {result ? <>
+        <div className="cam-checks">
+          <span>{coverage?.planned} operations planned</span><span>{process?.passes.length} passes</span>
+          <span>{process?.toolChanges} tool selections</span>
+          <span>Stock · {job?.verification?.status ?? 'Unchecked'}</span>
+          <span>Process · {process?.ready ? 'Checked' : 'Blocked'}</span>
+        </div>
+        {panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
+          <PartView model={model} theme={theme} /> : <Review panel={panel} html={result.build.reviewHtml} />}
+      </> : <div className="cam-intro">
+        <PartView model={model} theme={theme} />
+        <section><small>+Z milling &nbsp; / &nbsp; G54 &nbsp; / &nbsp; mm</small>
+          <h2>{running ? 'Verifying the bearing mount…' : 'Prepare the bearing mount'}</h2>
+          {running ? <><progress aria-label="Checking machining plan" /><p>Checking operations, comparing stock with the final STEP and replaying the controller program. You can cancel at any time.</p></> :
+            <p>Check the stock and machine limits, then verify the job. Review the toolpaths, inspect each pass and download the locked package.</p>}
+        </section>
+      </div>}
+    </div>
+  </dialog>;
+}
