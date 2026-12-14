@@ -5,6 +5,10 @@ import { serveSdk } from './benchmark-server.mjs';
 
 const sources = ['bracket/bracket', 'checked-plate/05-checked-plate', 'basic-bracket/bracket']
   .map(id => readFileSync('fixtures/showcase/' + id + '.firmament', 'utf8'));
+for (const id of ['Regression/AuthoringConvenience/round-stages', 'Canonical/Learn/02-bracket-profile',
+  'Canonical/Boundary2/closed-ellipse-extrusion']) {
+  sources.push(readFileSync('../Aetheris/fixtures/' + id + '.firmament', 'utf8'));
+}
 const runtime = process.argv.includes('--aot') ? 'runtime-aot' : 'runtime';
 const server = await serveSdk(runtime);
 let browser;
@@ -60,13 +64,53 @@ try {
       host.camera.position.set(70, 70, 74);
       host.camera.up.set(0, 0, 1);
     }
-    let reference;
+    // Compare actual WebGPU coverage, independent of shading. Look along
+    // the extrusion axis to expose inner loops, then obliquely at the walls.
+    const masks = new Map();
+    host.background = [0, 0, 0, 1];
+    const fit = (index, axial) => {
+      const xz = index === 2;
+      host.camera.mode = axial ? 'orthographic' : 'perspective';
+      host.camera.position.set(...(axial ? (xz ? [0, -100, 0] : [0, 0, 100]) : [70, -70, 74]));
+      host.camera.target.set(0, 0, 0);
+      host.camera.up.set(0, axial && !xz ? 1 : 0, axial && !xz ? 0 : 1);
+      host.camera.update();
+      host.fit();
+    };
+    async function compare(index, field, axial) {
+      fit(index, axial);
+      host.render();
+      const pixels = await host.readPixels();
+      const mask = new Uint8Array(pixels.length / 4);
+      let area = 0, changed = 0, interior = 0;
+      const key = index + '/' + axial;
+      const reference = masks.get(key);
+      for (let i = 0; i < mask.length; i++) {
+        const j = i * 4;
+        mask[i] = Number(Math.max(pixels[j], pixels[j + 1], pixels[j + 2]) > 8);
+        area += mask[i];
+        if (reference && mask[i] !== reference[i]) changed++;
+      }
+      check(area > 5000 && field === !!reference, 'empty or missing reference ' + key);
+      if (!field) masks.set(key, mask);
+      else {
+        // Raster MSAA and centre-sampled rays differ on boundary pixels.
+        // Count disagreements outside the one-pixel contour band separately.
+        for (let i = 0; i < mask.length; i++) {
+          if (reference[i] === mask[i]) continue;
+          if ([-961, -960, -959, -1, 1, 959, 960, 961].every(d => reference[i + d] === reference[i])) interior++;
+        }
+        console.log('silhouette', key, JSON.stringify({ area, changed, interior }));
+        check(!interior, 'field and mesh silhouettes diverged ' + key);
+      }
+    }
+    let reference, bracketReference;
     for (const fieldDisplay of ['mesh', 'deferred']) {
       const cad = await Aetheris.create({ worker: true, fieldDisplay });
       const field = fieldDisplay === 'deferred';
       for (const [index, source] of sources.entries()) {
         const samples = [];
-        const fallback = index === 2;
+        const fallback = index === sources.length - 1;
         for (let n = 0; n < (fallback ? 1 : 8); n++) {
           const start = performance.now();
           const { model, diagnostics } = await cad.compile(source, { performance: true });
@@ -74,11 +118,11 @@ try {
           const definition = model.mesh.definitions[0];
           const scene = fromDisplayMesh(model.mesh);
           const expected = field && !fallback;
-          check(model.displayMeshDeferred === expected && (definition.indices.length === 0) === expected, 'wrong path');
+          check(model.displayMeshDeferred === expected && (definition.indices.length === 0) === expected, 'wrong path ' + index + ' ' + JSON.stringify(definition.shader?.reason));
           check(scene.lines.length > 0, 'outlines absent');
           if (expected) check(!model.timings.profile.phases.some(p => p.name === 'web.tessellation'), 'eager tessellation');
           host.setScene({ ...scene, lines: [] });
-          host.fit();
+          fit(index, false);
           if (expected && !host.scene.fields.length) {
             await new Promise((resolve, reject) => {
               const timeout = setTimeout(() => reject(Error('GPU validation timeout')), 10000);
@@ -101,6 +145,17 @@ try {
             console.log(JSON.stringify({ fieldDisplay, index, first, draw, proxy, shader: definition.shader?.generationMilliseconds,
               triangles: definition.indices.length / 3, edges: scene.lines.length, bytes: model.timings.bridge.binaryBytes }));
             if (expected && index === 0) await depth(scene);
+            if (index >= 2 && !fallback) {
+              await compare(index, field, true);
+              await compare(index, field, false);
+            }
+            if (index === 2 && expected) {
+              const old = full.cir.structuralIdentity;
+              await model.setSource(source.replace('width: Length = 20mm', 'width: Length = 26mm'));
+              const next = model.mesh.definitions[0].cir;
+              check(model.displayMeshDeferred && next.minimumMm[1] === -26 && old !== next.structuralIdentity,
+                'trace edit did not update the field');
+            }
           } else samples.push({ first, draw, proxy });
           await model.dispose();
         }
@@ -131,6 +186,15 @@ try {
         console.log('depth, pick identity, edit invalidation and identical GLB bytes', bytes.length);
       }
       await model.dispose();
+      const { model: bracket } = await cad.compile(sources[2]);
+      const [{ bytes: bracketBytes }] = await bracket.exportArtifacts(['glb']);
+      if (!field) bracketReference = bracketBytes;
+      else {
+        check(bracket.displayMeshDeferred && bracketBytes.length > 0 && bracketBytes.length === bracketReference.length
+          && bracketBytes.every((b, i) => b === bracketReference[i]), 'trace export differs');
+        console.log('identical bracket GLB bytes', bracketBytes.length);
+      }
+      await bracket.dispose();
       await cad.dispose();
     }
     host.dispose();

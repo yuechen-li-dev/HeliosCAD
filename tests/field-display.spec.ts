@@ -11,6 +11,20 @@ async function openPlate(page: Page, url = '/') {
   return page.locator('[data-testid="viewport"] canvas');
 }
 
+test('traced bracket shows the field before the foot is picked for drilling', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Simple bracket', exact: true }).click();
+  await page.mouse.move(10, 10);
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 90_000 });
+  test.skip(!await page.evaluate(async () => !!await navigator.gpu?.requestAdapter()), 'WebGPU required');
+  const canvas = page.locator('[data-testid="viewport"] canvas');
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"deferredMesh":true,"bodyTriangles":0,.*"visibleMeshes":0,"visibleFields":1/);
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await clickWorld(page, [16, -10, 3]);
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"deferredMesh":false,"bodyTriangles":[1-9].*"visibleFields":1/);
+  await expect(page.getByRole('button', { name: 'Add hole on selected face', exact: true })).toBeEnabled();
+});
+
 test('field display draws the bore before picking, then resolves the original face and edge', async ({ page }) => {
   const canvas = await openPlate(page);
   test.skip(!await page.evaluate(async () => !!await navigator.gpu?.requestAdapter()), 'WebGPU required');

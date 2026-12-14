@@ -13,7 +13,7 @@ for deferred packets even when testing WebGL recovery. No-adapter and
 shader-rejection cases use real triangles. Neither switch changes assembly
 tessellation. These controls require the corresponding Aetheris worker.
 
-## Measurements
+## M0 and M1 measurements
 
 Run `node scripts/benchmark-fields.mjs --aot` with the production SDK.
 Chrome 158 on NVIDIA Ampere, 960 × 640, two runs. Each entry is the
@@ -45,8 +45,40 @@ STEP export. The fallback tests found a camera fit with zero view direction
 when WebGL mounted after the geometry. The camera now starts at the Telos
 camera position.
 
-Two of 99 definitions in 16 mechanical gallery models qualify. The next
-coverage experiment should target constrained traced profiles extruded
-along a fixed axis and compare boundary, hole and corner behavior against
-the final BRep. Imported surfaces, arbitrary blends and SSI remain outside
-this experiment.
+## M2 — traced profile extrusions
+
+Open **Simple bracket**. Its first WebGPU projection has 18 edge polylines
+and zero body triangles. Click the foot to drill. Helios requests the pick
+mesh for that revision. A modified part that no longer qualifies goes back
+to drawing triangles. The field updates when width changes from 20 to 26 mm
+on the XZ construction plane.
+
+Repeat the benchmark above with the sibling Aetheris checkout at the pinned
+revision. The two added Aetheris probes are `round-stages` and
+`02-bracket-profile`. The closed ellipse is a mesh control.
+
+| Warm median in ms, two AOT runs | Mesh | Field | On-demand proxy |
+| --- | ---: | ---: | ---: |
+| Simple bracket | 16.8 / 15.8 | 15.6 / 15.4 | 3.7 / 3.4 |
+| Four staged rounds | 20.4 / 20.6 | 14.1 / 13.7 | 6.4 / 6.5 |
+| L profile with circular cutout | 20.7 / 21.6 | 14.6 / 14.7 | 9.2 / 9.4 |
+
+In these runs the first request for each profile took 122–182 ms with fields
+and 30–83 ms with meshes. Both workers had already compiled the plates.
+Warm draws took 0.91–1.41 ms for a field and 0.39–0.49 ms for a mesh.
+A warm field shortens time to first display on the curved examples, but
+an immediate pick can spend that saving. Changing dimensions can also
+require a fresh shader. A useful next experiment would separate span values
+from the pipeline so an edit can reuse the compiled shader.
+
+The benchmark reads back WebGPU pixels along each extrusion axis and from
+an oblique perspective. All six silhouettes agreed with the eager mesh
+outside a one-pixel boundary band. It compares coverage, not shading.
+The initial bracket packet exported the same 2,468 GLB bytes in both modes.
+The production browser suite also exercised hole placement, separated
+recesses, single-edge finishes, undo, STEP export, shader rejection and WebGL.
+
+Three of twelve standalone parts now qualify. The compiler also retained
+fields for 67 assembly definitions, all in ATLAS and the guitar. Assemblies
+continue to draw their prepared meshes. The gearset, drafted solids,
+arbitrary blends and imported parts still use meshes.
