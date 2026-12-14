@@ -280,7 +280,7 @@ try {
   await stop(cookie);
   const log = await readFile(join(data, 'logs/helios.log'), 'utf8'); assert.ok(!log.includes(session.Token));
   await writeFile(join(working, 'QUALIFICATION.json'), JSON.stringify({ verdict: 'passed', archive: basename(archive), manifest,
-    browser: browser.version(), checks: ['inventory', 'self-contained startup', 'authentication and CSRF', 'loopback origin guard', 'single host',
+    browser: browser.version(), checks: ['inventory', 'self-contained startup', 'authentication and CSRF', 'loopback origin guard', 'packaged glTF knot', 'single host',
       'production AOT native worker load/build', `${curvedDrafts} fresh curved AOT draft traces`, 'STEP bounds/topology/reopening',
       'imported fillet acceptance and clearance refusal', 'GLB/PDF export', 'local projects restart', 'browser checkpoint restart/restore',
       'AI settings', 'Quit and process exit', ...(graphQualification ? ['graph-only part authoring and recovery'] : []),
