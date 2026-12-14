@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
-import { createServer } from 'node:http';
+import { resolve } from 'node:path';
+import { serveSdk } from './benchmark-server.mjs';
 
 const docs = Object.fromEntries(
   ['carrier.firmament', 'stage.firmasm'].map((name) => [
@@ -9,56 +9,13 @@ const docs = Object.fromEntries(
     readFileSync(resolve('fixtures/showcase/planetary', name), 'utf8')
   ])
 );
-// Serve the installed SDK exactly as built. No source or user files leave localhost.
-const root = resolve('node_modules/@aetheris/cad/dist');
 const profile = process.argv.includes('--profile');
 const telos = process.argv.includes('--telos');
 const edits = process.argv.includes('--edits');
 const runtimeDir = process.argv.includes('--aot') ? 'runtime-aot' : 'runtime';
 const iterations = Number(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 3);
 if (!Number.isInteger(iterations) || iterations < 1) throw Error('Expected a positive repetition count');
-readFileSync(resolve(root, runtimeDir, '_framework/dotnet.js'));
-const server = createServer((req, res) => {
-  const path = new URL(req.url, 'http://localhost').pathname;
-  if (path === '/') {
-    res.setHeader('Content-Type', 'text/html');
-    return res.end(
-      '<title>Planetary benchmark</title><script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>'
-    );
-  }
-  if (path === '/favicon.ico') {
-    res.writeHead(204);
-    return res.end();
-  }
-  const runtime = path.startsWith('/runtime/');
-  const dependency = path.startsWith('/telos/') ? '/telos/' : path.startsWith('/three/') ? '/three/' : null;
-  const base = dependency
-    ? resolve(
-        dependency === '/telos/' ? 'node_modules/@aetheris/three-telos/dist' : 'node_modules/three/build'
-      )
-    : resolve(root, runtime ? runtimeDir : '.');
-  const file = resolve(base, path.slice(dependency?.length ?? (runtime ? 9 : 1)));
-  if (!file.startsWith(base + sep)) {
-    res.writeHead(404);
-    return res.end();
-  }
-  try {
-    const data = readFileSync(file);
-    res.setHeader(
-      'Content-Type',
-      file.endsWith('.js')
-        ? 'text/javascript'
-        : file.endsWith('.wasm')
-          ? 'application/wasm'
-          : 'application/octet-stream'
-    );
-    res.end(data);
-  } catch {
-    res.writeHead(404);
-    res.end();
-  }
-});
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const server = await serveSdk(runtimeDir);
 let browser;
 try {
   browser = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu'] });

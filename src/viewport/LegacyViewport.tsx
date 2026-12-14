@@ -177,6 +177,9 @@ function createScene(host: HTMLDivElement, onSelect: Props['onSelect']) {
   const perspective = new THREE.PerspectiveCamera(authority.fov, 1, authority.near, authority.far);
   const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, authority.near, authority.far);
   perspective.up.set(...WORLD_UP); orthographic.up.set(...WORLD_UP);
+  // A deferred fallback can mount with an already-built part. Give fit() a
+  // viewing direction even before the first named view or controls update.
+  perspective.position.copy(authority.position);
   let camera: THREE.Camera = perspective;
   const controls = new OrbitControls(perspective, renderer.domElement);
   controls.enableDamping = true;

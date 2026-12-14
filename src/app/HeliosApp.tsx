@@ -438,6 +438,15 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     pickMode.choose(mode);
     if (mode !== 'face' && displayMode === 'shaded') setDisplayMode('edges');
   };
+  // Label commands also resolve faces by selector without a preceding viewport pick.
+  useEffect(() => {
+    if (editorMode !== 'label' || !model?.displayMeshDeferred) return;
+    let live = true;
+    void model.ensureDisplayMesh().then(() => {
+      if (live) setModel(snapshotSession(model));
+    }).catch(error => { if (live) setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER')]); });
+    return () => { live = false; };
+  }, [editorMode, model]);
   /** Selects the faces a PMI record targets, in order. */
   const selectBySelectors = (selectors: readonly string[]) => {
     if (!model || !canLeaveGraphFields()) return;

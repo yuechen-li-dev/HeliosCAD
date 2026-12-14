@@ -1,0 +1,52 @@
+import { expect, test, type Page } from '@playwright/test';
+import { clickWorld } from './clickWorld';
+
+test.use({ launchOptions: { args: ['--enable-gpu'] } });
+
+async function openPlate(page: Page, url = '/') {
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Open Mounting plate', exact: true }).click();
+  await page.mouse.move(10, 10);
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 90_000 });
+  return page.locator('[data-testid="viewport"] canvas');
+}
+
+test('field display draws the bore before picking, then resolves the original face and edge', async ({ page }) => {
+  const canvas = await openPlate(page);
+  test.skip(!await page.evaluate(async () => !!await navigator.gpu?.requestAdapter()), 'WebGPU required');
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"deferredMesh":true,"bodyTriangles":0,.*"visibleMeshes":0,"visibleFields":1,"visibleEdges":15/);
+  await clickWorld(page, [10, 0, 8]);
+  await expect(canvas).toHaveAttribute('data-surface-inspection-pick', /"faceId":"face:2"/);
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"deferredMesh":false,"bodyTriangles":[1-9].*"visibleFields":1/);
+  await page.getByRole('button', { name: 'Edges', exact: true }).click();
+  await clickWorld(page, [25, 0, 8]);
+  await expect(canvas).toHaveAttribute('data-surface-inspection-pick', /"edgeId":"edge:/);
+  await page.getByText('Surface / trim inspection', { exact: true }).click();
+  await page.getByLabel('Surface inspection view').selectOption('patches');
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"usesFieldProxy":true,"visibleMeshes":7,"visibleFields":0/);
+});
+
+test('a rejected field shader automatically requests the real fallback surface', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!globalThis.GPUDevice) return;
+    const original = GPUDevice.prototype.createShaderModule;
+    GPUDevice.prototype.createShaderModule = function (desc) {
+      return original.call(this, desc.code.includes('frag_depth') && /^[0-9a-f]{64}$/.test(desc.label ?? '')
+        ? { ...desc, code: 'invalid field for fallback test' } : desc);
+    };
+  });
+  const canvas = await openPlate(page);
+  test.skip(!await page.evaluate(async () => !!await navigator.gpu?.requestAdapter()), 'WebGPU required');
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"deferredMesh":false,"bodyTriangles":[1-9].*"visibleMeshes":1,"visibleFields":0/);
+  await clickWorld(page, [10, 0, 8]);
+  await expect(canvas).toHaveAttribute('data-surface-inspection-pick', /"faceId":"face:2"/);
+});
+
+test('WebGL can open and pick a part compiled for deferred display', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('helios.viewport.renderer', 'webgl'));
+  const canvas = await openPlate(page, '/?display=field');
+  await expect(page.locator('.viewport-fallback canvas')).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"camera"/);
+  await clickWorld(page, [10, 0, 8]);
+  await expect(page.getByRole('button', { name: 'Add hole on selected face', exact: true })).toBeVisible();
+});

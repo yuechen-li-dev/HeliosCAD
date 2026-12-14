@@ -8,6 +8,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useMemo,
@@ -240,6 +241,18 @@ function ViewportRenderer(props: Props) {
   const [generation, setGeneration] = useState(0);
   const [fallback, setFallback] = useState<string | null | undefined>(readRendererChoice);
   useEffect(() => { let live = true; void probeWebGpu().then(reason => { if (live) setFallback(current => current ?? reason); }); return () => { live = false; }; }, []);
+  const [proxyError, setProxyError] = useState<string | null>(null);
+  useEffect(() => {
+    const model = props.model;
+    if (!fallback || !model?.displayMeshDeferred) return;
+    let live = true;
+    setProxyError(null);
+    void model.ensureDisplayMesh().then(() => { if (live) setGeneration(value => value + 1); },
+      error => { if (live) setProxyError(String(error)); });
+    return () => { live = false; };
+  }, [fallback, props.model, props.model?.revision]);
+  if (fallback && props.model?.displayMeshDeferred)
+    return <section className="viewport-shell"><div className="viewport-status" role="status">{proxyError ?? 'Preparing surface mesh for WebGL...'}</div></section>;
   if (fallback === undefined) return <section className="viewport-shell" aria-label="3D viewport" aria-busy="true"><div className="viewport-status" role="status">Preparing viewport…</div></section>;
   if (fallback !== null)
     return (
@@ -294,11 +307,29 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
   const [inspectionMode, setInspectionMode] = useState<SurfaceInspectionMode>("normal");
   const [isolatedFaceKey, setIsolatedFaceKey] = useState("");
   const inspectionFaces = useMemo(() => props.model
-    ? surfaceInspectionFaces(fromDisplayMesh(props.model.mesh)) : [], [props.model, props.model?.revision]);
+    ? surfaceInspectionFaces(fromDisplayMesh(props.model.mesh)) : [], [props.model]);
   const isolatedFace = inspectionFaces.find(face => face.key === isolatedFaceKey);
   const inspection = useRef({ mode: inspectionMode, face: isolatedFace });
   inspection.current = { mode: inspectionMode, face: isolatedFace };
-  const apply = () => {
+  // Reuse the worker's exact revision for selection and fallback. Ignore late
+  // deliveries after a rebuild, a preview swap or viewport disposal.
+  const pending = useRef<{ model: ModelSession; promise: Promise<boolean> } | null>(null);
+  const requestProxy = useEffectEvent((model: ModelSession): Promise<boolean> => {
+    if (pending.current?.model === model) return pending.current.promise;
+    const revision = model.revision;
+    const active = () => !!host.current && latest.current.model === model && model.revision === revision;
+    const promise = model.ensureDisplayMesh().then(() => {
+      if (!active()) return false;
+      apply();
+      return true;
+    }).catch(error => {
+      if (active()) setDiagnostic(String(error));
+      return false;
+    }).finally(() => { if (pending.current?.model === model) pending.current = null; });
+    pending.current = { model, promise };
+    return promise;
+  });
+  const apply = useEffectEvent(() => {
     const current = host.current;
     if (!current) return;
     const value = latest.current;
@@ -307,6 +338,12 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     const scene: TelosScene = value.model
       ? fromDisplayMesh(posedMesh(value.model.mesh, value.pose))
       : { meshes: [], lines: [], fields: [] };
+    if (value.model?.displayMeshDeferred && (!scene.fields.length || scene.fields.some(field => current.needsFieldFallback(field))
+      || value.placingFeature || value.candidateFaces?.size || value.selectedTopologyId
+      || inspection.current.mode === "patches" || inspection.current.face)) {
+      void requestProxy(value.model);
+      return;
+    }
     const selected =
       value.model && value.selectedEntityId
         ? value.model.selectionForEntity(value.selectedEntityId)
@@ -327,8 +364,11 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     ];
     const targeted = (topologyId: string | number | undefined, occurrenceId: string) => topologyId !== undefined && targets.some(t => t.topologyId === String(topologyId)
       && (t.occurrenceId ? t.occurrenceId === occurrenceId : selectedIds.has(occurrenceId)));
+    const selectable = [...scene.meshes, ...scene.fields.filter(f => f.proxy).map(f => ({
+      definition: f.proxy!, identity: f.identity, transform: f.transform!, material: f.material,
+    }))];
     if (value.model && targets.some(t => !t.topologyId.startsWith("edge:"))) {
-      for (const mesh of [...scene.meshes, ...scene.fields.filter(f=>f.proxy).map(f=>({definition:f.proxy!, identity:f.identity, transform:f.transform!, material:f.material}))])
+      for (const mesh of selectable)
         for (const range of mesh.definition.ranges ?? [])
           if (targeted(range.faceId, mesh.identity.occurrenceId)) {
             meshes.push({
@@ -343,7 +383,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     }
     // Where the command in progress can act: tinted like a hover, under any selection.
     if (value.model && value.candidateFaces?.size)
-      for (const mesh of scene.meshes)
+      for (const mesh of selectable)
         for (const range of mesh.definition.ranges ?? [])
           if (value.candidateFaces.has(String(range.faceId)) && !targeted(range.faceId, mesh.identity.occurrenceId))
             meshes.push({ ...mesh, triangleRange: range, pickable: false,
@@ -380,6 +420,8 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     canvas.current?.setAttribute('data-feature-placement', JSON.stringify(value.placementGuide ? { center: value.placementGuide.center, diameter: value.placementGuide.diameter, selector: value.placementGuide.selection.selector } : null));
     canvas.current?.setAttribute("data-surface-inspection", JSON.stringify({ mode: inspection.current.mode,
       isolatedFace: inspection.current.face ?? null,
+      deferredMesh: !!value.model?.displayMeshDeferred,
+      bodyTriangles: value.model?.mesh.definitions.reduce((sum, d) => sum + d.indices.length / 3, 0),
       usesFieldProxy: scene.fields.some(field => field.proxy) && (!!inspection.current.face || inspection.current.mode === "patches"),
       visibleMeshes: current.scene.meshes.filter(mesh => mesh.visible !== false && !mesh.overlay).length,
       visibleFields: current.scene.fields.filter(field => field.visible !== false).length,
@@ -422,7 +464,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
         camera: { position: current.camera.position.toArray(), target: current.camera.target.toArray(),
           up: current.camera.up.toArray(), span: current.camera.span, mode: current.camera.mode } }));
     }
-  };
+  });
   useEffect(() => {
     let disposed = false;
     const initialization = new AbortController();
@@ -435,6 +477,10 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     const click = (event: MouseEvent) => {
       const current = host.current;
       if (!current) return;
+      if (latest.current.model?.displayMeshDeferred) {
+        void requestProxy(latest.current.model).then(ok => { if (ok) click(event); });
+        return;
+      }
       const value = latest.current,
         hit = pickAt(current, pixel(event), value.selectionMode, event.altKey);
       element.setAttribute("data-surface-inspection-pick", JSON.stringify(hit ?? null));
@@ -471,6 +517,10 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     const move = (event: PointerEvent) => {
       const current = host.current;
       if (!current || event.buttons) return;
+      if (latest.current.model?.displayMeshDeferred) {
+        if (event.type !== "pointerleave") void requestProxy(latest.current.model);
+        return;
+      }
       const hit =
         event.type === "pointerleave"
           ? null
@@ -504,6 +554,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
           return;
         }
         host.current = current;
+        current.onFieldValidated = () => { if (!disposed) apply(); };
         current.camera.up.set(...WORLD_UP);
         current.attach(container.current!);
         apply();
@@ -542,7 +593,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     apply();
   }, [props.finishHighlight, props.candidateFaces, props.measurement, props.extraSelections, props.pmiStyle, props.pmiAnnotations, props.showConcepts, props.model, props.model?.revision, props.wireframePreview, props.pose, props.selectedEntityId, props.selectedTopologyId, props.selectedOccurrenceId,
     props.theme, props.displayMode, props.viewMode, props.viewCommand, props.aaMode, props.aaDebug,
-    inspectionMode, isolatedFaceKey, props.placementGuide]);
+    inspectionMode, isolatedFaceKey, props.placementGuide, props.placingFeature]);
   useEffect(() => { setIsolatedFaceKey(""); }, [props.model?.id, props.model?.revision]);
   return (
     <section

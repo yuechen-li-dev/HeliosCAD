@@ -13,8 +13,25 @@ describe('workspace runtime ownership', () => {
     create.mockResolvedValue(cad());
     try {
       await runtime.initialize();
-      expect(create).toHaveBeenCalledWith({ worker: true, tessellation: mode });
+      expect(create).toHaveBeenCalledWith({ worker: true, tessellation: mode, fieldDisplay: 'mesh' });
     } finally { vi.unstubAllGlobals(); await runtime.dispose(); }
+  });
+  it.each([
+    ['', 'deferred'],
+    ['?display=mesh', 'mesh'],
+    ['?display=field', 'deferred'],
+  ])('chooses the WebGPU part path for %s', async (search, fieldDisplay) => {
+    vi.stubGlobal('navigator', { gpu: {} });
+    vi.stubGlobal('location', { search });
+    const runtime = new WebSdkCadRuntime();
+    create.mockResolvedValue(cad());
+    try {
+      await runtime.initialize();
+      expect(create).toHaveBeenCalledWith({ worker: true, fieldDisplay });
+    } finally {
+      vi.unstubAllGlobals();
+      await runtime.dispose();
+    }
   });
   it('runs language intelligence in an isolated worker', async () => {
     const engine = cad(); create.mockResolvedValue(engine);
