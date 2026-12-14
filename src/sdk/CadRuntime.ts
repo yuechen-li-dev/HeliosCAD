@@ -66,7 +66,7 @@ export class WebSdkCadRuntime implements CadRuntime {
     // Keep the experimental projection selectable while comparing it with the kernel.
     const mode = new URLSearchParams(globalThis.location?.search).get('tessellation');
     const cad = this.cad ?? await (this.initializing ??= Aetheris.create({
-      worker: true, ...(mode === 'cpu' || mode === 'webgpu' ? { tessellation: mode } : {}),
+      worker: true, ...(mode === 'cpu' || mode === 'webgpu' || mode === 'resident' ? { tessellation: mode } : {}),
     }));
     if (this.disposed || generation !== this.generation) { cad.terminate(); throw new Error('This workspace has closed.'); }
     this.cad = cad;

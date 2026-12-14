@@ -11,23 +11,31 @@ const docs = Object.fromEntries(
 );
 // Serve the installed SDK exactly as built. No source or user files leave localhost.
 const root = resolve('node_modules/@aetheris/cad/dist');
+const telos = process.argv.includes('--telos');
 const runtimeDir = process.argv.includes('--aot') ? 'runtime-aot' : 'runtime';
-const iterations = Number(process.argv[2] === '--aot' ? 3 : (process.argv[2] ?? 3));
+const iterations = Number(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 3);
 if (!Number.isInteger(iterations) || iterations < 1) throw Error('Expected a positive repetition count');
 readFileSync(resolve(root, runtimeDir, '_framework/dotnet.js'));
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   if (path === '/') {
     res.setHeader('Content-Type', 'text/html');
-    return res.end('<title>Planetary benchmark</title>');
+    return res.end(
+      '<title>Planetary benchmark</title><script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>'
+    );
   }
   if (path === '/favicon.ico') {
     res.writeHead(204);
     return res.end();
   }
   const runtime = path.startsWith('/runtime/');
-  const base = resolve(root, runtime ? runtimeDir : '.');
-  const file = resolve(base, path.slice(runtime ? 9 : 1));
+  const dependency = path.startsWith('/telos/') ? '/telos/' : path.startsWith('/three/') ? '/three/' : null;
+  const base = dependency
+    ? resolve(
+        dependency === '/telos/' ? 'node_modules/@aetheris/three-telos/dist' : 'node_modules/three/build'
+      )
+    : resolve(root, runtime ? runtimeDir : '.');
+  const file = resolve(base, path.slice(dependency?.length ?? (runtime ? 9 : 1)));
   if (!file.startsWith(base + sep)) {
     res.writeHead(404);
     return res.end();
@@ -57,8 +65,8 @@ try {
   await page.goto('http://127.0.0.1:' + server.address().port);
   console.log(JSON.stringify({ runtimeDir, iterations, browser: browser.version() }));
   await page.evaluate(
-    async ({ docs, iterations }) => {
-      const modes = ['kernel', 'cpu', 'webgpu'];
+    async ({ docs, iterations, telos }) => {
+      const modes = telos ? ['cpu', 'webgpu', 'resident'] : ['kernel', 'cpu', 'webgpu'];
       const { Aetheris } = await import('/index.js');
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
       console.log(
@@ -69,6 +77,124 @@ try {
         })
       );
       const sessions = {};
+      let host, fromDisplayMesh, referencePick, referenceGrid;
+      const errors = [];
+      if (telos) {
+        const api = await import('/telos/index.js');
+        fromDisplayMesh = api.fromDisplayMesh;
+        const canvas = document.body.appendChild(document.createElement('canvas'));
+        host = await api.TelosHost.create(canvas, (message) => errors.push(message), undefined, {
+          residentPrisms: true
+        });
+        host.resize(960, 640);
+        console.log(
+          'Telos adapter',
+          JSON.stringify([host.owner.adapter.info.vendor, host.owner.adapter.info.architecture])
+        );
+      }
+
+      // Only the untimed correctness run enables copying. Production buffers cannot be mapped.
+      async function checkOutput(d) {
+        const { positions: output, stride, count } = host.geometry.get(d.id);
+        if (!stride) throw Error('Resident output missing');
+        const device = host.owner.device;
+        const read = device.createBuffer({
+          size: output.size,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+        });
+        const encoder = device.createCommandEncoder();
+        encoder.copyBufferToBuffer(output, 0, read, 0, output.size);
+        device.queue.submit([encoder.finish()]);
+        await read.mapAsync(GPUMapMode.READ);
+        const bytes = read.getMappedRange();
+        const same = (gpu, cpu, tolerance = 0) =>
+          gpu.length === cpu.length && gpu.every((x, i) => Math.abs(x - Math.fround(cpu[i])) <= tolerance);
+        if (
+          !same(new Float32Array(bytes, 0, stride / 4), d.positions) ||
+          !same(new Float32Array(bytes, stride, stride / 4), d.normals, 1e-6) ||
+          !same(new Uint32Array(bytes, 2 * stride, count), d.indices)
+        )
+          throw Error('GPU mismatch ' + d.id);
+        read.unmap();
+        read.destroy();
+      }
+
+      async function draw(model, mode, cold, start) {
+        const { device } = host.owner;
+        const scene = fromDisplayMesh(model.mesh);
+        // Isolate shaded solids. Thousands of individual edge draws would obscure the mesh cost.
+        scene.lines = [];
+        const resident = mode === 'resident';
+        const create = device.createBuffer;
+        if (cold && resident)
+          device.createBuffer = (desc) =>
+            create.call(
+              device,
+              desc.label === 'telos-prism' ? { ...desc, usage: desc.usage | GPUBufferUsage.COPY_SRC } : desc
+            );
+        const dispatches = host.metrics.prismDispatches;
+        const upload = host.metrics.prismUploadBytes;
+        const begin = performance.now();
+        host.setScene(scene);
+        host.fit();
+        host.render();
+        const submit = performance.now();
+        await device.queue.onSubmittedWorkDone();
+        const end = performance.now();
+        const defs = model.mesh.definitions.filter((d) => d.residentPrism);
+        if (
+          errors.length ||
+          (resident &&
+            (host.metrics.residentDefinitions !== 3 ||
+              host.metrics.prismDispatches !== dispatches + 3 ||
+              defs.length !== 3 ||
+              defs.some((d) => d.residentPrism.expanded)))
+        )
+          throw Error('Unexpected fallback or CPU expansion ' + (host.prismFallback ?? errors));
+        if (cold && resident) {
+          device.createBuffer = create;
+          host.setScene(scene);
+          if (host.metrics.prismDispatches !== dispatches + 3) throw Error('Recomputed retained wheels');
+          const expandedBytes = defs.reduce((sum, d) => sum + host.geometry.get(d.id).positions.size, 0);
+          console.log(JSON.stringify({ expandedBytes, planBytes: host.metrics.prismUploadBytes - upload }));
+          for (const d of defs) await checkOutput(d);
+        }
+        // Aim 10 mm outboard of the east journal. A ray by its inboard
+        // teeth crosses all three gear bounds and legitimately needs all three proxies.
+        const pixel = host.camera.project([52, 0, 10]);
+        const pickStart = performance.now();
+        const hit = host.picker.pick(pixel);
+        const firstPick = performance.now() - pickStart;
+        if (!hit?.occurrenceId.endsWith('.East.Wheel') || hit.faceId == null) throw Error('East wheel pick failed');
+        const identity = JSON.stringify([hit.occurrenceId, hit.faceId, hit.triangleIndex]);
+        referencePick ??= identity;
+        if (identity !== referencePick) throw Error('Changed pick ' + identity);
+        if (cold) {
+          const grid = [];
+          for (let y = 160; y <= 480; y += 40)
+            for (let x = 200; x <= 760; x += 40) {
+              const sample = host.picker.pick([x, y]);
+              grid.push(sample && [sample.occurrenceId, sample.faceId, sample.triangleIndex]);
+            }
+          referenceGrid ??= JSON.stringify(grid);
+          if (referenceGrid !== JSON.stringify(grid)) throw Error('Changed grid picks');
+          console.log('Pick', identity, 'grid hits', grid.filter(Boolean).length);
+        }
+        if (resident && !cold && !defs.some((d) => !d.residentPrism.expanded))
+          throw Error('Picking one wheel expanded the entire assembly');
+        host.setScene({ meshes: [], fields: [], lines: [] });
+        if (host.geometry.size || host.metrics.residentDefinitions) throw Error('Retained abandoned geometry');
+        const prepareAndDraw = model.timings.prism.totalMilliseconds + (end - begin);
+        return {
+          submit: submit - begin,
+          draw: end - begin,
+          firstFrame: end - start,
+          prepareAndDraw,
+          throughPick: prepareAndDraw + firstPick,
+          firstPick,
+          upload: host.metrics.prismUploadBytes - upload
+        };
+      }
       for (const mode of modes)
         sessions[mode] = await Aetheris.create({
           worker: true,
@@ -91,6 +217,7 @@ try {
             mode,
             i,
             total: ms,
+            ...(host ? await draw(model, mode, i === 0, start) : {}),
             mesh: t.meshMilliseconds + (t.prism?.totalMilliseconds ?? 0),
             ...t.prism
           };
@@ -161,14 +288,25 @@ try {
           JSON.stringify({
             mode,
             medianTotal: median('total'),
+            ...(host
+              ? {
+                  submit: median('submit'),
+                  draw: median('draw'),
+                  firstFrame: median('firstFrame'),
+                  firstPick: median('firstPick'),
+                  prepareAndDraw: median('prepareAndDraw'),
+                  throughPick: median('throughPick')
+                }
+              : {}),
             medianMesh: median('mesh'),
             medianExpansion: median('totalMilliseconds')
           })
         );
         await sessions[mode].dispose();
       }
+      host?.dispose();
     },
-    { docs, iterations }
+    { docs, iterations, telos }
   );
 } finally {
   await browser?.close();

@@ -35,22 +35,31 @@ Keep `package-lock.json` and the SDK directory dependencies intact.
 The experiment requires an Aetheris SDK with the prism planner. Build that
 checkout before running the benchmark. The standalone release pin predates
 the experiment. The editor keeps the standard mesh by default. Open
-`/local?tessellation=cpu` or `/local?tessellation=webgpu` and load the
-planetary project to compare the two preview backends. Both keep exports on
-the original kernel path.
+`/local?tessellation=cpu`, `/local?tessellation=webgpu` (worker readback),
+or `/local?tessellation=resident` (direct Telos draw) and load the planetary
+project. All three keep exports on the original kernel path.
 
 ```powershell
 node scripts/benchmark-planetary.mjs 3
 node scripts/benchmark-planetary.mjs 3 --aot
+node scripts/benchmark-planetary.mjs 9 --aot --telos
 ```
 
-Use Chrome and the installed SDK. The second command requires the production
+Use Chrome and the installed SDK. Both AOT commands require the production
 SDK build. Each mode starts a separate worker, checks the first model for
 closed seams and winding, then times fresh model sessions in rotating order.
 Compare warm medians for total compile time and meshing. The GPU timestamp
 covers the compute pass only. Dispatch and readback include data transfer.
 For the GPU contribution compare the two prism modes with each other. Both
 reuse the same cap triangulation, unlike the original kernel baseline.
+
+The `--telos` comparison requires hardware WebGPU and a matching Telos build.
+It compares the three prism modes through a shaded frame and a first pick.
+The cold check copies the actual Telos storage buffers for comparison and
+checks a grid of face picks. Timed resident frames never copy them back.
+`firstFrame` includes compilation, worker transfer and the GPU queue fence.
+`prepareAndDraw` sums SDK prism work and the time from scene submission to
+that fence, excluding compiler work, worker transfer and scene conversion.
 
 ## Package a Claude artifact
 

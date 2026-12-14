@@ -2,7 +2,27 @@
 
 Use the shared extrusion plan when comparing compute backends. It removes more work than the GPU can accelerate on this assembly. Keep the experiment opt-in until a broader set of profiles is qualified.
 
-## Measurement
+## Direct Telos rendering
+
+Run `node scripts/benchmark-planetary.mjs 9 --aot --telos` with the Aetheris SDK and Telos from `2e10b3ec`. In Helios, load the planetary project at `/local?tessellation=resident`. The default stays unchanged.
+
+On Chrome 158 with hardware NVIDIA Ampere, Telos expanded the three gear definitions on its render device. Each dispatch wrote both caps and the side strips to one vertex, normal and index buffer. The three planets shared the same wheel buffer. The gears required 163,456 bytes of GPU uploads, down from 396,288 bytes for complete meshes (59% less). Pin and carrier uploads are excluded from those byte counts. The kernel still samples curves, checks shared boundaries and triangulates the lower cap.
+
+These are independent medians of nine warm runs per mode, in milliseconds. The benchmark rotates the order, uses fresh sessions and draws shaded solids at 960 x 640 without edge overlays. A queue fence measures completion of rendering. The production viewer has no such wait.
+
+| Backend | Prepare and draw | First pick | Prepare, draw and pick | Compile through first frame | First frame range |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CPU plan | 7.5 | 1.4 | 8.8 | 1,697.2 | 1,669-1,852 |
+| Worker WebGPU with readback | 11.8 | 1.1 | 12.8 | 1,702.8 | 1,611-1,851 |
+| Telos resident | 4.9 | 1.8 | 6.6 | 1,688.5 | 1,624-1,841 |
+
+Prepare and draw adds worker prism processing to scene submission, fit and render. Only the full first-frame measurement includes kernel work, worker transport and scene conversion. The resident path reduced median prepare and draw time by 2.6 ms against CPU and 6.9 ms against worker WebGPU. It beat CPU on this step in eight of nine rounds. The end-to-end difference is small against timing variation. Keep the mode opt-in until larger assemblies and other adapters establish when to switch automatically.
+
+Picking uses transformed cap bounds to defer CPU proxies until a ray reaches a candidate. A ray through the meshing teeth can reach all three gear bounds. The timed pick targets the east planet 10 mm outboard of its journal and checks that some geometry stays unexpanded. The cold run also compared all 135 grid rays, including 50 hits, with identical occurrence, face and triangle results across modes.
+
+The cold correctness check explicitly enables copying on the three output buffers. All float32 positions and indices matched CPU exactly and normals agreed within 0.000001. Drawing the same scene again reused the buffers. Timed frames and the application have no geometry readback. The production Helios build also rendered with edges, picked the sun face on both hardware and simulated compute failure, and exported a byte-identical GLB in those two modes and WebGL with WebGPU disabled. The CPU exporter remains independent of display geometry.
+
+## Earlier worker-only measurement
 
 The local Aetheris SDK at `27ff0ef7` ran in a dedicated worker in Chrome 158 on an NVIDIA GeForce RTX 3070. The scene has nine parts and five distinct meshes. The ring, sun and satellite use 3,218 strip columns in one compute dispatch. The carrier and pin keep the original CPU mesher. Assemblies reuse the satellite and pin at each station.
 
