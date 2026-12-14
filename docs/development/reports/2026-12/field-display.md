@@ -67,9 +67,8 @@ In these runs the first request for each profile took 122–182 ms with fields
 and 30–83 ms with meshes. Both workers had already compiled the plates.
 Warm draws took 0.91–1.41 ms for a field and 0.39–0.49 ms for a mesh.
 A warm field shortens time to first display on the curved examples, but
-an immediate pick can spend that saving. Changing dimensions can also
-require a fresh shader. A useful next experiment would separate span values
-from the pipeline so an edit can reuse the compiled shader.
+an immediate pick can spend that saving. In that build, changing dimensions could
+also require a fresh shader. The next experiment measures that cost.
 
 The benchmark reads back WebGPU pixels along each extrusion axis and from
 an oblique perspective. All six silhouettes agreed with the eager mesh
@@ -82,3 +81,46 @@ Three of twelve standalone parts now qualify. The compiler also retained
 fields for 67 assembly definitions, all in ATLAS and the guitar. Assemblies
 continue to draw their prepared meshes. The gearset, drafted solids,
 arbitrary blends and imported parts still use meshes.
+
+## Dimension edits with a retained pipeline
+
+Open Simple bracket and change **Parameters → width** from 20 to 26 mm.
+The field should immediately cover the extra 6 mm. Switch to Top and pick
+the extension. The production browser test counts WebGPU pipeline creation
+and checks that the picked face offers Add hole.
+
+Run `node scripts/benchmark-field-edits.mjs --aot` against the production SDK
+and Telos. For the control, place the prior Aetheris aa105a86 production
+`_framework` directory under the SDK's `dist/runtime-aot-baseline/` and add
+`--baseline`. Both runs use the same Telos frontend, GPU and test harness.
+The AOT worker is the only substitution.
+
+Chrome 158 on NVIDIA Ampere, 960 × 640. Each cell gives two runs in ms,
+with the order reversed in the second run. Each value is the median of
+seven distinct changes after opening the model. Timing starts at SDK
+`setSource` and ends at GPU queue completion. Pixel readback, UI debounce,
+picking and initial shader creation are outside that interval.
+
+| Change | Prior build | Shared pipeline |
+| --- | ---: | ---: |
+| Bracket width | 95.8 / 75.4 | 25.5 / 25.0 |
+| Through-hole diameter | 59.3 / 53.6 | 20.2 / 21.0 |
+| Four corner radii | 135.9 / 98.5 | 18.8 / 18.4 |
+
+Every edit changed the retained geometry identity, reused the live shader
+module and pipeline, and reported zero shader generation time. Each edited
+boundary was sampled on both sides in the WebGPU framebuffer. A second
+check drew an 8 mm and a 16 mm bore simultaneously with one shader.
+
+There is a cost to reading the parameters. Repeating the original
+`benchmark-fields.mjs --aot` protocol gave 1.40–2.00 ms per warm field draw
+for the three profile examples, up from 0.91–1.41 ms. First requests took
+125–138 ms with the worker already running. Changes to the operation graph
+or the span layout can still compile a different shader. All six silhouette
+comparisons and both GLB byte comparisons passed on both runs.
+
+After the AOT rim fix, a final run measured 24.5 ms for width, 21.5 ms
+for bore diameter and 19.5 ms for radii. The same pipeline handled all
+seven changes in each case. Warm profile draws ranged from 1.41 to
+2.70 ms on that run. All 16 production browser tests passed, plus eight
+separate replays of the mixed-hole side-rim regression.

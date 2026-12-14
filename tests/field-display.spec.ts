@@ -25,6 +25,38 @@ test('traced bracket shows the field before the foot is picked for drilling', as
   await expect(page.getByRole('button', { name: 'Add hole on selected face', exact: true })).toBeEnabled();
 });
 
+test('changing bracket width reuses the live WebGPU pipeline and updates pick geometry', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!globalThis.GPUDevice) return;
+    const original = GPUDevice.prototype.createRenderPipeline;
+    GPUDevice.prototype.createRenderPipeline = function (descriptor) {
+      const pipeline = original.call(this, descriptor);
+      if (/^\["[a-f0-9]{64}",/.test(descriptor.label ?? '')) {
+        const root = document.documentElement;
+        root.dataset.fieldPipelines = String(Number(root.dataset.fieldPipelines ?? 0) + 1);
+      }
+      return pipeline;
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Simple bracket', exact: true }).click();
+  await page.mouse.move(10, 10);
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 90_000 });
+  test.skip(!await page.evaluate(async () => !!await navigator.gpu?.requestAdapter()), 'WebGPU required');
+  const canvas = page.locator('[data-testid="viewport"] canvas');
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"visibleFields":1/);
+  await expect(page.locator('html')).toHaveAttribute('data-field-pipelines', '1');
+  await page.getByRole('tab', { name: /^Parameters/ }).click();
+  const width = page.getByLabel('Parameter width', { exact: true }).locator('input').first();
+  await width.fill('26');
+  await width.press('Enter');
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"visibleFields":1.*"target":\[15,-13,20\]/);
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await clickWorld(page, [16, -23, 3]);
+  await expect(page.getByRole('button', { name: 'Add hole on selected face', exact: true })).toBeEnabled();
+  await expect(page.locator('html')).toHaveAttribute('data-field-pipelines', '1');
+});
+
 test('field display draws the bore before picking, then resolves the original face and edge', async ({ page }) => {
   const canvas = await openPlate(page);
   test.skip(!await page.evaluate(async () => !!await navigator.gpu?.requestAdapter()), 'WebGPU required');
