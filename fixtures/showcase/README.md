@@ -11,6 +11,11 @@ keep the names `FootSeat` and `UprightSeat` for downstream features. For a
 radius that defines the outline, place `Round(r)` between the adjoining trace
 stages. Use an edge finish on the extruded part for a machining operation.
 
+Open **Advanced → Planetary gearset** and change `depth: 6mm` to `depth: 8mm`
+in `stage.firmasm`. Rebuild and look underneath. The carrier and all three
+pins extend down together. The gear faces stay at the same height.
+See the [STEP checks and deliberate faults](../../docs/development/reports/2026-12/planetary-gearset.md).
+
 The card order and tiers live in `src/showcase/examples.json`, also read by
 the wireframe generator. Refresh mirrored source with
 `node scripts/sync-showcase.mts` from HeliosCAD, with Aetheris in the sibling

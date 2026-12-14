@@ -215,5 +215,18 @@
     "background": "#f4f0e6",
     "view": "IsometricZUp",
     "sha256": "ef930f4c38244dbb82246cb9a91f2bcb486228f5871a1ece044d35e64f20d32f"
+  },
+  {
+    "id": "planetary",
+    "source": "fixtures/showcase/planetary/stage.firmasm",
+    "kind": "Assembly",
+    "projection": "placed-topology-edges",
+    "hiddenBoundaries": [],
+    "occurrences": 9,
+    "edgeCount": 3021,
+    "state": {},
+    "background": "#f4f0e6",
+    "view": "Top",
+    "sha256": "7aa9dad58850b7ca00090e420141a3605f8aa8284b9f9f240b2dee1cb0f1e123"
   }
 ]

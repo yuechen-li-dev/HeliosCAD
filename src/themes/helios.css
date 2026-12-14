@@ -479,6 +479,7 @@ button.viewport-renderer-note:hover { color: var(--text-primary); border-color: 
 .graph-panel .assembly-joint.joint-fixed .react-flow__edge-path { stroke-width: 2.4; }
 .graph-panel .assembly-joint.joint-prismatic .react-flow__edge-path, .graph-panel .assembly-joint.joint-cylindrical .react-flow__edge-path { stroke-dasharray: 6 3; }
 .graph-panel .assembly-joint.joint-axial .react-flow__edge-path { stroke-dasharray: 2 3; }
+.graph-panel .assembly-joint:hover .react-flow__edge-path,
 .graph-panel .assembly-joint.selected .react-flow__edge-path { stroke: var(--gold); stroke-width: 2.6; }
 .graph-panel .assembly-joint .react-flow__edge-text { font-size: var(--type-caption); }
 .graph-panel .assembly-joint.selected .react-flow__edge-text { font-weight: 600; }

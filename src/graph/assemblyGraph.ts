@@ -136,7 +136,8 @@ export function partHeight(part: AssemblyPart) { return PART_HEADER + Math.max(1
 /** Ground and anchored parts first; each joint pulls its B part after its A part (right of it, or below in a tall pane). */
 export function layoutAssembly(graph: AssemblyGraph, direction: 'LR' | 'TB' = 'LR'): PositionedPart[] {
   const g = new dagre.graphlib.Graph();
-  g.setGraph(direction === 'LR' ? { rankdir: 'LR', nodesep: 26, ranksep: 90, marginx: 24, marginy: 24 } : { rankdir: 'TB', nodesep: 30, ranksep: 56, marginx: 24, marginy: 24 });
+  const shared = graph.parts.some(part => part.ports.some(port => port.joints.length > 1));
+  g.setGraph(direction === 'LR' ? { rankdir: 'LR', nodesep: 26, ranksep: shared ? 180 : 90, marginx: 24, marginy: 24 } : { rankdir: 'TB', nodesep: 30, ranksep: 56, marginx: 24, marginy: 24 });
   g.setDefaultEdgeLabel(() => ({}));
   for (const part of graph.parts) g.setNode(part.id, { width: PART_WIDTH, height: partHeight(part) });
   for (const joint of graph.joints) if (joint.a && joint.b && joint.a.part !== joint.b.part) g.setEdge(joint.a.part, joint.b.part);

@@ -35,6 +35,7 @@ describe('curated example gallery', () => {
     expect(basic.getByRole('button', { name: 'Open Rounded tray' })).toBeVisible();
     expect(basic.queryByRole('button', { name: 'Open Bearing mount' })).toBeNull();
     const advanced = within(screen.getByRole('group', { name: 'Advanced models' }));
+    expect(advanced.getByRole('button', { name: 'Open Planetary gearset' })).toBeVisible();
     expect(advanced.getByRole('button', { name: 'Open Bearing mount' })).toBeVisible();
     expect(advanced.getByRole('button', { name: 'Open Seated fastener' })).toBeVisible();
     expect(advanced.queryByRole('button', { name: 'Open Checked plate' })).toBeNull();

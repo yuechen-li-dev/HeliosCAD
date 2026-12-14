@@ -1,0 +1,53 @@
+Appearance Blue { color: [0.09,0.24,0.37]; metallic: 0.48; roughness: 0.31; }
+Appearance Gold { color: [0.91,0.53,0.12]; metallic: 0.6; roughness: 0.32; }
+Appearance Silver { color: [0.63,0.74,0.80]; metallic: 0.56; roughness: 0.27; }
+Appearance Graphite { color: [0.14,0.17,0.20]; metallic: 0.42; roughness: 0.35; }
+Material Steel { identity: "steel"; appearance: Silver; }
+Material Bronze { identity: "bronze"; appearance: Gold; }
+
+Record CarrierSpec { orbit: Length; depth: Length }
+
+// The journals sit 120 degrees apart. Their seats and the published
+// frames use the same orbit, with sin(120 deg) = 0.866025403784.
+// The three lightening holes sit between the journals on a 32 mm radius.
+Template<spec: CarrierSpec> Struct Carrier {
+    Require web => spec.orbit > 35mm && spec.orbit < 48mm && spec.depth > 0mm
+    Circle2 Outside { center: [0mm,0mm]; radius: 53mm }
+    Profile Outline { Loop Outer { Outside |> TraceLoop } }
+    Compose Body { Base stock { profile: Outline; from: 0mm; to: spec.depth; role: Stock } }
+    Modify Body {
+        Hole<Shaft> Spindle { on: +Z; center: Point2(0mm,0mm); diameter: 20mm; end: ThroughAll }
+        Hole<Shaft> EastSeat { on: +Z; center: Point2(spec.orbit,0mm); diameter: 8mm; end: ThroughAll }
+        Hole<Shaft> NorthSeat { on: +Z; center: Point2(-spec.orbit / 2, spec.orbit * 0.866025403784); diameter: 8mm; end: ThroughAll }
+        Hole<Shaft> SouthSeat { on: +Z; center: Point2(-spec.orbit / 2, -spec.orbit * 0.866025403784); diameter: 8mm; end: ThroughAll }
+        Hole<Shaft> WestWindow { on: +Z; center: Point2(-32mm,0mm); diameter: 32mm; end: ThroughAll }
+        Hole<Shaft> UpperWindow { on: +Z; center: Point2(16mm,32mm * 0.866025403784); diameter: 32mm; end: ThroughAll }
+        Hole<Shaft> LowerWindow { on: +Z; center: Point2(16mm,-32mm * 0.866025403784); diameter: 32mm; end: ThroughAll }
+    }
+    expose {
+        Semantic East { DatumFrame Frame = [spec.orbit,0mm,spec.depth] x [1,0,0] y [0,1,0] z [0,0,1]; }
+        Semantic NorthWest { DatumFrame Frame = [-spec.orbit / 2, spec.orbit * 0.866025403784,spec.depth] x [1,0,0] y [0,1,0] z [0,0,1]; }
+        Semantic SouthWest { DatumFrame Frame = [-spec.orbit / 2, -spec.orbit * 0.866025403784,spec.depth] x [1,0,0] y [0,1,0] z [0,0,1]; }
+    }
+}
+
+// A single turned pin with a flush 8 mm tenon, 9.8 mm journal and
+// rounded retaining head. The tenon is a nominal seat, with no fit class.
+Template<grip: Length> Struct ShoulderPin {
+    Axis spindle { origin: [0mm,0mm,0mm]; direction: [0,0,1] }
+    Concept Struct turning on XZ {
+        Rect2 tenon { center: [2mm,grip/2]; size: [4mm,grip] }
+        Rect2 journal { center: [2.45mm,grip+5.25mm]; size: [4.9mm,10.5mm] }
+        Rect2 head { center: [4mm,grip+11.5mm]; size: [8mm,2mm] }
+        Line2 axisEdge { from: head.TopLeft; to: tenon.BottomLeft }
+    }
+    Profile meridian using turning {
+        Loop Outer {
+            tenon.Bottom as EndFace |> tenon.Right as Fit
+                |> journal.Bottom from tenon.TopRight as Shoulder |> journal.Right as Bearing
+                |> head.Bottom from journal.TopRight as Retainer |> head.Right as Rim
+                |> Round(0.6mm) |> head.Top from head.TopRight to head.TopLeft as Crown |> axisEdge |> Close
+        }
+    }
+    Revolve Pin { profile: meridian; about: spindle; angle: full }
+}
