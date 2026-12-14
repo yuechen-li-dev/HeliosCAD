@@ -2,6 +2,26 @@
 
 Use the shared extrusion plan when comparing compute backends. It removes more work than the GPU can accelerate on this assembly. Keep the experiment opt-in until a broader set of profiles is qualified.
 
+## Incremental assembly edits
+
+With Aetheris `342557fb`, changing the sun bore keeps four of the five exact definitions and their meshes. The previous session cache in `2b97de02` reused the carrier and pin meshes but rebuilt every gear. The native gear bodies bypass STEP import, so they lacked the canonical import text the cache normally requires. Local gears now use their individual declarations. Templates use the same catalog with sibling gears blanked that the compiler consumes.
+
+Run `node scripts/benchmark-planetary.mjs 9 --aot --edits --profile` for the default kernel or `node scripts/benchmark-planetary.mjs 9 --aot --edits --telos` for resident rendering. The benchmark keeps one model alive, warms it with one edit, then alternates between 14 and 16 mm with an unchanged rebuild after each edit. These are nine-run medians in milliseconds from separate production WASM runs in Chrome 158 on NVIDIA Ampere. The baseline used the same sequence with the new cache assertions disabled.
+
+| Path and timing boundary | Before | After |
+| --- | ---: | ---: |
+| Default kernel, bore edit through SDK return | 813.8 | 194.3 |
+| Default kernel, unchanged rebuild through SDK return | 779.6 | 43.9 |
+| Resident, bore edit through SDK return | 307.4 | 119.8 |
+| Resident, bore edit through first shaded frame | 314.8 | 126.5 |
+| Resident, unchanged rebuild through first shaded frame | 278.3 | 49.2 |
+
+The first frame includes a GPU queue fence and excludes edge overlays. One bore change issued one gear dispatch. Unchanged rebuilds issued zero. For the bore edit, the resident path spent 95.6 ms compiling and 18.0 ms preparing meshes. On the default path mesh preparation fell from 569.2 to 91.9 ms.
+
+The same session rejected six invalid gear engagements and retained every last-good mesh on recovery. Increasing plate depth replaced the carrier and pin. Resizing the carrier in its included file replaced only the carrier. Those checks run once after the timed samples.
+
+In the production Helios editor, changing one digit took 165 ms with resident WebGPU and 154 ms on its WebGL fallback. Each edited GLB matched the corresponding pre-change export, and reverting restored the original GLB byte for byte. Replacing a whole document can reformat unrelated declarations and invalidate more definitions. The session still parses, solves placements and checks the assembly every time. Fresh sessions start cold.
+
 ## Kernel profile and speedup
 
 Aetheris `2b97de02` reduced median planetary mesh preparation by 78%. The carrier alone accounted for about 755 ms of the improvement. Gear cap triangulation took about 6 ms before optimization, so the triangulator stayed unchanged.

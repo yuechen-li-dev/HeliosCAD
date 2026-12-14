@@ -13,6 +13,7 @@ const docs = Object.fromEntries(
 const root = resolve('node_modules/@aetheris/cad/dist');
 const profile = process.argv.includes('--profile');
 const telos = process.argv.includes('--telos');
+const edits = process.argv.includes('--edits');
 const runtimeDir = process.argv.includes('--aot') ? 'runtime-aot' : 'runtime';
 const iterations = Number(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 3);
 if (!Number.isInteger(iterations) || iterations < 1) throw Error('Expected a positive repetition count');
@@ -66,7 +67,7 @@ try {
   await page.goto('http://127.0.0.1:' + server.address().port);
   console.log(JSON.stringify({ runtimeDir, iterations, browser: browser.version() }));
   await page.evaluate(
-    async ({ docs, iterations, telos, profile }) => {
+    async ({ docs, iterations, telos, profile, edits }) => {
       const modes = telos ? ['cpu', 'webgpu', 'resident'] : ['kernel', 'cpu', 'webgpu'];
       const { Aetheris } = await import('/index.js');
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
@@ -198,6 +199,115 @@ try {
           upload: host.metrics.prismUploadBytes - upload
         };
       }
+      const medianOf =
+        (warm) =>
+        (k, samples = warm) => {
+          const a = samples.map((r) => r[k]).sort((x, y) => x - y);
+          if (a[0] === undefined) return undefined;
+          const mid = Math.floor(a.length / 2);
+          return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+        };
+      if (edits) {
+        // Match Helios. Keep the model and viewport alive across root and include edits.
+        const cad = await Aetheris.create({
+          worker: true,
+          wasmUrl: '/runtime/',
+          tessellation: telos ? 'resident' : undefined
+        });
+        const sourceName = 'stage.firmasm';
+        const original = docs[sourceName];
+        const wider = original.replace('BoreDiameter: 14mm', 'BoreDiameter: 16mm');
+        const options = (source) => ({
+          sourceName,
+          projectDocuments: { ...docs, [sourceName]: source },
+          performance: profile
+        });
+        const { model, diagnostics } = await cad.compile(original, options(original));
+        if (!model) throw Error(JSON.stringify(diagnostics));
+        async function render() {
+          if (!host) return;
+          const scene = fromDisplayMesh(model.mesh);
+          scene.lines = [];
+          host.setScene(scene);
+          host.fit();
+          host.render();
+          await host.owner.device.queue.onSubmittedWorkDone();
+          if (errors.length || host.metrics.residentDefinitions !== 3)
+            throw Error('Expected three resident gears ' + (host.prismFallback ?? errors));
+        }
+        await render();
+        async function edit(label, source, expected, dispatches) {
+          const before = model.mesh.definitions;
+          const prior = host?.metrics.prismDispatches;
+          const start = performance.now();
+          const result = await model.setSource(source, options(source));
+          const total = performance.now() - start;
+          if (!result.success) throw Error(JSON.stringify(result.diagnostics));
+          await render();
+          const firstFrame = host ? performance.now() - start : undefined;
+          const changed = model.mesh.definitions.filter((d) => !before.includes(d)).map((d) => d.identity);
+          const t = model.timings;
+          const row = {
+            label,
+            total,
+            firstFrame,
+            compile: t.compileMilliseconds,
+            mesh: t.meshMilliseconds + (t.prism?.totalMilliseconds ?? 0),
+            rebuilt: t.reuse.rebuiltDefinitions,
+            changed,
+            dispatches: host ? host.metrics.prismDispatches - prior : undefined
+          };
+          console.log(JSON.stringify(row));
+          if (
+            (label !== 'recover' && t.reuse.rebuiltDefinitions !== expected.length) ||
+            model.mesh.definitions.length !== 5 ||
+            changed.length !== expected.length ||
+            !expected.every((name) => changed.includes(name)) ||
+            (host && row.dispatches !== dispatches) ||
+            (profile && t.profile.counts['mesh.prepared'] !== expected.length)
+          )
+            throw Error('Unexpected invalidation on ' + label);
+          return row;
+        }
+        await edit('warmup', wider, ['SunWheel'], 1);
+        const samples = [];
+        for (let i = 0; i < iterations; i++) {
+          const source = i % 2 ? wider : original;
+          samples.push(await edit('bore', source, ['SunWheel'], 1));
+          samples.push(await edit('repeat', source, [], 0));
+        }
+        for (const label of ['bore', 'repeat']) {
+          const group = samples.filter((r) => r.label === label);
+          const median = medianOf(group);
+          console.log(
+            JSON.stringify({
+              medianEdit: label,
+              total: median('total'),
+              compile: median('compile'),
+              mesh: median('mesh'),
+              firstFrame: host ? median('firstFrame') : undefined
+            })
+          );
+        }
+        const accepted = model.source;
+        const bad = accepted.replace('Phase: 10deg', 'Phase: 0deg');
+        const failure = await model.setSource(bad, options(bad));
+        if (
+          failure.success ||
+          failure.diagnostics.filter((d) => d.code === 'firmament-gear-engagement-mismatch').length !== 6
+        )
+          throw Error('Expected six engagement errors');
+        await edit('recover', accepted, [], 0);
+        const deeper = accepted.replace('depth: 6mm', 'depth: 8mm');
+        await edit('depth', deeper, ['Carrier<spec:layout>', 'ShoulderPin<grip:8mm>'], 0);
+        docs['carrier.firmament'] = docs['carrier.firmament'].replace('radius: 53mm', 'radius: 54mm');
+        await edit('include', deeper, ['Carrier<spec:layout>'], 0);
+        await model.dispose();
+        await cad.dispose();
+        host?.dispose();
+        return;
+      }
+
       for (const mode of modes)
         sessions[mode] = await Aetheris.create({
           worker: true,
@@ -317,12 +427,7 @@ try {
         }
       for (const mode of modes) {
         const warm = rows.filter((r) => r.mode === mode && r.i);
-        const median = (k, samples = warm) => {
-          const a = samples.map((r) => r[k]).sort((x, y) => x - y);
-          if (a[0] === undefined) return undefined;
-          const mid = Math.floor(a.length / 2);
-          return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
-        };
+        const median = medianOf(warm);
         if (profile) {
           const samples = warm.map((r) => r.phases);
           const medianPhases = {};
@@ -351,7 +456,7 @@ try {
       }
       host?.dispose();
     },
-    { docs, iterations, telos, profile }
+    { docs, iterations, telos, profile, edits }
   );
 } finally {
   await browser?.close();

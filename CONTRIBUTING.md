@@ -46,7 +46,21 @@ node scripts/benchmark-planetary.mjs 9 --aot --telos
 node scripts/benchmark-planetary.mjs 9 --aot --telos --profile
 ```
 
-Add `--profile` to log kernel time per definition, warm phase medians and
+To benchmark edits on one live model, use either of these commands.
+
+```powershell
+node scripts/benchmark-planetary.mjs 9 --aot --edits
+node scripts/benchmark-planetary.mjs 9 --aot --edits --telos --profile
+```
+
+The first runs the default kernel. The second keeps a resident Telos scene
+alive and checks compute dispatches and mesh preparation counts. Both
+alternate the sun bore between 14 and 16 mm, rebuild identical inputs,
+reject a phase error, recover, change carrier depth and resize the plate
+in the included file. They fail on unexpected definition replacements.
+The medians cover the bore edits and unchanged rebuilds separately.
+
+For the fresh-session benchmarks, add `--profile` to log kernel time per definition, warm phase medians and
 allocated bytes for assembly meshing. Phase times include child work.
 The cold run hashes positions, normals, triangle indices, face ranges
 and picking edges after drawing. Compare these hashes for the same
@@ -54,7 +68,7 @@ backend across revisions. Reading the arrays materializes CPU copies
 in resident mode, so timed runs skip that step.
 
 Use Chrome and the installed SDK. All AOT commands require the production
-SDK build. Each mode starts a separate worker, checks the first model for
+SDK build. Each fresh-session mode starts a separate worker, checks the first model for
 closed seams and winding, then times fresh model sessions in rotating order.
 Compare warm medians for total compile time and meshing. The GPU timestamp
 covers the compute pass only. Dispatch and readback include data transfer.
