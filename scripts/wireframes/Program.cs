@@ -22,7 +22,9 @@ foreach (var (id, root, kind) in examples)
     if (selectedIds.Count > 0 && !selectedIds.Contains(id)) continue;
     var source = Path.Combine(helios, "fixtures/showcase", id, root);
     var state = id == "atlas" ? new Dictionary<string, double> { ["Shoulder"] = -65, ["Elbow"] = 100, ["GripLeft"] = 4, ["GripRight"] = 4 } : new Dictionary<string, double>();
-    var options = new BrepWireframeOptions(View: WireframeView.IsometricZUp, Density: 2, Width: 900, Height: 900, Background: "#f4f0e6",
+    // Look down the input axis so teeth on opposite faces project onto each other.
+    var view = id == "planetary" ? WireframeView.Top : WireframeView.IsometricZUp;
+    var options = new BrepWireframeOptions(View: view, Density: 2, Width: 900, Height: 900, Background: "#f4f0e6",
         IsoLineColor: "#000000", BoundaryColor: "#000000", BoundaryWidth: 2.2, IsoLineWidth: 1.6, ShowLabel: false, Center: true);
     string svg; int edgeCount; int occurrences;
     if (kind == "Part")

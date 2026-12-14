@@ -41,7 +41,7 @@ const PartNode = memo(function PartNode({ data }: NodeProps<Node<PartData>>) {
       <small>{part.kind === 'ground' ? 'Assembly frame' : `${part.kind === 'subassembly' ? 'Subassembly' : 'Part'} · ${part.definition ?? '—'}`}</small>
     </header>
     <ol className="assembly-ports">
-      {part.ports.length === 0 && <li className="assembly-port empty">No named frames</li>}
+      {part.ports.length === 0 && <li className="assembly-port empty">No ports shown</li>}
       {part.ports.map(port => <li key={port.key} className={`assembly-port${activePorts.has(port.key) ? ' active' : ''}`}>
         <Handle id={`in:${port.key}`} type="target" position={Position.Left} isConnectable={editable} aria-label={`Mate to ${part.name}.${port.key}`} title={`Mate frame ${part.name}.${port.key}`} />
         <span>{port.key}</span>
@@ -63,6 +63,7 @@ export function AssemblyCanvas({ graph, theme, selectedId, onSelect, onOpenSourc
   const [fitted, setFitted] = useState('');
   const structure = direction + layoutRevision + laid.map(p => `${p.id}:${p.ports.length}`).join('|');
   const selectedJoint = graph.joints.find(j => j.id === selectedId);
+  const [hoveredJoint, setHoveredJoint] = useState<string | null>(null);
 
   const input: Node<PartData>[] = useMemo(() => laid.map(part => {
     const active = new Set<string>();
@@ -77,10 +78,16 @@ export function AssemblyCanvas({ graph, theme, selectedId, onSelect, onOpenSourc
     const from = portOf(graph, joint.a), to = portOf(graph, joint.b);
     if (!from || !to) return [];
     const selected = joint.id === selectedId;
-    return [{ id: joint.id, source: joint.a.part, sourceHandle: `out:${from.key}`, target: joint.b.part, targetHandle: `in:${to.key}`, type: 'smoothstep',
-      label: `${joint.name} · ${joint.kind}`, className: `assembly-joint joint-${joint.kind.toLowerCase()}${selected ? ' selected' : ''}`,
+    // Smooth steps from a shared port can coincide all the way to the opposite
+    // card. Fan them out and show one full label at a time in the narrow gap.
+    const shared = from.joints.length > 1 || to.joints.length > 1;
+    const showLabel = !shared || (hoveredJoint ?? selectedId) === joint.id;
+    const label = `${joint.name} · ${joint.kind}`;
+    return [{ id: joint.id, source: joint.a.part, sourceHandle: `out:${from.key}`, target: joint.b.part, targetHandle: `in:${to.key}`, type: shared ? 'default' : 'smoothstep',
+      ariaLabel: label, label: showLabel ? label : undefined, zIndex: shared && showLabel ? 1 : 0,
+      className: `assembly-joint joint-${joint.kind.toLowerCase()}${selected ? ' selected' : ''}`,
       markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 }, labelBgPadding: [5, 3] as [number, number], labelBgBorderRadius: 0, interactionWidth: 18 }];
-  }), [graph, selectedId]);
+  }), [graph, selectedId, hoveredJoint]);
 
   useEffect(() => {
     if (structure === fitted) return;
@@ -102,6 +109,7 @@ export function AssemblyCanvas({ graph, theme, selectedId, onSelect, onOpenSourc
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode={theme === 'apollonia' ? 'light' : 'dark'}
       nodesDraggable nodesConnectable={!!authoring} elementsSelectable={false} minZoom={0.15} maxZoom={2} zoomOnDoubleClick={false} connectionRadius={28}
       onNodesChange={onNodesChange}
+      onEdgeMouseEnter={(_, edge) => setHoveredJoint(edge.id)} onEdgeMouseLeave={() => setHoveredJoint(null)}
       onNodeClick={(_, node) => onSelect(node.id)} onNodeDoubleClick={(_, node) => onOpenSource(node.id)}
       onEdgeClick={(_, edge) => onSelect(edge.id)} onEdgeDoubleClick={(_, edge) => onOpenSource(edge.id)}
       onConnectEnd={(event, state) => {

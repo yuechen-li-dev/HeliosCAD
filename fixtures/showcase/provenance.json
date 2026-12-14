@@ -312,6 +312,18 @@
     "sha256": "7e5b1f2de84f347fd1e2944a82a7f40c5dd12d278e23743b0dd787a72cfb3245"
   },
   {
+    "project": "planetary",
+    "origin": "HeliosCAD/fixtures/showcase/planetary/stage.firmasm",
+    "document": "stage.firmasm",
+    "sha256": "8fd26364754dfdf3eb1fc1548df411972efd5fe7b4426f541f91e0b6260aea1e"
+  },
+  {
+    "project": "planetary",
+    "origin": "HeliosCAD/fixtures/showcase/planetary/carrier.firmament",
+    "document": "carrier.firmament",
+    "sha256": "5849bb497e1e18bef11b823b1b6a26cd0117cac7348301a7edf4f0f2fb62fd6e"
+  },
+  {
     "project": "basic-bracket",
     "origin": "HeliosCAD/fixtures/showcase/basic-bracket/bracket.firmament",
     "document": "bracket.firmament",

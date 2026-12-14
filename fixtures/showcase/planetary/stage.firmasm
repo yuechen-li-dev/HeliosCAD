@@ -1,0 +1,75 @@
+// Planetary gearset, viewed from the input side. Hold the 60-tooth ring
+// fixed and drive the 24-tooth sun for an ideal 3.5:1 reduction at the
+// carrier. This is one assembled pose. Housing and shafts are omitted.
+Units: mm
+include "carrier.firmament";
+
+// Try depth: 8mm. The shoulder pins grow with the plate, and both gear
+// faces retain 0.25 mm of end clearance. Orbit is set by the pitch circles.
+Static layout: CarrierSpec = CarrierSpec { orbit: 42mm; depth: 6mm }
+
+// All pitch circles share module 2. The two mesh distances must agree:
+// (24 + 18) * 2 / 2 = (60 - 18) * 2 / 2 = 42 mm.
+SpurGear SunWheel {
+    Module: 2mm Teeth: 24 PressureAngle: 20deg FaceWidth: 10mm
+    BoreDiameter: 14mm Backlash: 0.12mm Phase: 0deg
+}
+// Half a tooth pitch (180/18) puts a space opposite the sun's tooth.
+// Each 120 degree station spans whole tooth pitches on all three wheels.
+SpurGear Satellite {
+    Module: 2mm Teeth: 18 PressureAngle: 20deg FaceWidth: 10mm
+    BoreDiameter: 10mm Backlash: 0.12mm Phase: 10deg
+}
+InternalSpurGear Annulus {
+    Module: 2mm Teeth: 60 PressureAngle: 20deg FaceWidth: 10mm
+    OutsideDiameter: 138mm Backlash: 0.12mm Phase: 0deg
+}
+
+Subassembly PlanetUnit {
+    <Assembly PlanetUnit>
+        <Part Wheel = Satellite> material: Steel;</Part>
+        <Part Pin = ShoulderPin<grip:layout.depth>> material: Steel with { appearance: Graphite; };
+            Placement { From: Origin; To: Parent; TranslateLocal: [0mm,0mm,-layout.depth - 0.25mm]; }
+        </Part>
+    </Assembly>
+    anchor: PlanetUnit.Wheel;
+    expose { Gear Teeth = Wheel; }
+}
+
+Subassembly Coaxial {
+    <Assembly Coaxial>
+        <Part Ring = Annulus> material: Steel with { appearance: Blue; };</Part>
+        <Part Sun = SunWheel> material: Bronze;
+            Placement { From: Origin; To: Parent; }
+        </Part>
+    </Assembly>
+    anchor: Coaxial.Ring;
+    expose { Gear SunPort = Sun; Gear RingPort = Ring; }
+}
+
+Assembly Planetary {
+    <Assembly Planetary>
+        <Assembly Core = Coaxial></Assembly>
+        <Part Spider = Carrier<spec:layout>> material: Steel with { appearance: Blue; };
+            Placement { From: Origin; To: World; TranslateLocal: [0mm, 0mm, -layout.depth - 0.25mm]; }
+        </Part>
+        <Assembly East = PlanetUnit>
+            Placement { From: Origin; To: Planetary.Spider.East.Frame; TranslateLocal: [0mm,0mm,0.25mm]; }
+        </Assembly>
+        <Assembly NorthWest = PlanetUnit>
+            Placement { From: Origin; To: Planetary.Spider.NorthWest.Frame; TranslateLocal: [0mm,0mm,0.25mm]; }
+        </Assembly>
+        <Assembly SouthWest = PlanetUnit>
+            Placement { From: Origin; To: Planetary.Spider.SouthWest.Frame; TranslateLocal: [0mm,0mm,0.25mm]; }
+        </Assembly>
+    </Assembly>
+    Anchor: Planetary.Core.RingPort;
+    // Assert centered engagement on each placed mesh. Change Satellite Phase
+    // from 10deg to 0deg to see all six assertions catch tooth-on-tooth contact.
+    Interface<Gear> SunEast { A: Planetary.East.Teeth; B: Planetary.Core.SunPort; EngagementPhase: 0deg; }
+    Interface<Gear> RingEast { A: Planetary.East.Teeth; B: Planetary.Core.RingPort; EngagementPhase: 0deg; }
+    Interface<Gear> SunNorthWest { A: Planetary.NorthWest.Teeth; B: Planetary.Core.SunPort; EngagementPhase: 0deg; }
+    Interface<Gear> RingNorthWest { A: Planetary.NorthWest.Teeth; B: Planetary.Core.RingPort; EngagementPhase: 0deg; }
+    Interface<Gear> SunSouthWest { A: Planetary.SouthWest.Teeth; B: Planetary.Core.SunPort; EngagementPhase: 0deg; }
+    Interface<Gear> RingSouthWest { A: Planetary.SouthWest.Teeth; B: Planetary.Core.RingPort; EngagementPhase: 0deg; }
+}

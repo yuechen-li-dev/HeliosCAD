@@ -63,6 +63,15 @@
     "description": "Revolve a stepped meridian to form coaxial shaft diameters."
   },
   {
+    "id": "planetary",
+    "title": "Planetary gearset",
+    "category": "Gears",
+    "kind": "Assembly",
+    "tier": "advanced",
+    "root": "stage.firmasm",
+    "description": "Explore six gear meshes. Thicken the carrier and watch all three shouldered pins grow to match."
+  },
+  {
     "id": "bearing-mount",
     "title": "Bearing mount",
     "category": "Mechanical",

@@ -22,6 +22,8 @@ const projects: Record<string, { origin: string; documents?: string[] }> = {
   'twisted-sleeve': { origin: 'fixtures/Canonical/SectionChain', documents: ['hollow-loft-twist.firmament'] },
 };
 const local = [
+  { project: 'planetary', document: 'stage.firmasm' },
+  { project: 'planetary', document: 'carrier.firmament' },
   { project: 'basic-bracket', document: 'bracket.firmament' },
   { project: 'paperclip', document: 'paperclip.firmament', adaptedFrom: 'fixtures/Canonical/WireForm/paperclip.firmament' },
   { project: 'checked-plate', document: '05-checked-plate.firmament', adaptedFrom: 'fixtures/Canonical/Learn/05-checked-plate.firmament' },
