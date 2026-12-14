@@ -1,4 +1,4 @@
-// node scripts/benchmark-field-edits.mjs [--aot]
+// node scripts/benchmark-field-edits.mjs [--aot] [--uniform | --texture]
 // --baseline accepts the previous literal-specialized build as a timing control.
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,10 @@ import { serveSdk } from './benchmark-server.mjs';
 const sources = ['fixtures/showcase/basic-bracket/bracket', 'fixtures/showcase/bracket/bracket',
   '../Aetheris/fixtures/Regression/AuthoringConvenience/round-stages']
   .map(id => readFileSync(id + '.firmament', 'utf8'));
-const baseline = process.argv.includes('--baseline');
+const options = ['uniform', 'texture', 'baseline'].filter(k => process.argv.includes('--' + k));
+if (options.length > 1) throw Error('Choose one layout or --baseline');
+const baseline = options[0] === 'baseline';
+const layout = baseline ? 'auto' : options[0] ?? 'auto';
 const runtime = process.argv.includes('--aot') ? 'runtime-aot' : 'runtime';
 const server = await serveSdk(baseline ? runtime + '-baseline' : runtime);
 let browser;
@@ -16,8 +19,8 @@ try {
   const page = await browser.newPage();
   page.on('console', m => console.log(m.text()));
   await page.goto('http://127.0.0.1:' + server.address().port);
-  console.log(runtime, browser.version());
-  await page.evaluate(async ({ sources, baseline }) => {
+  console.log(runtime, browser.version(), layout);
+  await page.evaluate(async ({ sources, baseline, layout }) => {
     const { Aetheris } = await import('/index.js');
     const { TelosHost, fromDisplayMesh } = await import('/telos/index.js');
     const errors = [];
@@ -26,7 +29,8 @@ try {
     host.background = [0, 0, 0, 1];
     const { device, resources } = host.owner;
     const check = (ok, message) => { if (!ok || errors.length) throw Error([message, ...errors].join(' ')); };
-    const cad = await Aetheris.create({ worker: true, fieldDisplay: 'deferred' });
+    const fieldDisplay = layout === 'texture' ? 'deferred-texture' : 'deferred';
+    const cad = await Aetheris.create({ worker: true, fieldDisplay });
     console.log('GPU', device.adapterInfo.vendor, device.adapterInfo.architecture);
     const frame = async scene => {
       host.setScene({ ...scene, lines: [] });
@@ -68,7 +72,16 @@ try {
       camera.far = 500;
       camera.update();
       await frame(original);
+      if (layout !== 'auto') {
+        const bindings = first.artifact.bindings;
+        const bytes = first.parameters.length * 4;
+        check(layout === 'uniform'
+          ? bindings.length === 1 && bindings[0].byteSize === 32 + bytes
+          : bindings.length === 3 && bindings[1].byteSize === bytes,
+          'requested binding layout unavailable: ' + layout);
+      }
       if (!baseline) {
+        check(host.needsFieldFallback({ ...first, parameters: first.parameters.slice(4) }), 'accepted truncated row');
         check(host.needsFieldFallback({ ...first, parameters: [] }), 'accepted empty values');
         check(host.needsFieldFallback({ ...first, parameters: first.parameters.map(() => NaN) }), 'accepted NaN');
       }
@@ -123,7 +136,7 @@ try {
     }
     await cad.dispose();
     host.dispose();
-  }, { sources, baseline });
+  }, { sources, baseline, layout });
 } finally {
   await browser?.close();
   server.close();

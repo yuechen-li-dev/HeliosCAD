@@ -1,4 +1,4 @@
-// node scripts/benchmark-fields.mjs [--aot]
+// node scripts/benchmark-fields.mjs [--aot] [--uniform | --texture | --paired]
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { serveSdk } from './benchmark-server.mjs';
@@ -9,6 +9,9 @@ for (const id of ['Regression/AuthoringConvenience/round-stages', 'Canonical/Lea
   'Canonical/Boundary2/closed-ellipse-extrusion']) {
   sources.push(readFileSync('../Aetheris/fixtures/' + id + '.firmament', 'utf8'));
 }
+const options = ['uniform', 'texture', 'paired'].filter(k => process.argv.includes('--' + k));
+if (options.length > 1) throw Error('Choose one layout or --paired');
+const layout = options[0] ?? 'auto';
 const runtime = process.argv.includes('--aot') ? 'runtime-aot' : 'runtime';
 const server = await serveSdk(runtime);
 let browser;
@@ -17,8 +20,8 @@ try {
   const page = await browser.newPage();
   page.on('console', m => console.log(m.text()));
   await page.goto('http://127.0.0.1:' + server.address().port);
-  console.log(runtime, browser.version());
-  await page.evaluate(async sources => {
+  console.log(runtime, browser.version(), layout);
+  await page.evaluate(async ({ sources, layout }) => {
     const { Aetheris } = await import('/index.js');
     const { TelosHost, fromDisplayMesh, materialFromAppearance } = await import('/telos/index.js');
     const errors = [];
@@ -105,9 +108,12 @@ try {
       }
     }
     let reference, bracketReference;
-    for (const fieldDisplay of ['mesh', 'deferred']) {
+    const modes = layout === 'paired' ? ['deferred-texture', 'deferred']
+      : [layout === 'texture' ? 'deferred-texture' : 'deferred'];
+    const pairs = new Map();
+    for (const fieldDisplay of ['mesh', ...modes]) {
       const cad = await Aetheris.create({ worker: true, fieldDisplay });
-      const field = fieldDisplay === 'deferred';
+      const field = fieldDisplay !== 'mesh';
       for (const [index, source] of sources.entries()) {
         const samples = [];
         const fallback = index === sources.length - 1;
@@ -132,6 +138,15 @@ try {
           await submit();
           const first = performance.now() - start;
           check(host.scene.fields.length === Number(expected), 'shader fallback');
+          if (expected && layout !== 'auto') {
+            const { bindings, wgsl } = definition.shader.artifact;
+            const bytes = scene.fields[0].parameters.length * 4;
+            const sampled = wgsl.includes('textureSample');
+            check(fieldDisplay === 'deferred'
+              ? !sampled && bindings.length === 1 && bindings[0].byteSize === 32 + bytes
+              : sampled && bindings.length === 3 && bindings[1].byteSize === bytes,
+              'unexpected shader layout ' + index);
+          }
           const drawStart = performance.now();
           for (let i = 0; i < 10; i++) host.render();
           await device.queue.onSubmittedWorkDone();
@@ -142,8 +157,13 @@ try {
           const full = model.mesh.definitions[0];
           check(full.indices.length && !full.deferredMesh && full.id === definition.id, 'proxy missing');
           if (n === 0) {
-            console.log(JSON.stringify({ fieldDisplay, index, first, draw, proxy, shader: definition.shader?.generationMilliseconds,
+            console.log(JSON.stringify({ fieldDisplay, index, first, draw, proxy, bindings: definition.shader?.artifact?.bindings, shader: definition.shader?.generationMilliseconds,
               triangles: definition.indices.length / 3, edges: scene.lines.length, bytes: model.timings.bridge.binaryBytes }));
+            if (expected && layout === 'paired') {
+              const pair = pairs.get(index) ?? {};
+              pair[fieldDisplay === 'deferred' ? 'uniform' : 'texture'] = { ...scene, lines: [] };
+              pairs.set(index, pair);
+            }
             if (expected && index === 0) await depth(scene);
             if (index >= 2 && !fallback) {
               await compare(index, field, true);
@@ -197,8 +217,46 @@ try {
       await bracket.dispose();
       await cad.dispose();
     }
+    // Draw adjacent batches on one device, alternating which layout runs first.
+    // Keep scene replacement, parameter upload and a warmup frame out of the timer.
+    for (const [index, pair] of pairs) {
+      // Telos releases programs absent from the scene. Retain both and
+      // switch visibility so every timed draw uses a resident pipeline.
+      const show = key => host.setScene({ ...pair[key], fields: ['texture', 'uniform'].map(k => {
+        const field = pair[k].fields[0];
+        return { ...field, identity: { ...field.identity, occurrenceId: k }, visible: k === key };
+      }) });
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(Error('paired GPU validation timeout')), 10000);
+        host.onFieldValidated = () => {
+          if (host.scene.fields.length !== 2) return;
+          clearTimeout(timeout);
+          host.onFieldValidated = undefined;
+          resolve();
+        };
+        show('texture');
+        host.onFieldValidated();
+      });
+      fit(index, false);
+      const times = { texture: [], uniform: [] };
+      for (let n = 0; n < 16; n++) {
+        for (const key of n % 2 ? ['uniform', 'texture'] : ['texture', 'uniform']) {
+          show(key);
+          await submit();
+          const visible = host.scene.fields.filter(field => field.visible);
+          check(visible.length === 1 && visible[0].artifact.shaderId ===
+            pair[key].fields[0].artifact.shaderId, 'lost paired field ' + index);
+          const start = performance.now();
+          for (let i = 0; i < 20; i++) host.render();
+          await device.queue.onSubmittedWorkDone();
+          times[key].push((performance.now() - start) / 20);
+        }
+      }
+      check(!errors.length, 'GPU error during paired draws');
+      console.log('paired', index, JSON.stringify(times));
+    }
     host.dispose();
-  }, sources);
+  }, { sources, layout });
 } finally {
   await browser?.close();
   server.close();

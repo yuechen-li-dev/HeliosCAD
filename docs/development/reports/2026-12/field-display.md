@@ -124,3 +124,80 @@ for bore diameter and 19.5 ms for radii. The same pipeline handled all
 seven changes in each case. Warm profile draws ranged from 1.41 to
 2.70 ms on that run. All 16 production browser tests passed, plus eight
 separate replays of the mixed-hole side-rim regression.
+
+## Native WebGPU uniforms with Copeland extended materials
+
+Build the SDK with the extended material option documented in
+`Aetheris.Web.Runtime/sdk/README.md` in Aetheris
+and use the linked local SDK in Helios. The ordinary build still uses
+the published Copeland 0.1.0 package. These commands require Chrome and
+a WebGPU adapter. An explicit layout request fails on a mismatched packet.
+
+```sh
+node scripts/benchmark-field-edits.mjs --aot --texture
+node scripts/benchmark-field-edits.mjs --aot --uniform
+node scripts/benchmark-fields.mjs --aot --texture
+node scripts/benchmark-fields.mjs --aot --uniform
+node scripts/benchmark-fields.mjs --aot --paired
+```
+
+Both layouts ran on one production AOT build with the same Copeland
+compiler at `ec68bb87`. Chrome 158.0.8127.108 reported NVIDIA Ampere.
+The viewport was 960 × 640. Each layout ran four times with order reversed
+on alternate passes. Values below are medians of the four run medians
+in milliseconds. Each run exercised seven edits per row, including
+compilation through queue completion, excluding pixel readback.
+
+| Edit | Texture | Uniform |
+| --- | ---: | ---: |
+| Bracket width | 26.60 | 26.40 |
+| Through-hole diameter | 23.05 | 22.60 |
+| Four corner radii | 20.10 | 22.55 |
+
+All 168 edits reused their pipeline with zero shader generation time.
+Each changed boundary passed the pixel checks. Two simultaneous bores
+kept independent dimensions. Each run also checked six silhouettes,
+depth ordering, pick identity, mesh recovery, and identical bracket and
+plate GLB bytes against mesh display.
+
+| Part | First texture / uniform | Warm texture / uniform | Draw texture / uniform |
+| --- | ---: | ---: | ---: |
+| Mounting plate | 772.45 / 766.75 | 17.50 / 17.60 | 1.555 / 1.620 |
+| Checked plate | 251.60 / 267.25 | 42.45 / 43.20 | 1.430 / 1.495 |
+| Bracket | 134.15 / 154.50 | 15.75 / 15.80 | 1.745 / 1.685 |
+| Rounded profile | 131.10 / 154.50 | 15.25 / 14.90 | 2.390 / 2.320 |
+| Bored L profile | 150.30 / 171.80 | 13.65 / 14.00 | 1.405 / 1.470 |
+
+First measures the first compile to completed frame for each part in
+order. The mounting plate includes worker initialization and the checked
+plate reuses its shader. Warm uses the next seven requests. Draw uses
+ten consecutive frames per warm request with one queue wait. These are
+elapsed times, including host work. Browser and GPU scheduling affect
+them. The uncompressed worker WASM files grew from 88.71 to 90.65 MB
+compared with the previous build. This includes the compiler upgrade
+in both arms of the experiment.
+
+### Paired resident draws
+
+The paired check keeps both pipelines in one Telos scene and switches
+visibility. A warmup frame completes after each switch before measuring
+20 draws. Three repetitions of 16 alternating pairs gave 48 comparisons
+per part. Each row reports the median per-frame time for each layout
+and the median percentage saved within each pair. The two medians can
+move together as the graphics card changes speed.
+
+| Part | Texture ms | Uniform ms | Paired saving | Uniform wins |
+| --- | ---: | ---: | ---: | ---: |
+| Mounting plate | 0.4150 | 0.4500 | 1.5% | 25/48 |
+| Checked plate | 0.3550 | 0.3500 | 0.0% | 23/48 |
+| Bracket | 0.4875 | 0.4500 | 4.4% | 29/48 |
+| Rounded profile | 1.0475 | 0.9475 | 9.5% | 47/48 |
+| Bored L profile | 0.9425 | 0.8525 | 8.1% | 40/48 |
+
+Uniforms saved about 0.10 and 0.08 ms per resident draw on the two
+heavier profiles. The first frame for those profiles cost another
+21–24 ms. The plates showed little consistent difference. Edit times
+varied across runs. A separate command-line verification after the four
+passes measured 31–37 ms on bracket width and reversed the direction of
+the corner-radius result. Keep uniforms opt-in pending a published
+compiler and measurements on other GPUs.
