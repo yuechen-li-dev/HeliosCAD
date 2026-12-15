@@ -6,20 +6,22 @@ import shop from '../../../Aetheris/fixtures/Canonical/CNC/shop.firmament?raw';
 export const root = 'bearing-mount-production.firmament';
 export const defaults = {
   width: '140', depth: '100', top: '32', clearance: '5', maxRpm: '10000',
-  maxFeed: '2000', coolant: 'Flood', slots: '12',
+  maxFeed: '2000', coolant: 'Flood', slots: '12', strategy: 'original', passOrder: 'original',
 };
 export type Settings = typeof defaults;
 export type Build = Awaited<ReturnType<Aetheris['buildCnc']>>;
-export type Panel = 'Part' | 'Replay' | 'Toolpaths' | 'Stock' | 'Coverage' | 'Tools' | 'Package';
+export type Panel = 'Part' | 'Replay' | '3D stock' | 'Time' | 'Toolpaths' | 'Stock' | 'Coverage' | 'Tools' | 'Package';
 export interface Result {
   build: Build;
   job: {
     canPost: boolean;
     complete: boolean;
-    verification?: { verified: boolean; status: string; columns: number; removed: number };
+    verification?: { verified: boolean; status: string; columns: number; removed: number; pitch: number };
     controller?: { events: number; clockwiseArcs: number; counterclockwiseArcs: number; sha256: string };
     coverage: { planned: number; missing: number; blocked: number }[];
-    setups: { process: { ready: boolean; passes: unknown[]; toolChanges: number } }[];
+    comparison?: { selected: string; baseline: { feedMinutes: number } };
+    schedule?: { originalSelections: number; originalRapidMm: number; reason: string | null };
+    setups: { process: { ready: boolean; passes: unknown[]; toolChanges: number; timing?: { feedMinutes: number } } }[];
   };
 }
 
@@ -32,13 +34,20 @@ function replace(text: string, anchor: string, next: string) {
 
 export function project(source: string, values: Settings) {
   for (const [key, input] of Object.entries(values)) {
-    const valid = key === 'coolant' ? ['Flood', 'Off'].includes(input)
+    const valid = key === 'strategy' ? ['original', 'compare'].includes(input)
+      : key === 'passOrder' ? ['original', 'group'].includes(input)
+      : key === 'coolant' ? ['Flood', 'Off'].includes(input)
       : (['maxRpm', 'slots'].includes(key) ? /^\d+$/ : /^\d+(\.\d+)?$/).test(input) &&
         Number.isFinite(Number(input)) && Number(input) > 0;
     if (!valid) throw new Error('Check the highlighted setup values. Use positive dimensions and whole numbers for RPM and tool slots.');
   }
   // A flat project also opens directly in the CLI outside the Aetheris checkout.
   let job = replace(template, '../PMI/showcase-bearing-mount', 'showcase-bearing-mount');
+  if (values.passOrder === 'group') job = replace(job, '// passOrder:', 'passOrder:');
+  if (values.strategy === 'compare') {
+    for (const field of ['islandRoughingOptions', 'islandFloorOptions'])
+      job = replace(job, '// ' + field + ':', field + ':');
+  }
   for (const key of ['width', 'depth', 'top', 'clearance'] as const)
     job = replace(job, key + ': ' + defaults[key] + 'mm', key + ': ' + values[key] + 'mm');
   let library = replace(shop.replaceAll('\r\n','\n'), 'maxRpm: 10000', 'maxRpm: ' + values.maxRpm);

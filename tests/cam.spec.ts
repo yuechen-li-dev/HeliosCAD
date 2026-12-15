@@ -66,6 +66,7 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await expect(cam.getByLabel(/Max spindle/)).toHaveValue('10000');
   await verify.click();
   await expect(cam.locator('.cam-state')).toHaveText('Replay verified', { timeout: 180_000 });
+  await expect(cam.locator('.cam-checks')).toContainText('141.50 min');
   const frame = cam.frameLocator('iframe');
   await expect(frame.locator('#program .passes button')).toHaveCount(22);
   await frame.locator('#program .passes button').nth(1).click();
@@ -73,6 +74,39 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await frame.getByRole('button', { name: 'Play', exact: true }).click();
   await frame.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.screenshot({ path: info.outputPath('replay.png') });
+  await cam.getByRole('button', { name: '3D stock' }).click();
+  const player = cam.getByRole('region', { name: 'Digital stock' });
+  const action = (name: string) => player.getByRole('button', { name, exact: true });
+  const gpu = await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()));
+  if (gpu) {
+    await expect(player.locator('.stock-badge')).toContainText('WebGPU · +Z');
+    await expect(player.locator('.stock-status')).toContainText('CPU · 0 cells differ');
+    await action('Play').click();
+    await expect(player.locator('output')).not.toHaveText('0.0%');
+    await action('Pause').click();
+    const slider = player.getByRole('slider');
+    const box = (await slider.boundingBox())!;
+    const scrub = () => slider.click({ position: { x: box.width*.38, y: box.height/2 } });
+    await scrub();
+    await expect(player.locator('output')).toHaveText(/^3[78]/);
+    const canvas = player.locator('canvas');
+    const cut = await canvas.screenshot();
+    await action('Finish').click();
+    await expect(player.locator('output')).toHaveText('100.0%');
+    expect((await canvas.screenshot()).equals(cut)).toBe(false);
+    await scrub();
+    expect((await canvas.screenshot()).equals(cut)).toBe(true);
+    await action('Contact').click();
+    await expect(action('Tool')).toHaveAttribute('aria-pressed','false');
+    await action('Deviation').click();
+    await expect(player.getByText('Possible gouge')).toBeVisible();
+    await action('Blank').click();
+    await expect(player.locator('output')).toHaveText('0.0%');
+  } else {
+    await expect(player.getByLabel('CPU final stock, top view')).toBeVisible();
+  }
+  await action('Finished CAD').click();
+  await expect(action('Finished CAD')).toHaveAttribute('aria-pressed','true');
   for (const [name, selector] of [['Toolpaths', '#motion'], ['Stock', '#bands'], ['Tools', '#inventory'], ['Coverage', '#coverage']]) {
     await cam.getByRole('button', { name, exact: true }).click();
     await expect(frame.locator(selector)).toBeVisible();
@@ -120,3 +154,68 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await expect(cam).not.toBeVisible();
   expect(failures).toEqual([]);
 });
+
+for (const scheduled of [false, true]) {
+  test(`CAM exports the verified island plan with ${scheduled ? 'grouped' : 'original'} pass order`, async ({ page }, info) => {
+    test.setTimeout(480_000);
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Open Bearing mount', exact: true }).click();
+    const open = page.getByRole('button', { name: 'CAM', exact: true });
+    await expect(open).toBeEnabled({ timeout: 90_000 });
+    await open.click();
+    const cam = page.getByRole('dialog', { name: 'CAM workspace' });
+    const choice = cam.getByLabel('Tool plan');
+    await expect(choice).toHaveValue('original');
+    await choice.selectOption('compare');
+    const order = cam.getByLabel('Pass order');
+    await expect(order).toHaveValue('original');
+    if (scheduled) await order.selectOption('group');
+    await cam.getByRole('button', { name: /Verify & prepare/ }).click();
+    await expect(cam.locator('.cam-state')).toHaveText('Replay verified', { timeout: 360_000 });
+    const frame = cam.frameLocator('iframe');
+    await expect(frame.locator('#timing')).toBeVisible();
+    await expect(frame.locator('#timing')).toContainText('70.42 min');
+    await expect(frame.locator('#timing')).toContainText('141.50 min');
+    await expect(frame.locator('#timing')).toContainText('WideRough / WideFloor');
+    if (scheduled) {
+      await expect(frame.locator('#timing')).toContainText('12 → 10 tool selections');
+      await expect(frame.locator('#timing')).toContainText('T7 → T2 → T4 → T5 → T1 → T2 → T3 → T6 → T7 → T8');
+      await expect(cam.locator('.cam-checks')).toContainText('10 tool selections');
+    }
+    await page.screenshot({ path: info.outputPath(scheduled ? 'schedule.png' : 'comparison.png') });
+    await cam.getByRole('button', { name: '3D stock' }).click();
+    if (await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()))) {
+      await expect(cam.locator('.stock-status')).toContainText('CPU · 0 cells differ');
+      await cam.getByRole('button', { name: 'Finish', exact: true }).click();
+      await expect(cam.locator('.stock-track output')).toHaveText('100.0%');
+    }
+    await cam.getByRole('button', { name: 'Toolpaths', exact: true }).click();
+    await frame.getByRole('button', { name: 'Clear floor' }).click();
+    await expect(frame.locator('#charts')).toContainText('Ø12');
+    await frame.getByRole('button', { name: 'Finish floor' }).click();
+    await expect(frame.locator('#charts .island')).toContainText('Rest contour');
+    await page.screenshot({ path: info.outputPath('rest.png') });
+    await cam.getByRole('button', { name: 'Package', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await cam.getByRole('button', { name: /Download package/ }).click();
+    const path = info.outputPath(scheduled ? 'scheduled.zip' : 'selected.zip');
+    await (await download).saveAs(path);
+    const files = unzipSync(new Uint8Array(await readFile(path)));
+    const job = JSON.parse(strFromU8(files['job.json']));
+    expect(job.comparison.trials).toHaveLength(4);
+    expect(job.controller.stock.verified).toBe(true);
+    expect(job.controller.events).toBe(scheduled ? 1378 : 1381);
+    if (scheduled) {
+      expect(job.schedule.reason).toBeNull();
+      expect(job.setups[0].process.timing.rapidMm).toBeLessThan(job.schedule.originalRapidMm);
+      expect(strFromU8(files['inputs/bearing-mount-production.firmament'])).toMatch(/^\s*passOrder: "MinimizeToolChanges"/m);
+    }
+    expect(createHash('sha256').update(files['program.ngc']).digest('hex')).toBe(job.controller.sha256);
+    expect(strFromU8(files['inputs/bearing-mount-production.firmament'])).toMatch(/^\s*islandFloorOptions: \[WideFloor\]/m);
+    await (scheduled ? order : choice).selectOption('original');
+    await expect(cam.getByRole('button', { name: 'Export…' })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}

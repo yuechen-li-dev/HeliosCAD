@@ -5,11 +5,12 @@ import { Viewport } from '../viewport/Viewport';
 import { saveFile } from '../platform/saveFile';
 import { defaults, packageZip, project, root, type Panel, type Result, type Settings } from './bearingMount';
 import './cam.css';
+import StockPlayer from './StockPlayer';
 
-const panels: Panel[] = ['Part', 'Replay', 'Toolpaths', 'Stock', 'Coverage', 'Tools', 'Package'];
+const panels: Panel[] = ['Part', 'Replay', '3D stock', 'Time', 'Toolpaths', 'Stock', 'Coverage', 'Tools', 'Package'];
 const visible = {
   Replay: '#program', Toolpaths: '#motion', Stock: '#stats,#legend,#bands,footer',
-  Coverage: '#coverage', Tools: '#job',
+  Coverage: '#coverage', Tools: '#job', Time: '#timing',
 };
 
 // The same interactive document is used for standalone review and in Helios.
@@ -40,6 +41,8 @@ function Package({ result }: { result: Result }) {
     <div>
       <small>OP10 / LinuxCNC</small>
       <h2>{job.canPost ? 'Verified package' : 'Review available'}</h2>
+      {job.comparison && <p>Selected island passes · {job.comparison.selected}</p>}
+      {job.schedule && <p>{job.schedule.reason ?? `Tool selections · ${job.schedule.originalSelections} → ${job.setups[0].process.toolChanges}`}</p>}
       {job.controller && <p>{job.controller.events.toLocaleString()} events · {job.controller.clockwiseArcs + job.controller.counterclockwiseArcs} arcs · G54 · mm</p>}
       <p>The ZIP contains the program, job, replay receipt, interactive review and locked input files. The HTML review opens offline.</p>
       <button className="cam-primary" disabled={!job.canPost} onClick={() => void download('zip')}>Download package (.zip)</button>
@@ -153,11 +156,11 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
       const inputs = project(source, settings);
       const worker = token.worker = await Aetheris.create({ worker: true });
       if (active.current !== token) return;
-      const build = await worker.buildCnc(root, inputs, { post: 'linuxcnc' });
+      const build = await worker.buildCnc(root, inputs, { post: 'linuxcnc', stockPreview: true });
       if (active.current !== token) return;
       const job: Result['job'] = JSON.parse(build.jobJson);
       setResult({ job, build });
-      setPanel(job.complete ? 'Replay' : 'Coverage');
+      setPanel(!job.complete ? 'Coverage' : job.comparison || job.schedule ? 'Time' : 'Replay');
     } catch (e) {
       if (active.current === token) setError(e instanceof Error ? e.message : 'Unable to verify the job. Check the setup and try again.');
     } finally {
@@ -165,7 +168,7 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
       if (active.current === token) { active.current = null; setRunning(false); }
     }
   }
-  function field(key: Exclude<keyof Settings, 'coolant'>, label: string, unit = 'mm') {
+  function field(key: Exclude<keyof Settings, 'coolant' | 'strategy' | 'passOrder'>, label: string, unit = 'mm') {
     const integer = key === 'slots' || key === 'maxRpm';
     return <label>{label}<span><input type="number" required min={integer ? 1 : 0.001} step={integer ? 1 : 'any'}
       value={settings[key]} onChange={e => change({ ...settings, [key]: e.target.value })} />
@@ -187,6 +190,19 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
     <form onSubmit={e => { e.preventDefault(); void verify(); }}>
       <div className="cam-fields">
         <div className="cam-operation"><small>OP10 &nbsp; / &nbsp; +Z</small><h2>Setup</h2><p>6061-T6 aluminum · Bonded pad</p></div>
+        <fieldset disabled={running}>
+          <legend>Machining plan</legend>
+          <label>Tool plan<select value={settings.strategy} onChange={e => change({ ...settings, strategy: e.target.value })}>
+            <option value="original">Original</option><option value="compare">Compare tools</option>
+          </select></label>
+          <p>{settings.strategy === 'compare'
+            ? 'Try Ø12 around the hub and keep the fastest verified plan.'
+            : 'Ø6 rougher and Ø4 finisher around the hub.'}</p>
+          <label>Pass order<select value={settings.passOrder} onChange={e => change({ ...settings, passOrder: e.target.value })}>
+            <option value="original">Original</option><option value="group">Fewer changes</option>
+          </select></label>
+          {settings.passOrder === 'group' && <p>Group passes by tool, then minimize rapid travel. Prerequisites stay in force.</p>}
+        </fieldset>
         <fieldset disabled={running}>
           <legend>Stock</legend>
           {field('width','Width X')}{field('depth','Depth Y')}{field('top','Height Z')}
@@ -210,7 +226,7 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
       </div>
     </form>
     <div className="cam-main">
-      {result && <nav aria-label="CAM views">{panels.map(name => <button key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>)}</nav>}
+      {result && <nav aria-label="CAM views">{panels.map(name => <button key={name} disabled={name==='3D stock' && !job?.canPost} aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>)}</nav>}
       {(error || !!result?.build.issues.length) && <div className="cam-issues" role="alert">
         <strong>Package blocked</strong>
         {[...new Set(error ? [error] : result!.build.issues)].map(issue => <p key={issue}>{issue}</p>)}
@@ -220,10 +236,11 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
         <div className="cam-checks">
           <span>{coverage?.planned} operations planned</span><span>{process?.passes.length} passes</span>
           <span>{process?.toolChanges} tool selections</span>
+          {process?.timing && <span>Feed · {process.timing.feedMinutes.toFixed(2)} min</span>}
           <span>Stock · {job?.verification?.status ?? 'Unchecked'}</span>
           <span>Process · {process?.ready ? 'Checked' : 'Blocked'}</span>
         </div>
-        {panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
+        {panel === '3D stock' ? <StockPlayer result={result}/> : panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
           <PartView model={model} theme={theme} /> : <Review panel={panel} html={result.build.reviewHtml} />}
       </> : <div className="cam-intro">
         <PartView model={model} theme={theme} />
