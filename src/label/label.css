@@ -86,3 +86,12 @@
 .label-bundles .bundle-members small { margin-left: auto; }
 .label-bundles footer { flex-wrap: wrap; }
 .label-bundles footer button:last-child { margin-left: auto; }
+
+.label-panel .label-derived {
+  padding-left: 18px;
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.label-derived span { text-decoration: underline; text-underline-offset: 2px; }

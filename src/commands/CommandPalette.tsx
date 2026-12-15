@@ -17,7 +17,8 @@ export function CommandPalette({ commands, onClose }: { commands: readonly Palet
         if (event.key === 'Escape') onClose();
         if (event.key === 'ArrowDown') { event.preventDefault(); setActive(index => Math.min(index + 1, matches.length - 1)); }
         if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(index - 1, 0)); }
-        if (event.key === 'Enter' && matches[active]) execute(matches[active]);
+        // A command can focus a dialog button. Consume Enter before the browser activates it.
+        if (event.key === 'Enter' && matches[active]) { event.preventDefault(); execute(matches[active]); }
       }} />
       <div className="palette-results">{matches.length ? matches.map((command, index) => <button key={command.id} className={index === active ? 'active' : ''}
         disabled={!!command.unavailable} onMouseEnter={() => setActive(index)} onClick={() => execute(command)}>

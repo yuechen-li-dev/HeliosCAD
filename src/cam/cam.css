@@ -69,3 +69,9 @@
   .cam-main { min-height: 80dvh; }
   .cam-checks { padding: 8px; }
 }
+
+.cam-shell input[aria-invalid=true] { border-color: var(--error); }
+.cam-field-issue { margin: 3px 0 10px; padding-left: 10px; border-left: 2px solid var(--error); }
+.cam-field-issue p { margin: 0 0 6px; color: var(--text-primary); }
+.cam-issues summary { cursor: pointer; margin-top: 8px; }
+.cam-scope { padding: 6px 16px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--panel-bg); }

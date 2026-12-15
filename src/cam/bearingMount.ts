@@ -21,7 +21,11 @@ export interface Result {
     coverage: { planned: number; missing: number; blocked: number }[];
     comparison?: { selected: string; baseline: { feedMinutes: number } };
     schedule?: { originalSelections: number; originalRapidMm: number; reason: string | null };
-    setups: { process: { ready: boolean; passes: unknown[]; toolChanges: number; timing?: { feedMinutes: number } } }[];
+    setups: {
+      tools: { slot: number; name: string }[];
+      process: { ready: boolean; passes: { slot: number }[]; findings: { code: string; tool?: string | null }[];
+        toolChanges: number; timing?: { feedMinutes: number } };
+    }[];
   };
 }
 

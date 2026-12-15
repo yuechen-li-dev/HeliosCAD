@@ -3,6 +3,63 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 
+test('the bearing mount keeps distinct seat dimensions through edits, Undo and AP242 intake', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Bearing mount', exact: true }).click();
+  const cam = page.getByRole('button', { name: 'CAM', exact: true });
+  await expect(cam).toBeEnabled({ timeout: 90_000 });
+  const label = page.getByRole('tab', { name: 'Label', exact: true });
+  const records = page.getByLabel('PMI records', { exact: true });
+  const fromStep = page.getByLabel('From the STEP file', { exact: true });
+  const seat = records.getByRole('button', { name: /CounterboreDepth.*Derived from MountSize/ });
+  await label.click();
+  await expect(fromStep).toHaveCount(0);
+  await expect(seat).toContainText('4X ↧6.5');
+  await seat.click();
+  await expect(records.getByRole('button', { name: 'Edit MountSize', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await page.getByRole('tab', { name: /^Parameters/ }).click();
+  const depth = page.getByLabel('Parameter headSeatDepth', { exact: true }).locator('input').first();
+  await depth.fill('7');
+  await depth.press('Enter');
+  await expect(cam).toBeEnabled();
+  await label.click();
+  await expect(seat).toContainText('4X ↧7');
+  await cam.click();
+  const workspace = page.getByRole('dialog', { name: 'CAM workspace' });
+  await workspace.getByLabel('PMI bundle').selectOption('#Mounting');
+  await expect(workspace.getByLabel('Selected PMI')).toContainText('4X ↧7');
+  await workspace.getByRole('button', { name: '← Design' }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(seat).toContainText('4X ↧6.5');
+  await page.getByRole('button', { name: 'Export ▾', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download selected format', exact: true }).click();
+  const buffer = await readFile((await (await download).path())!);
+  expect(buffer.toString()).toMatch(/MEASURE_REPRESENTATION_ITEM\('counterbore diameter',\s*11,/);
+  expect(buffer.toString()).toMatch(/MEASURE_REPRESENTATION_ITEM\('counterbore depth',\s*6\.5,/);
+  const file = page.getByRole('banner').locator('input[type=file]');
+  await file.setInputFiles({ name: 'BearingMount.step', mimeType: 'application/step', buffer });
+  await label.click();
+  await expect(fromStep).toContainText('4X ↧6.5', { timeout: 90_000 });
+  await expect(fromStep).toContainText('4X Ø11');
+  await page.keyboard.press('ControlOrMeta+Shift+P');
+  await page.getByLabel('Search commands').fill('CAM');
+  await page.keyboard.press('Enter');
+  const unlinked = page.getByRole('dialog', { name: /No machining job/ });
+  await expect(unlinked.getByRole('link')).toHaveAttribute('href', '/?example=bearing-mount');
+  await unlinked.getByRole('button', { name: 'Inspect PMI' }).click();
+  await expect(fromStep).toBeVisible();
+  await file.setInputFiles({ name: 'showcase-bearing-mount.firmament', mimeType: 'text/plain',
+    buffer: Buffer.from('Model BearingMount { units: mm Box stock { Size: [50mm, 40mm, 8mm] } }') });
+  await expect(page.locator('.workspace-identity small')).toContainText('showcase-bearing-mount.firmament');
+  await expect(page.locator('.workspace-identity strong')).toHaveText('BearingMount');
+  await cam.click();
+  await expect(unlinked).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+});
+
 test('Bearing mount goes from the active model to a locked, replayed LinuxCNC package', async ({ page }, info) => {
   // The interpreted development runtime performs two full stock simulations per good job.
   test.setTimeout(360_000);
@@ -37,7 +94,8 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await expect(cam.locator('.pmi-marker').first()).toBeVisible();
   await page.screenshot({ path: info.outputPath('bore.png') });
   await bundle.selectOption('#Mounting');
-  await expect(list).toContainText('MountSize');
+  await expect(list).toContainText('MountSize.CounterboreDiameter 4X Ø11');
+  await expect(list).toContainText('MountSize.CounterboreDepth 4X ↧6.5');
   await expect(list).not.toContainText('BoreSize');
   await bundle.selectOption('');
   await expect(cam.locator('.pmi-marker')).toHaveCount(0);
@@ -45,6 +103,24 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await cam.getByRole('button', { name: 'Cancel verification' }).click();
   await expect(verify).toBeEnabled();
   await expect(cam.locator('iframe')).toHaveCount(0);
+  const width = cam.getByLabel(/Width X/);
+  await width.fill('120');
+  await expect(width).toHaveAccessibleDescription(/part spans 130 mm/);
+  await verify.click();
+  await expect(cam.getByRole('alert')).toContainText('Blank too small', { timeout: 90_000 });
+  await expect(cam.getByRole('button', { name: 'Export…' })).toHaveCount(0);
+  await cam.getByRole('button', { name: 'Restore 140 mm' }).click();
+  await expect(width).toHaveValue('140');
+  await expect(cam.getByRole('alert')).toHaveCount(0);
+  const slots = cam.getByLabel(/Tool slots/);
+  await slots.fill('6');
+  await verify.click();
+  await expect(cam.getByRole('alert')).toContainText(/T7 ProfileTool.*T8 EdgeTool/, { timeout: 120_000 });
+  await expect(slots).toHaveValue('6');
+  await page.screenshot({ path: info.outputPath('capacity.png') });
+  await cam.getByRole('button', { name: 'View required tools' }).click();
+  await expect(cam.frameLocator('iframe').locator('#inventory')).toContainText('T8 EdgeTool');
+  await slots.fill('8');
   await cam.getByLabel(/Max spindle/).fill('5000');
   await verify.click();
   await expect(cam.getByRole('alert')).toContainText(/8000 rpm/, { timeout: 120_000 });
@@ -64,11 +140,25 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await expect(cam.getByLabel(/Max spindle/)).toHaveValue('5000');
   await cam.getByRole('button', { name: 'Reset setup' }).click();
   await expect(cam.getByLabel(/Max spindle/)).toHaveValue('10000');
+  await slots.fill('8');
   await verify.click();
   await expect(cam.locator('.cam-state')).toHaveText('Replay verified', { timeout: 180_000 });
   await expect(cam.locator('.cam-checks')).toContainText('141.50 min');
+  await expect(cam.locator('.cam-checks')).toContainText('8 tools · highest slot T8');
+  await expect(cam.locator('.cam-checks')).toContainText('13 tool selections including the first');
   const frame = cam.frameLocator('iframe');
   await expect(frame.locator('#program .passes button')).toHaveCount(22);
+  const bore = frame.locator('#program .passes button').filter({ hasText: 'Finish bore' });
+  await bore.click();
+  const event = frame.locator('#program output');
+  const entry = await event.textContent();
+  await frame.getByRole('button', { name: 'Show result' }).click();
+  await expect(event).not.toHaveText(entry!);
+  await frame.getByRole('button', { name: 'Play pass' }).click();
+  await expect(frame.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect(frame.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(bore).toHaveAttribute('aria-pressed', 'true');
+  await expect(event).toContainText('Retract');
   await frame.locator('#program .passes button').nth(1).click();
   await expect(frame.locator('#passSettings')).toContainText('Rougher');
   await frame.getByRole('button', { name: 'Play', exact: true }).click();
@@ -89,6 +179,17 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
     const scrub = () => slider.click({ position: { x: box.width*.38, y: box.height/2 } });
     await scrub();
     await expect(player.locator('output')).toHaveText(/^3[78]/);
+    async function checkReturn() {
+      const before = await player.locator('output').textContent();
+      const pass = await player.getByLabel('Stock pass').inputValue();
+      await cam.getByRole('button', { name: 'Time', exact: true }).click();
+      await cam.getByRole('button', { name: '3D stock' }).click();
+      await expect(player.locator('.stock-status')).toContainText('CPU · 0 cells differ');
+      await expect(player.getByLabel('Stock pass')).toHaveValue(pass);
+      await expect(player.locator('output')).toHaveText(before!);
+      await expect(action('Pause')).toHaveCount(0);
+    }
+    await checkReturn();
     const canvas = player.locator('canvas');
     const cut = await canvas.screenshot();
     await action('Finish').click();
@@ -100,6 +201,9 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
     await expect(action('Tool')).toHaveAttribute('aria-pressed','false');
     await action('Deviation').click();
     await expect(player.getByText('Possible gouge')).toBeVisible();
+    await action('Finish').click();
+    await checkReturn();
+    await expect(action('Deviation')).toHaveAttribute('aria-pressed', 'true');
     await action('Blank').click();
     await expect(player.locator('output')).toHaveText('0.0%');
   } else {
@@ -110,6 +214,7 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   for (const [name, selector] of [['Toolpaths', '#motion'], ['Stock', '#bands'], ['Tools', '#inventory'], ['Coverage', '#coverage']]) {
     await cam.getByRole('button', { name, exact: true }).click();
     await expect(frame.locator(selector)).toBeVisible();
+    if (name === 'Toolpaths') await expect(cam.getByRole('button', { name: /See all passes in Replay/ })).toBeVisible();
     await page.screenshot({ path: info.outputPath(name + '.png') });
   }
   await expect(frame.locator('#coverage .Planned')).toHaveCount(15);
@@ -118,17 +223,22 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await cam.getByRole('button', { name: 'Part', exact: true }).click();
   await bundle.selectOption('#Heights');
   await expect(list).toContainText('HubHeight');
+  await cam.getByRole('button', { name: 'Time', exact: true }).click();
+  await cam.getByRole('button', { name: 'Part', exact: true }).click();
+  await expect(bundle).toHaveValue('#Heights');
   await expect(cam.locator('.pmi-marker').first()).toBeVisible();
   await cam.getByRole('button', { name: 'Export…' }).click();
   const downloading = page.waitForEvent('download');
   await cam.getByRole('button', { name: /Download package/ }).click();
   const path = info.outputPath('mount.zip');
-  await (await downloading).saveAs(path);
+  const archive = await downloading;
+  await archive.saveAs(path);
   const files = unzipSync(new Uint8Array(await readFile(path)));
   const digest = (name: string) => createHash('sha256').update(files[name]).digest('hex');
   const receipt = JSON.parse(strFromU8(files['replay.json']));
   expect(digest('job.json')).toBe(receipt.jobSha256);
   expect(digest('program.ngc')).toBe(receipt.controller.sha256);
+  expect(archive.suggestedFilename()).toBe('BearingMount-OP10-' + digest('program.ngc').slice(0,10) + '-linuxcnc.zip');
   expect(receipt.controller.events).toBe(2235);
   expect(receipt.controller.stock.verified).toBe(true);
   expect(strFromU8(files['review.html'])).toContain('Setup replay');
@@ -142,6 +252,11 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await offline.setContent(strFromU8(files['review.html']));
   await expect(offline.locator('#program .passes button')).toHaveCount(22);
   await expect(offline.locator('#stockCheck')).toContainText('Verified');
+  const offlineBore = offline.locator('#program .passes button').filter({ hasText: 'Finish bore' });
+  await offlineBore.click();
+  await offline.getByRole('button', { name: 'Play pass' }).click();
+  await expect(offline.locator('#program output')).toContainText('Retract');
+  await expect(offlineBore).toHaveAttribute('aria-pressed','true');
   await offline.close();
   expect(requests).toEqual([]);
   await cam.getByRole('button', { name: '← Design' }).click();

@@ -5,7 +5,8 @@ import { Viewport } from '../viewport/Viewport';
 import { saveFile } from '../platform/saveFile';
 import { defaults, packageZip, project, root, type Panel, type Result, type Settings } from './bearingMount';
 import './cam.css';
-import StockPlayer from './StockPlayer';
+import StockPlayer, { type StockView } from './StockPlayer';
+import { modelBounds } from '../author/agentResults';
 
 const panels: Panel[] = ['Part', 'Replay', '3D stock', 'Time', 'Toolpaths', 'Stock', 'Coverage', 'Tools', 'Package'];
 const visible = {
@@ -32,8 +33,9 @@ function Package({ result }: { result: Result }) {
   const [notice,setNotice] = useState('');
   async function download(kind: 'zip' | 'review') {
     try {
-      if (kind === 'zip') await saveFile(packageZip(result), 'BearingMount-linuxcnc.zip');
-      else await saveFile(new Blob([build.reviewHtml], { type: 'text/html' }), 'BearingMount-review.html');
+      const name = 'BearingMount-OP10-' + (job.controller?.sha256.slice(0, 10) ?? 'unchecked');
+      if (kind === 'zip') await saveFile(packageZip(result), name + '-linuxcnc.zip');
+      else await saveFile(new Blob([build.reviewHtml], { type: 'text/html' }), name + '-review.html');
       setNotice('Download requested.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Download failed. Try again.'); }
   }
@@ -49,6 +51,8 @@ function Package({ result }: { result: Result }) {
       <button onClick={() => void download('review')}>Save review (.html)</button>
       <p role="status">{notice}</p>
       {job.controller && <><h3>Program SHA-256</h3><code>{job.controller.sha256}</code></>}
+      {job.setups[0].process.timing && <p>Programmed feed only · {job.setups[0].process.timing.feedMinutes.toFixed(2)} min.
+        Allow separately for rapids, acceleration, spindle transitions, tool changes, setup and inspection.</p>}
       <h3>Before machining</h3>
       <p>These example settings are for software review. Verify the machine units, G54, tool table, starting pose, tool changes and workholding separately. The bore fit and finish require inspection.</p>
     </div>
@@ -56,9 +60,9 @@ function Package({ result }: { result: Result }) {
   </div>;
 }
 
-const PartView = memo(function PartView({ model, theme }: { model: ModelSession; theme: ThemeName }) {
-  const [bundle, setBundle] = useState('');
-  const [camera, setCamera] = useState({ view: 'iso', revision: 0 });
+const PartView = memo(function PartView({ model, theme, bundle, setBundle }: {
+  model: ModelSession; theme: ThemeName; bundle: string; setBundle: (value: string) => void;
+}) {
   const groups = useMemo(() => {
     const map = new Map<string, NonNullable<typeof model.mesh.annotations>[number][]>();
     for (const annotation of model.mesh.annotations ?? []) {
@@ -69,6 +73,7 @@ const PartView = memo(function PartView({ model, theme }: { model: ModelSession;
     return map;
   }, [model]);
   const selected = bundle ? groups.get(bundle.slice(1)) : undefined;
+  const [camera, setCamera] = useState(() => ({ view: selected?.[0]?.bundleView?.toLowerCase() || 'iso', revision: 0 }));
   function look(view: string) {
     setCamera(previous => ({ view, revision: previous.revision + 1 }));
   }
@@ -115,9 +120,31 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
   const [running,setRunning] = useState(false);
   const [elapsed,setElapsed] = useState(0);
   const active = useRef<{ worker?: Aetheris } | null>(null);
+  const [bundle, setBundle] = useState('');
+  const bookmark = useRef<StockView | null>(null);
+  const bounds = useMemo(() => modelBounds(model.mesh), [model]);
   const job = result?.job;
   const process = job?.setups[0].process;
   const coverage = job?.coverage[0];
+  const tools = job?.setups[0].tools.filter(t => process?.passes.some(pass => pass.slot === t.slot)) ?? [];
+  const conflicts = tools.filter(t => process?.findings.some(f => f.code === 'cnc-slot' && f.tool === t.name));
+  const slotIssue = conflicts.length ? `This machine has ${settings.slots} tool slots. It cannot accommodate ` +
+    conflicts.map(t => 'T' + t.slot + ' ' + t.name).join(', ') +
+    '. This preset has fixed assignments. Choose a compatible machine or revise the tool plan.' : '';
+  // Size is a lower bound only. Verification still decides allowance and placement.
+  const undersize = (key: 'width' | 'depth' | 'top', axis: number) => {
+    const span = bounds?.sizeMm[axis];
+    return span && settings[key] && Number(settings[key]) < span ? span : undefined;
+  };
+  const shortfall = { width: undersize('width', 0), depth: undersize('depth', 1), top: undersize('top', 2) };
+  const tooSmall = Object.values(shortfall).some(Boolean);
+  const part = <PartView model={model} theme={theme} bundle={bundle} setBundle={setBundle} />;
+
+  useEffect(() => {
+    if (slotIssue || (tooSmall && error)) {
+      dialog.current?.querySelector('.cam-field-issue')?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [slotIssue, tooSmall, error]);
 
   function cancel() {
     const previous = active.current;
@@ -145,12 +172,14 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
 
   function close() { cancel(); onClose(settings); }
   function change(values: Settings) {
+    bookmark.current = null;
     setResult(null); setError(''); setSettings(values);
   }
   async function verify() {
     if (active.current) return;
     const token: { worker?: Aetheris } = {};
     active.current = token;
+    bookmark.current = null;
     setRunning(true); setElapsed(0); setResult(null); setError('');
     try {
       const inputs = project(source, settings);
@@ -159,6 +188,7 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
       const build = await worker.buildCnc(root, inputs, { post: 'linuxcnc', stockPreview: true });
       if (active.current !== token) return;
       const job: Result['job'] = JSON.parse(build.jobJson);
+      setBundle('');
       setResult({ job, build });
       setPanel(!job.complete ? 'Coverage' : job.comparison || job.schedule ? 'Time' : 'Replay');
     } catch (e) {
@@ -170,9 +200,18 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
   }
   function field(key: Exclude<keyof Settings, 'coolant' | 'strategy' | 'passOrder'>, label: string, unit = 'mm') {
     const integer = key === 'slots' || key === 'maxRpm';
-    return <label>{label}<span><input type="number" required min={integer ? 1 : 0.001} step={integer ? 1 : 'any'}
-      value={settings[key]} onChange={e => change({ ...settings, [key]: e.target.value })} />
-      <small>{unit}</small></span></label>;
+    const span = key === 'width' || key === 'depth' || key === 'top' ? shortfall[key] : undefined;
+    const issue = key === 'slots' ? slotIssue : span
+      ? `${label} is ${settings[key]} mm. The part spans ${span} mm. Choose a blank that covers the part and machining allowance.` : '';
+    return <div>
+      <label>{label}<span><input type="number" required min={integer ? 1 : 0.001} step={integer ? 1 : 'any'}
+        aria-invalid={!!issue} aria-describedby={issue ? 'cam-' + key : undefined}
+        value={settings[key]} onChange={e => change({ ...settings, [key]: e.target.value })} />
+        <small>{unit}</small></span></label>
+      {issue && <div className="cam-field-issue"><p id={'cam-' + key}>{issue}</p>
+        {span && Number(defaults[key]) >= span && <button type="button" onClick={() => change({ ...settings, [key]: defaults[key] })}>Restore {defaults[key]} mm</button>}
+      </div>}
+    </div>;
   }
 
   if (!open) return null;
@@ -229,21 +268,30 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
       {result && <nav aria-label="CAM views">{panels.map(name => <button key={name} disabled={name==='3D stock' && !job?.canPost} aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>)}</nav>}
       {(error || !!result?.build.issues.length) && <div className="cam-issues" role="alert">
         <strong>Package blocked</strong>
-        {[...new Set(error ? [error] : result!.build.issues)].map(issue => <p key={issue}>{issue}</p>)}
-        <p>Adjust the setup and verify again, or return to Design to edit the part.</p>
+        {slotIssue && <><p>{slotIssue}</p><button onClick={() => setPanel('Tools')}>View required tools</button></>}
+        {tooSmall && <p>Blank too small. Check the highlighted stock dimensions and verify again.</p>}
+        {slotIssue || tooSmall ? <details><summary>Technical details</summary>
+          <p>{error || result?.build.issues.join('\n')}</p></details> :
+          [...new Set(error ? [error] : result!.build.issues)].map(issue => <p key={issue}>{issue}</p>)}
+        {!slotIssue && !tooSmall && <p>Adjust the setup and verify again, or return to Design to edit the part.</p>}
       </div>}
       {result ? <>
         <div className="cam-checks">
           <span>{coverage?.planned} operations planned</span><span>{process?.passes.length} passes</span>
-          <span>{process?.toolChanges} tool selections</span>
-          {process?.timing && <span>Feed · {process.timing.feedMinutes.toFixed(2)} min</span>}
+          {tools.length > 0 && <span>{tools.length} tools · highest slot T{Math.max(...tools.map(t => t.slot))}</span>}
+          <span>{process?.toolChanges} tool selections including the first</span>
+          {process?.timing && <span>Feed only · {process.timing.feedMinutes.toFixed(2)} min</span>}
           <span>Stock · {job?.verification?.status ?? 'Unchecked'}</span>
           <span>Process · {process?.ready ? 'Checked' : 'Blocked'}</span>
         </div>
-        {panel === '3D stock' ? <StockPlayer result={result}/> : panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
-          <PartView model={model} theme={theme} /> : <Review panel={panel} html={result.build.reviewHtml} />}
+        {panel === 'Toolpaths' && <div className="cam-scope">
+          <strong>Pockets and hub</strong>
+          <button onClick={() => setPanel('Replay')}>See all passes in Replay →</button>
+        </div>}
+        {panel === '3D stock' ? <StockPlayer result={result} bookmark={bookmark}/> : panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
+          part : <Review panel={panel} html={result.build.reviewHtml} />}
       </> : <div className="cam-intro">
-        <PartView model={model} theme={theme} />
+        {part}
         <section><small>+Z milling &nbsp; / &nbsp; G54 &nbsp; / &nbsp; mm</small>
           <h2>{running ? 'Verifying the bearing mount…' : 'Prepare the bearing mount'}</h2>
           {running ? <><progress aria-label="Checking machining plan" /><p>Checking operations, comparing stock with the final STEP and replaying the controller program. You can cancel at any time.</p></> :

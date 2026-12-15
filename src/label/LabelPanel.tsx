@@ -70,9 +70,12 @@ export function LabelPanel(props: Props) {
     name: r.name, selector: r.target!, nodeId: r.nodeId, face: model ? findFace(model.mesh, r.target!) : null })), [records, model]);
   const holes = useMemo(() => recognizedHoles(outline), [outline]);
   const cylinders = useMemo(() => model ? allFaces(model.mesh).filter(f => f.surfaceKind === 'Cylinder') : [], [model]);
-  // Requirements the imported STEP file carries itself: shown, read-only, and their names are taken.
-  const sourcePmi = useMemo(() => (model?.mesh.annotations ?? []).filter(a => a.name && !records.some(r => r.name === a.name)), [model, records]);
-  const takenNames = useMemo(() => sourcePmi.map(a => a.name), [sourcePmi]);
+  // A callout can emit qualified child measures. Link these to their declaration
+  // before considering any remaining records carried by an imported asset.
+  const extra = useMemo(() => (model?.mesh.annotations ?? []).filter(a => a.name && !records.some(r => r.name === a.name)), [model, records]);
+  const standalone = extra.filter(a => !records.some(r => a.name.startsWith(r.name + '.')));
+  const fromFile = !!model?.mesh.importedAsset;
+  const takenNames = useMemo(() => extra.map(a => a.name), [extra]);
   const { actions, notice } = useMemo(() => labelActions(picks, faces, datums, outline, holes, cylinders, takenNames), [picks, faces, datums, outline, holes, cylinders, takenNames]);
   const offered = actions.some(a => a.id === 'note') ? actions : [...actions, PART_NOTE];
   const enabled = offered.filter(a => !a.disabled);
@@ -91,16 +94,18 @@ export function LabelPanel(props: Props) {
   return <section className="label-panel" aria-label="Label">
     <div className="label-records" aria-label="PMI records">
       <PmiBundles outline={outline} records={records} bundles={entries.filter(r => r.kind === 'Bundle')}
-        imported={sourcePmi} disabled={props.disabled} onApply={props.onApply} />
+        imported={fromFile ? standalone : []} disabled={props.disabled} onApply={props.onApply} />
       {holes.length > 0 && <div className="label-group"><h3>Holes</h3>
         {holes.map(h => <button key={h.nodeId} type="button" className="label-record" title={h.entities.join(', ')}
           onClick={() => props.onSelectTargets(h.entities.map(e => `${h.body}.face("${e}")`))}>
           <b>{h.name}</b><span>Recognized</span><small>{h.entities.length} face{h.entities.length > 1 ? 's' : ''}</small></button>)}</div>}
-      {sourcePmi.length > 0 && <div className="label-group" aria-label="From the STEP file"><h3>From the STEP file</h3>
-        {sourcePmi.map(a => <button key={a.id} type="button" className="label-record" title="Carried by the imported STEP file; read-only here."
+      {!fromFile && standalone.length > 0 && <div className="label-group"><h3>Additional requirements</h3>
+        {standalone.map(a => <div key={a.id} className="label-record label-record-text"><b>{a.name}</b><span>{a.kind}</span><small>{a.text}</small></div>)}</div>}
+      {fromFile && standalone.length > 0 && <div className="label-group" aria-label="From the STEP file"><h3>From the STEP file</h3>
+        {standalone.map(a => <button key={a.id} type="button" className="label-record" title="Carried by the imported STEP file; read-only here."
           disabled={a.stepFaceEntities.length === 0} onClick={() => props.onSelectTargets(a.stepFaceEntities.map(e => sourceFaceSelector(model, e)).filter((x): x is string => !!x))}>
-          <b>{a.name}</b><span>{a.kind}</span><small>{a.stepFaceEntities.length ? a.text : 'Not located on the part'}</small></button>)}</div>}
-      {records.length === 0 && sourcePmi.length === 0 && <p className="label-empty">No labels on this part yet.</p>}
+          <b>{a.name}</b><span>{a.kind}</span><small>{a.text}{!a.stepFaceEntities.length && ' · Not located on the part'}</small></button>)}</div>}
+      {records.length === 0 && extra.length === 0 && <p className="label-empty">No labels on this part yet.</p>}
       {GROUPS.map(([title, kinds]) => {
         const items = records.filter(r => kinds.includes(r.kind));
         return items.length ? <div key={title} className="label-group"><h3>{title}</h3>
@@ -114,6 +119,10 @@ export function LabelPanel(props: Props) {
                 <button type="button" className="label-edit" aria-expanded={editing === r.nodeId} aria-label={`Edit ${r.name}`}
                   onClick={() => setEditing(e => e === r.nodeId ? null : r.nodeId)}>{editing === r.nodeId ? 'Close' : 'Edit'}</button>
               </div>
+              {extra.filter(a => a.name.startsWith(r.name + '.')).map(a =>
+                <button key={a.id} type="button" className="label-record label-derived" onClick={() => setEditing(r.nodeId)}>
+                  <b>{a.name.slice(r.name.length + 1)}</b><strong>{a.text || 'Unresolved'}</strong><span>Derived from {r.name}</span>
+                </button>)}
               {editing === r.nodeId && <RecordEditor key={`${r.nodeId}:${outline?.revision}`} record={r} records={entries} disabled={props.disabled}
                 onApply={async (ops, label) => { const failure = await props.onApply(ops, label); if (!failure && ops.some(o => o.kind === 'removeDeclaration')) setEditing(null); return failure; }} />}
             </div>; })}</div> : null;

@@ -116,6 +116,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const [sourceRevision, setSourceRevision] = useState(0);
   const sourceRevisionRef = useRef(0);
   const [displayRevision, setDisplayRevision] = useState<number | null>(null);
+  const [camRoot, setCamRoot] = useState(initialWorkspace?.exampleId === 'bearing-mount' ? initialWorkspace.root : null);
+  const camHelp = useRef<HTMLDialogElement>(null);
   const [cam, setCam] = useState<{
     revision: number; sourceName: string; open: boolean; settings?: import('../cam/bearingMount').Settings;
   } | null>(null);
@@ -303,8 +305,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     return result.status === 'completed' && result.request.sourceRevision === sourceRevisionRef.current;
   };
 
-  const open = useCallback(async (nextSource: string, nextName: string) => {
+  const open = useCallback(async (nextSource: string, nextName: string, exampleId?: string) => {
     setCam(null);
+    setCamRoot(exampleId === 'bearing-mount' ? nextName : null);
     nextSource = editorSource(nextSource);
     if (nextSource !== source || nextName !== sourceName) editSource(nextSource, nextName);
     setSaveState(project ? 'Unsaved' : 'Saved');
@@ -1189,7 +1192,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       setProjectFileNames(Object.keys(next.documents)); setWorkspaceTitle(next.title);
       setExamplesOpen(false);
       setUtilityTab({ kind: 'files' });
-      await open(next.documents[next.root], next.root);
+      await open(next.documents[next.root], next.root, next.exampleId);
     } catch (error) { setDiagnostics([toDiagnostic(error, 'HELIOS-EXAMPLE')]); }
     finally { setOpeningExample(null); }
   };
@@ -1221,7 +1224,24 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     const closest = candidates.sort((a, b) => (a.source?.length ?? Infinity) - (b.source?.length ?? Infinity))[0];
     if (closest && (closest.id !== selectedEntityId || selectedFaceId)) select(closest.id);
   };
+  const documentControlsBlocked = pendingGraphFields || !!pendingAuthoring || importingStep;
+  const documentControlsHint = pendingAuthoring ? 'Apply or cancel the current preview first.'
+    : pendingGraphFields ? 'Apply or discard the graph field edits first.' : undefined;
+
+  // Only the gallery job links the shop library to this root and exported model.
+  const linkedJob = camRoot === sourceName && !model?.mesh.importedAsset && partName === 'BearingMount';
+  const camAction: PaletteCommand = {
+    id: 'cam', label: 'CAM',
+    detail: linkedJob ? 'Prepare and verify the bearing mount CNC job' : 'No CNC job linked · Inspect this part or try the bearing mount',
+    unavailable: documentControlsHint ?? (!gate.modelCurrent || busy || buildStarted !== null || importingStep ? 'Finish building the current part first.' : null),
+    run: () => {
+      setExportOpen(false);
+      if (!linkedJob) { camHelp.current?.showModal(); return; }
+      setCam({ revision: sourceRevision, sourceName, open: true, settings: cam?.sourceName === sourceName ? cam.settings : undefined });
+    },
+  };
   const paletteCommands: PaletteCommand[] = [
+    camAction,
     { id: 'learn', label: 'Learn Firmament', detail: 'Tutorials and full language reference · F1', run: () => setLearnPage('helios/learning.md') },
     { id: 'new-sketch', label: 'New IntelliDraft part', detail: 'Draw a profile, trace it and extrude it', run: newIntelliDraft },
     { id: 'edit-sketch', label: 'Edit profile in IntelliDraft', detail: "Edit this part's Profile dimensions and construction", run: () => void openIntelliDraft() },
@@ -1258,10 +1278,6 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
                   { nodeId: result.nodes.at(-1) ?? pendingAuthoring.node ?? '', field: null, label, warnings: result.warnings });
               }} /> : null;
 
-  const documentControlsBlocked = pendingGraphFields || !!pendingAuthoring || importingStep;
-  const documentControlsHint = pendingAuthoring ? 'Apply or cancel the current preview first.'
-    : pendingGraphFields ? 'Apply or discard the graph field edits first.' : undefined;
-
   return <div className={`helios-app${project ? ' cloud-mode' : ''}`}>
     <header className="topbar">
       <button className="brand" disabled={documentControlsBlocked} title={documentControlsHint} onClick={() => project ? navigate('/') : onShowcase ? onShowcase() : setExamplesOpen(true)} aria-label="Aetheris Helios home"><KnotLogo /><div><small title={buildStamp || undefined}>{claudeEdition ? 'AETHERIS NIGHTLY' : 'AETHERIS'}</small><strong>HELIOS</strong></div></button>
@@ -1276,13 +1292,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           : <button disabled={documentControlsBlocked || !!busy} title={documentControlsHint ?? 'Open a STEP part or assembly'} onClick={() => fileInput.current?.click()}>Import STEP</button>}
         <button disabled={pendingGraphFields} title="Download source, or a portable workspace with all imported assets · Ctrl+S" onClick={() => onSave ? void save() : downloadSource()}>{!onSave && Object.keys(projectDocuments.current).length > 1 ? 'Save workspace' : 'Save source'}</button>
         <button className="build-action" disabled={buildStarted !== null || !!busy || documentControlsBlocked} title={documentControlsHint ?? 'Build project · Ctrl+Enter'} onClick={() => void rebuildSource()}>{buildStarted !== null ? `Building · ${elapsedSeconds.toFixed(1)} s` : 'Build'}</button>
-        {partName === 'BearingMount' && <button disabled={!gate.modelCurrent || !!busy || buildStarted !== null || documentControlsBlocked}
-          title={gate.modelCurrent ? 'Prepare and verify a milling job for this bearing mount' : 'Build the current bearing mount first'}
-          onClick={() => {
-            setExportOpen(false);
-            setCam({ revision: sourceRevision, sourceName, open: true,
-              settings: cam?.sourceName === sourceName ? cam.settings : undefined });
-          }}>CAM</button>}
+        <button disabled={!!camAction.unavailable} title={camAction.unavailable ?? camAction.detail} onClick={camAction.run}>CAM</button>
         <ExportPicker formats={model?.exportFormats ?? []} disabled={!model || !!busy || buildStarted !== null || !!pendingAuthoring} open={exportOpen} onOpen={setExportOpen} onExport={exportSelected}
           notice={drawingNotice?.revision === sourceRevision ? drawingNotice : null} onDismiss={() => setDrawingNotice(null)} />
       </nav>
@@ -1481,7 +1491,18 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     </main>
     <WorkspaceStatus busy={importingStep ? 'Reading STEP solids' : busy ?? (workerFailed ? 'Worker failed' : null)} elapsed={elapsedSeconds} runtimeName={runtimeName} model={model} sourceRevision={sourceRevision} displayRevision={displayRevision} diagnostics={shownDiagnostics} timing={lastTiming} theme={theme} viewMode={viewMode} onRestart={() => { void buildClient.restart().then(() => submitBuild(source, sourceName)).catch(error => setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER-RESTART')])); }} />
     {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
-    {cam && model && cam.revision === sourceRevision && cam.sourceName === sourceName && partName === 'BearingMount' && <Suspense fallback={<div role="status" className="app-loading">Opening CAM…</div>}>
+    <dialog className="cam-help" ref={camHelp} aria-labelledby="cam-help-title" onKeyDown={e => e.stopPropagation()}>
+      <h2 id="cam-help-title">No machining job is linked to this part</h2>
+      <p>CAM currently opens the Bearing mount example with its stock, fixtures and tool assignments.
+        {artifactBuild ? 'You can inspect this part here.' : 'You can inspect this part here or open the example in a new tab.'}</p>
+      <form method="dialog">
+        <button onClick={() => setEditorMode('label')}>Inspect PMI</button>
+        <button onClick={() => { if (!measuring) commands.find(c => c.id === 'measure')?.run(); }}>Measure</button>
+        <button>Close</button>
+      </form>
+      {!artifactBuild && <a href="/?example=bearing-mount" target="_blank" rel="noopener">Open Bearing mount ↗</a>}
+    </dialog>
+    {cam && model && cam.revision === sourceRevision && cam.sourceName === sourceName && linkedJob && <Suspense fallback={<div role="status" className="app-loading">Opening CAM…</div>}>
       <CamWorkspace key={sourceRevision} open={cam.open} model={model} theme={theme} source={source}
         initialSettings={cam.settings} onClose={settings => setCam({ ...cam, settings, open: false })} />
     </Suspense>}

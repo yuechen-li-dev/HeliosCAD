@@ -644,3 +644,12 @@ button.viewport-renderer-note:hover { color: var(--text-primary); border-color: 
 .selection-measure { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
 .selection-measure small { color: var(--text-secondary); }
 .selection-footer { display: flex; justify-content: space-between; }
+
+.cam-help { width: min(430px, 92vw); background: var(--panel-bg); color: var(--text-primary); border: 1px solid var(--border-strong); padding: 22px; line-height: 1.55; }
+.cam-help::backdrop { background: rgba(0,0,0,.42); }
+.cam-help h2 { font-size: 16px; margin: 0; }
+.cam-help p { margin: 12px 0; color: var(--text-secondary); }
+.cam-help form { display: flex; gap: 8px; margin-bottom: 16px; }
+.cam-help button { color: inherit; background: var(--control-bg); border: 1px solid var(--border-strong); padding: 7px 12px; cursor: pointer; }
+.cam-help button:last-child { margin-left: auto; }
+.cam-help a, .cam-help button:hover { color: var(--gold-ink); }

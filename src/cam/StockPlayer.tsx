@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { TelosDevice } from '@aetheris/three-telos';
-import { iso, layers, stockRenderer, type Layer } from './stockGpu';
+import { iso, layers, stockRenderer, type Camera, type Layer } from './stockGpu';
 import { timeline, type Timeline } from './stockTimeline';
 import type { Result } from './bearingMount';
 import './stock.css';
@@ -31,17 +31,25 @@ function CpuView({data,layer}:{data:Timeline;layer:Layer}) {
 }
 
 type Engine=ReturnType<typeof stockRenderer>;
-function Player({data}:{data:Timeline}) {
+export type StockView = {position:number; rate:number; orbit:Camera; tool:boolean; layer:Layer};
+type Bookmark = {bookmark:RefObject<StockView | null>};
+
+function Player({data,bookmark}:{data:Timeline} & Bookmark) {
   const canvas=useRef<HTMLCanvasElement>(null);
   const [engine,setEngine]=useState<Engine>();
   const [report,setReport]=useState<Awaited<ReturnType<Engine['prepare']>>>();
   const [fault,setFault]=useState('');
   const [playing,play]=useState(false);
-  const [position,seek]=useState(0);
-  const [rate,setRate]=useState(1);
-  const [orbit,look]=useState(iso);
-  const [tool,setTool]=useState(true);
-  const [layer,setLayer]=useState<Layer>('Stock');
+  // Persist only the view. GPU resources and playback stop on leaving this panel.
+  const [initial]=useState(()=>bookmark.current);
+  const [position,seek]=useState(initial?.position ?? 0);
+  const [rate,setRate]=useState(initial?.rate ?? 1);
+  const [orbit,look]=useState(initial?.orbit ?? iso);
+  const [tool,setTool]=useState(initial?.tool ?? true);
+  const [layer,setLayer]=useState<Layer>(initial?.layer ?? 'Stock');
+  useLayoutEffect(()=>{
+    bookmark.current={position,rate,orbit,tool,layer};
+  },[bookmark,position,rate,orbit,tool,layer]);
   const [resize,refresh]=useState(0);
   const drag=useRef<{x:number;y:number}|null>(null);
   const cursor=data.seek(position);
@@ -163,9 +171,9 @@ function Player({data}:{data:Timeline}) {
   </section>;
 }
 
-export default function StockPlayer({result}:{result:Result}) {
+export default function StockPlayer({result,bookmark}:{result:Result} & Bookmark) {
   const data=useMemo(()=>{
     try {return timeline(result);} catch(e){return String(e);}
   },[result]);
-  return typeof data==='string'?<div className="cam-issues" role="alert">{data} Use Replay to inspect the program.</div>:<Player data={data}/>;
+  return typeof data==='string'?<div className="cam-issues" role="alert">{data} Use Replay to inspect the program.</div>:<Player data={data} bookmark={bookmark}/>;
 }
