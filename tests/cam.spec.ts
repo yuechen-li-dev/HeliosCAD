@@ -117,6 +117,7 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await verify.click();
   await expect(cam.getByRole('alert')).toContainText(/T7 ProfileTool.*T8 EdgeTool/, { timeout: 120_000 });
   await expect(slots).toHaveValue('6');
+  await expect(cam.getByRole('region', { name: 'Job review' })).toContainText('Resolve setup before posting');
   await page.screenshot({ path: info.outputPath('capacity.png') });
   await cam.getByRole('button', { name: 'View required tools' }).click();
   await expect(cam.frameLocator('iframe').locator('#inventory')).toContainText('T8 EdgeTool');
@@ -143,6 +144,18 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
   await slots.fill('8');
   await verify.click();
   await expect(cam.locator('.cam-state')).toHaveText('Replay verified', { timeout: 180_000 });
+  const review = cam.getByRole('region', { name: 'Job review' });
+  await expect(review).toContainText('141.50 min');
+  await expect(review).toContainText('8 tools · highest slot T8');
+  await expect(review).toContainText('Inspection pending');
+  await expect(review).toContainText('BORE Ra 0.8');
+  await expect(review).toContainText('4X ↧6.5');
+  await expect(review).toContainText('Ø22 +0.021/0');
+  await page.screenshot({ path: info.outputPath('review.png') });
+  await review.getByRole('button', { name: 'Inspect Bore on part' }).click();
+  await expect(bundle).toHaveValue('#Bore');
+  await expect(list).toContainText('BoreSize');
+  await cam.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect(cam.locator('.cam-checks')).toContainText('141.50 min');
   await expect(cam.locator('.cam-checks')).toContainText('8 tools · highest slot T8');
   await expect(cam.locator('.cam-checks')).toContainText('13 tool selections including the first');
@@ -289,6 +302,15 @@ for (const scheduled of [false, true]) {
     if (scheduled) await order.selectOption('group');
     await cam.getByRole('button', { name: /Verify & prepare/ }).click();
     await expect(cam.locator('.cam-state')).toHaveText('Replay verified', { timeout: 360_000 });
+    const estimate = cam.getByRole('table', { name: 'Program estimates' });
+    await expect(estimate.getByRole('row')).toHaveCount(scheduled ? 4 : 3);
+    await expect(estimate.getByRole('row').last()).toContainText('70.42');
+    if (scheduled) {
+      await expect(estimate.getByRole('row').nth(2)).toContainText('3.89');
+      await expect(estimate.getByRole('row').last()).toContainText('3.68');
+      await page.screenshot({ path: info.outputPath('review-grouped.png') });
+    }
+    await cam.getByRole('button', { name: 'Time by pass →' }).click();
     const frame = cam.frameLocator('iframe');
     await expect(frame.locator('#timing')).toBeVisible();
     await expect(frame.locator('#timing')).toContainText('70.42 min');

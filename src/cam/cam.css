@@ -75,3 +75,37 @@
 .cam-field-issue p { margin: 0 0 6px; color: var(--text-primary); }
 .cam-issues summary { cursor: pointer; margin-top: 8px; }
 .cam-scope { padding: 6px 16px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--panel-bg); }
+
+.job-review {
+  overflow: auto; flex: 1; min-height: 0; padding: 22px clamp(16px, 3vw, 48px) 40px;
+  background: var(--panel-bg); color: var(--text-primary); font-variant-numeric: tabular-nums;
+}
+.review-heading, .review-columns { max-width: 1350px; margin: 0 auto; }
+.review-heading, .job-review h3, .job-review h4 {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.review-heading { padding-bottom: 15px; border-bottom: 1px solid var(--border-strong); }
+.review-heading h2 { margin: 0; font-size: 21px; letter-spacing: -.025em; }
+.review-heading span { color: var(--gold-ink); font-weight: 600; }
+.review-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(355px,100%),1fr)); gap: 18px clamp(20px, 3vw, 44px); }
+.review-columns section { padding: 18px 0; min-width: 0; }
+.review-columns section + section { border-top: 1px solid var(--border); }
+.job-review h3 { font-size: 15px; margin: 0 0 10px; }
+.job-review h4 { margin: 13px 0 2px; font-size: 13px; }
+.job-review button { padding: 3px 0; min-height: 26px; border: none; color: var(--gold-ink); font-size: 12px; font-weight: 500; }
+.job-review button:hover { text-decoration: underline; }
+.job-review button + button { margin-left: 20px; }
+.job-review p { margin: 6px 0 0; }
+.review-number { font-size: 24px; font-weight: 600; letter-spacing: -.03em; margin-right: 5px; }
+.job-review table { width: 100%; margin: 10px 0; border-collapse: collapse; font-size: 12px; text-align: right; }
+.job-review :is(th,td) { padding: 6px 3px; border-bottom: 1px solid var(--border); font-weight: normal; }
+.job-review th:first-child { text-align: left; }
+.job-review tbody tr:last-child > * { font-weight: 600; }
+.job-review thead, .review-muted, .review-heading p, .job-review dt { color: var(--text-secondary); }
+.job-review dl { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.35fr); margin: 4px 0; }
+.review-group dl div { display: contents; }
+.job-review :is(dt,dd) { padding: 5px 0; border-top: 1px solid var(--border); margin: 0; overflow-wrap: anywhere; }
+.job-review dd { text-align: right; }
+.job-review ul { padding: 0 0 0 16px; font-size: 12px; }
+.job-review li { margin-bottom: 7px; }
+.review-open { padding: 8px 12px; border-left: 2px solid var(--gold); background: var(--gold-wash); }

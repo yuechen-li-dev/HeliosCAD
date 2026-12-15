@@ -5,10 +5,11 @@ import { Viewport } from '../viewport/Viewport';
 import { saveFile } from '../platform/saveFile';
 import { defaults, packageZip, project, root, type Panel, type Result, type Settings } from './bearingMount';
 import './cam.css';
+import { JobReview } from './JobReview';
 import StockPlayer, { type StockView } from './StockPlayer';
 import { modelBounds } from '../author/agentResults';
 
-const panels: Panel[] = ['Part', 'Replay', '3D stock', 'Time', 'Toolpaths', 'Stock', 'Coverage', 'Tools', 'Package'];
+const panels: Panel[] = ['Review', 'Part', 'Replay', '3D stock', 'Time', 'Toolpaths', 'Stock', 'Coverage', 'Tools', 'Package'];
 const visible = {
   Replay: '#program', Toolpaths: '#motion', Stock: '#stats,#legend,#bands,footer',
   Coverage: '#coverage', Tools: '#job', Time: '#timing',
@@ -190,7 +191,7 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
       const job: Result['job'] = JSON.parse(build.jobJson);
       setBundle('');
       setResult({ job, build });
-      setPanel(!job.complete ? 'Coverage' : job.comparison || job.schedule ? 'Time' : 'Replay');
+      setPanel('Review');
     } catch (e) {
       if (active.current === token) setError(e instanceof Error ? e.message : 'Unable to verify the job. Check the setup and try again.');
     } finally {
@@ -276,19 +277,21 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
         {!slotIssue && !tooSmall && <p>Adjust the setup and verify again, or return to Design to edit the part.</p>}
       </div>}
       {result ? <>
-        <div className="cam-checks">
+        {panel !== 'Review' && <div className="cam-checks">
           <span>{coverage?.planned} operations planned</span><span>{process?.passes.length} passes</span>
           {tools.length > 0 && <span>{tools.length} tools · highest slot T{Math.max(...tools.map(t => t.slot))}</span>}
           <span>{process?.toolChanges} tool selections including the first</span>
           {process?.timing && <span>Feed only · {process.timing.feedMinutes.toFixed(2)} min</span>}
           <span>Stock · {job?.verification?.status ?? 'Unchecked'}</span>
           <span>Process · {process?.ready ? 'Checked' : 'Blocked'}</span>
-        </div>
+        </div>}
         {panel === 'Toolpaths' && <div className="cam-scope">
           <strong>Pockets and hub</strong>
           <button onClick={() => setPanel('Replay')}>See all passes in Replay →</button>
         </div>}
-        {panel === '3D stock' ? <StockPlayer result={result} bookmark={bookmark}/> : panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
+        {panel === 'Review' ? <JobReview job={result.job} tools={tools} annotations={model.mesh.annotations ?? []}
+          show={setPanel} inspect={name => { setBundle('#' + name); setPanel('Part'); }} /> :
+          panel === '3D stock' ? <StockPlayer result={result} bookmark={bookmark}/> : panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
           part : <Review panel={panel} html={result.build.reviewHtml} />}
       </> : <div className="cam-intro">
         {part}

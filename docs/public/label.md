@@ -105,12 +105,15 @@ the new faces.
 
 ## Viewing what is labeled
 
-Try **Bearing mount**. Select **Top** and click **Only** next to **Bore**
-in the PMI legend. Switch to **Front** to inspect the heights. Return to
-**Top** to see the bore again. Each named camera remembers your filter
-while the part is open. **All** and **None** change that camera. **Default**
-returns to the view assignments. Iso and Bottom start with everything visible.
-Hide list collapses the controls and keeps the current filter.
+Try **Bearing mount**. Design opens on the four **Bore** records. Click
+**Only** next to **Mounting** to inspect the bolt pattern. **All** reveals
+all 37 records, including the shop notes. **None** clears the view.
+
+Each camera remembers its filter while the part is open. **Default** uses
+the drawing view assignments. When more than eight records would appear
+and a named bundle is available, it starts with one whole bundle, preferring
+one with a size tolerance. **Hide list** collapses the controls and keeps
+the filter. Filters never remove requirements from exported files.
 
 ### Make a bundle
 

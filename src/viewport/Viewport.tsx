@@ -133,8 +133,20 @@ export function Viewport(props: Props) {
   // A visibility override is local to this named camera. Fit and free orbit keep the active filter.
   const [filters, setFilters] = useState<Map<string, Set<string>>>(new Map());
   useEffect(() => { setFilters(new Map()); }, [props.pmiDocument]);
-  const hidden = useMemo(() => filters.get(view) ?? new Set([...groups].filter(([, group]) =>
-    ['TOP', 'FRONT', 'RIGHT'].includes(view) && group.view && group.view !== view).map(([name]) => name)), [filters, groups, view]);
+  const defaults = useMemo(() => {
+    const eligible = [...groups].filter(([, group]) =>
+      !['TOP', 'FRONT', 'RIGHT'].includes(view) || !group.view || group.view === view);
+    const visible = new Set(eligible.map(([key]) => key));
+    // On busy views, start with one authored bundle. Prefer an explicit size
+    // tolerance over reference dimensions. Never split a bundle or trim CAM input.
+    if (!props.pmiAnnotations && eligible.reduce((sum, [, g]) => sum + g.count, 0) > 8) {
+      const focused = allAnnotations?.find(a => a.bundle && visible.has(a.bundle) &&
+        (a.tolerancePlus != null || a.toleranceMinus != null))?.bundle ?? eligible.find(([name]) => name)?.[0];
+      if (focused) return new Set([...groups.keys()].filter(name => name !== focused));
+    }
+    return new Set([...groups.keys()].filter(name => !visible.has(name)));
+  }, [allAnnotations, props.pmiAnnotations, groups, view]);
+  const hidden = filters.get(view) ?? defaults;
   const show = (next: Set<string> | null) => setFilters(previous => {
     const updated = new Map(previous);
     if (next) updated.set(view, next); else updated.delete(view);
@@ -168,9 +180,9 @@ export function Viewport(props: Props) {
     return () => { captureRef.current = null; };
   }, [captureRef, markers]);
   const choose = (style: PmiStyle) => { setPmiStyle(style); try { localStorage.setItem(PMI_STYLE_KEY, style); } catch { /* per-viewer preference */ } };
-  const docked = !props.pmiAnnotations && legendOpen && [...groups.keys()].some(Boolean);
-  return <div tabIndex={0} style={{position:'relative',width:'100%',height:'100%'}} className={docked ? 'pmi-docked' : ''} aria-label="Model workspace">
-    <div ref={shell} style={{position:'relative',width:'100%',height:'100%',minHeight:0}}>
+  const docked = !props.pmiAnnotations && [...groups.keys()].some(Boolean);
+  return <div tabIndex={0} style={{position:'relative',width:'100%',height:'100%'}} className={docked ? (legendOpen ? 'pmi-docked' : 'pmi-docked pmi-collapsed') : ''} aria-label="Model workspace">
+    <div ref={shell} className="viewport-surface">
       <ViewportRenderer {...props} pmiStyle={pmiStyle} pmiAnnotations={drawing} projectRef={projectRef} rayRef={rayRef} captureRef={rendererCapture} />
       {markers && <PmiMarkers annotations={annotations} projectRef={projectRef} composeRef={composeRef} legendRef={legendRef} />}
       {canArrange && <PmiDrawingDrag key={`${props.model?.id}:${props.model?.revision}`} labels={labels} offsets={activeOffsets} projectRef={projectRef} rayRef={rayRef}
@@ -197,7 +209,7 @@ export function Viewport(props: Props) {
         <div><strong>{view} · {annotations.length}/{allAnnotations.length}</strong>
           <button type="button" onClick={() => show(new Set())}>All</button>
           <button type="button" onClick={() => show(new Set(groups.keys()))}>None</button>
-          <button type="button" onClick={() => show(null)} title="Use drawing view assignments">Default</button>
+          <button type="button" onClick={() => show(null)} title="Reset this view to its initial PMI selection">Default</button>
         </div>
         {[...groups].map(([name, group]) => <div key={name}>
           <label>
@@ -211,7 +223,7 @@ export function Viewport(props: Props) {
           {groups.size > 1 && <button type="button" aria-label={'Show only ' + (name || 'Other PMI')}
             onClick={() => show(new Set([...groups.keys()].filter(key => key !== name)))}>Only</button>}
         </div>)}
-        <small>Display only. Manage drawing bundles in Label.</small>
+        <small>Exports include all PMI. Edit bundles in Label.</small>
       </div>}
       <div className="pmi-visible-list">
         {canArrange && <div className="pmi-layout-controls">

@@ -10,21 +10,40 @@ export const defaults = {
 };
 export type Settings = typeof defaults;
 export type Build = Awaited<ReturnType<Aetheris['buildCnc']>>;
-export type Panel = 'Part' | 'Replay' | '3D stock' | 'Time' | 'Toolpaths' | 'Stock' | 'Coverage' | 'Tools' | 'Package';
+type Characteristic = { name?: string | null; featureId: string };
+export interface Inspection {
+  datums: { label: string; target: string }[];
+  holes: Characteristic[];
+  dimensions: Characteristic[];
+  controls: Characteristic[];
+  notes: { text: string; featureId: string }[];
+}
+export interface Timing {
+  feedMinutes: number;
+  rapidMm: number;
+  passes: { selectsTool: boolean }[];
+}
+
+export type Panel = 'Review' | 'Part' | 'Replay' | '3D stock' | 'Time' | 'Toolpaths' | 'Stock' | 'Coverage' | 'Tools' | 'Package';
 export interface Result {
   build: Build;
   job: {
     canPost: boolean;
+    material: string;
+    removal: { inspection?: Inspection | null; blank: { width: number; depth: number; top: number; bottom: number } };
+    manufacturing?: { features: { feature: string | null; feedMinutes: number }[] };
     complete: boolean;
     verification?: { verified: boolean; status: string; columns: number; removed: number; pitch: number };
-    controller?: { events: number; clockwiseArcs: number; counterclockwiseArcs: number; sha256: string };
+    controller?: { events: number; clockwiseArcs: number; counterclockwiseArcs: number; sha256: string; stock: { verified: boolean } };
     coverage: { planned: number; missing: number; blocked: number }[];
-    comparison?: { selected: string; baseline: { feedMinutes: number } };
+    comparison?: { selected: string; baseline: Timing };
     schedule?: { originalSelections: number; originalRapidMm: number; reason: string | null };
     setups: {
+      name: string;
+      machine?: { name: string; maxSlot: number };
       tools: { slot: number; name: string }[];
       process: { ready: boolean; passes: { slot: number }[]; findings: { code: string; tool?: string | null }[];
-        toolChanges: number; timing?: { feedMinutes: number } };
+        toolChanges: number; timing?: Timing };
     }[];
   };
 }

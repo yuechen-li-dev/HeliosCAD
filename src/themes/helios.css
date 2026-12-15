@@ -126,7 +126,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .editor-pane > .source-host[hidden] { display: none; }
 .editor-pane .source-panel { border-top: 0; min-height: 0; }
 .viewport-pane { overflow: hidden; background: var(--viewport-bg); }
-.viewport-stage { overflow: hidden; }.viewport-stage > .viewport-shell, .viewport-stage > .viewport-fallback { position: absolute; inset: 0; width: auto; height: auto; }
+.viewport-stage { overflow: hidden; }
+.viewport-surface { position: relative; min-height: 0; min-width: 0; width: 100%; height: 100%; }
+.viewport-surface > .viewport-shell, .viewport-surface > .viewport-fallback { position: absolute; inset: 0; width: auto; height: auto; }
 .utility-dock { min-width: 0; min-height: 0; display: grid; grid-template-rows: 34px minmax(0, 1fr); border-left: 1px solid var(--border); background: var(--panel-bg); }
 .utility-content { min-height: 0; overflow: hidden; }.utility-content > div:not([hidden]) { height: 100%; }.utility-content .inspector, .utility-content .project-explorer { height: 100%; border-left: 0; }
 .dock-tabs { display: flex; align-items: stretch; min-width: 0; overflow-x: auto; border-bottom: 1px solid var(--border); background: var(--panel-bg); }
@@ -521,11 +523,15 @@ button.viewport-renderer-note:hover { color: var(--text-primary); border-color: 
 }
 .pmi-docked .pmi-legend-head { grid-column: 1 / -1; padding-bottom: 5px; border-bottom: 1px solid #ccd4df; }
 .pmi-docked .pmi-legend-toggle { margin-left: auto; }
+.pmi-collapsed { grid-template-rows: minmax(0, 1fr) auto; }
+.pmi-collapsed .pmi-legend { display: block; }
+.pmi-collapsed .pmi-legend-head { margin: 0; padding: 0; border: 0; }
+.pmi-collapsed .pmi-visible-list:empty { display: none; }
 .pmi-docked .pmi-visible-list, .pmi-docked .pmi-filters { overflow: auto; padding: 4px 6px 0 0; margin: 0; border: 0; }
 .pmi-docked .pmi-legend-row { overflow-wrap: anywhere; }
 .pmi-docked .pmi-legend-row:nth-child(even) { background: #f3f6fa; }
 @container (width < 480px) {
-  .pmi-docked .pmi-filters, .pmi-docked .pmi-visible-list { grid-column: 1 / -1; min-height: 100px; }
+  .pmi-docked:not(.pmi-collapsed) .pmi-filters, .pmi-docked:not(.pmi-collapsed) .pmi-visible-list { grid-column: 1 / -1; min-height: 100px; }
 }
 .pmi-filters { border-block: 1px solid #ccd4df; padding-block: 5px; margin-block: 5px; }
 .pmi-filters div, .pmi-filters label { display: flex; align-items: center; gap: 6px; }

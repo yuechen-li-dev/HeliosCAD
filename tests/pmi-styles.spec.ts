@@ -166,6 +166,14 @@ test('PMI bundles remember each view and export independently of visibility', as
   const legend = page.getByLabel('PMI annotations');
   const group = legend.getByRole('group', { name: 'Visible PMI bundles' });
   const bore = group.getByRole('checkbox', { name: /^Bore\b/ });
+  const rows = legend.locator('.pmi-legend-row');
+  await expect(rows).toHaveCount(4);
+  await expect(group).toContainText('ISO · 4/37');
+  await page.screenshot({ path: info.outputPath('focused-iso.png') });
+  await group.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(rows).toHaveCount(37);
+  await group.getByRole('button', { name: 'Default', exact: true }).click();
+  await expect(rows).toHaveCount(4);
   await expect(bore).toBeChecked();
   await legend.getByRole('radio', { name: 'Drawing', exact: true }).click();
   const view = (name: string) => page.getByRole('button', { name, exact: true }).click();
