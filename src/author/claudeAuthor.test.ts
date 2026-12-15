@@ -58,6 +58,8 @@ describe('runClaudeAuthor', () => {
     expect(ws.project.documents['main.firmament']).toContain('// edited');
     expect(prompts[0]).toContain('The person asks:\nAdd a note');
     expect(prompts[0]).toContain('=== main.firmament ===');
+    expect(prompts[0]).toContain('{"mode":"hole","feature":"<hole name>"}');
+    expect(prompts[0]).toContain('Assert.Near Hole');
     expect(result.text).toBe('Edited and built.');
     expect(result.transcript.at(-1)).toEqual({ role: 'assistant', content: 'Edited and built.' });
   });
