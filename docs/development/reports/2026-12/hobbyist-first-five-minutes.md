@@ -7,6 +7,36 @@ should be. Change the width in front of them. The hole follows the middle
 of the part. They can see a reason to use parametric CAD before anyone has
 to explain what a parameter is.
 
+## Local development build after the walkthrough
+
+**Home → Continue editing** reopens an edited local design in the same
+browser. A draft contains the source and workspace files, even if the
+last edit fails to build. Apply a pending form before leaving. Wait for
+**Saved locally** before closing the tab. Clearing site data removes drafts.
+Use **Save source** or **Save workspace** for a portable copy and **Open
+design** on Home to open the download. Rename an untitled part from the
+draft list before reopening it to give its source download a useful name.
+
+I repeated these tasks in Chrome at 1366 × 768 on a local production WASM
+build. The four checks in [hobbyist.spec.ts](../../../../tests/hobbyist.spec.ts)
+cover the following paths.
+
+- Start a Cylinder, click its top and use **Add bore from top**. A Ø20
+  opening on Ø20 stock is refused. Change it to Ø6 and apply. Go Home,
+  rename the draft, open a different example, reload, resume and open the
+  downloaded source again. The spacer is 20 mm tall.
+- Open a drilled 60 × 25 × 4 mm tag. In Front view, pick each upright
+  edge in turn and apply a 5 mm fillet. Both remain editable.
+- Open a portable workspace, leave a syntax error in Source, reload
+  and download the recovered workspace. The asset text and root survive.
+- Block draft storage, edit the bracket and cancel Home. Download a copy
+  from the warning and verify the latest edit is present.
+
+Both STEP downloads reimported as one enclosed solid. In each binary
+STL every directed triangle edge has exactly one reverse. Mesh volume
+was 0.65% below analytic for the spacer and 0.015% below for the tag.
+Use STEP for exact curves. The observations below describe the original build.
+
 ## Live demo
 
 1. On the home page, open **Simple bracket**. Dismiss the white tip if

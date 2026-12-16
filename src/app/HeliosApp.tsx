@@ -49,7 +49,8 @@ import { poseCoverage } from '../viewport/pose';
 import type { ExportFormat, PmiOffsets } from '@aetheris/cad';
 import { drawingCoverage, drawingSummary } from '../sdk/drawingCoverage';
 import { ExportPicker } from './ExportPicker';
-import { importedProject, isStep, localFileLimit, localWorkspaceLimit, packProject, sourceFiles, stepTextSha256, unpackProject } from './localProject';
+import { useLocalDraft } from './useLocalDraft';
+import { checkImportSize, importedProject, isStep, readDesign, packProject, sourceFiles, stepTextSha256 } from './localProject';
 import { registerRecoverableSource } from './crashRecovery';
 import { LabelPanel, type LabelOffer } from '../label/LabelPanel';
 import { labelRefusal } from '../label/feedback';
@@ -147,17 +148,18 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const stepImport = useRef<AbortController | null>(null);
   const [importingStep, setImportingStep] = useState(false);
   useEffect(() => () => stepImport.current?.abort(), []);
-  const projectDocuments = useRef<Record<string,string>>(Object.fromEntries(Object.entries(initialWorkspace?.documents ?? {}).map(([name, text]) => [name, editorSource(text)])));
+  const projectDocuments = useRef<Record<string,string>>(Object.fromEntries(Object.entries(initialWorkspace?.documents ?? {}).map(([name, text]) => [name, isStep(name) ? text : editorSource(text)])));
   const projectRoot = useRef<string | null>(initialWorkspace?.root ?? null);
   const savedSources = useRef<Record<string,string>>({ ...projectDocuments.current, [initialName]: initialSource });
-  const [projectFileNames, setProjectFileNames] = useState<string[]>(Object.keys(initialWorkspace?.documents ?? {}));
+  const [projectFileNames, setProjectFileNames] = useState<string[]>(sourceFiles(initialWorkspace?.documents ?? {}));
   runtime.setProjectContext?.(projectRoot.current, projectDocuments.current);
   // The crash screen reads the latest source through this registry, after the editor has unmounted.
   const recoveryState = useRef({ source, sourceName }); recoveryState.current = { source, sourceName };
-  useEffect(() => registerRecoverableSource(() => ({
+  const snapshot = useCallback(() => ({
     root: projectRoot.current ?? recoveryState.current.sourceName,
     documents: { ...projectDocuments.current, [recoveryState.current.sourceName]: recoveryState.current.source },
-  })), []);
+  }), []);
+  useEffect(() => registerRecoverableSource(snapshot), [snapshot]);
   const sourcePanel = useRef<SourcePanelHandle>(null);
   const [historyState, setHistoryState] = useState({ undo: false, redo: false });
   const [labelOffer, setLabelOffer] = useState<readonly LabelOffer[]>([]);
@@ -166,6 +168,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   // Outside the graph, an operation being authored docks its panel beside the viewport instead of switching views.
   const shellLayout = useShellLayout(editorMode === 'graph' ? 'graph' : 'source', editorMode, !!pendingAuthoring && editorMode !== 'graph');
   const [pendingGraphFields, setPendingGraphFields] = useState(false);
+  const draft = useLocalDraft(!!onShowcase && !project, initialWorkspace?.draftId, workspaceTitle,
+    sourceRevision, dirtyFiles.size > 0, snapshot, pendingGraphFields || !!pendingAuthoring);
   const graphFieldsPending = useRef(false);
   const onPendingGraphFields = useCallback((pending: boolean) => {
     graphFieldsPending.current = pending; setPendingGraphFields(pending);
@@ -387,10 +391,13 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       savedSources.current = { ...documents }; setDirtyFiles(new Set()); setSaveState('Saved');
       pushOutput('Workspace download started · includes immutable STEP assets and annotation source'); return;
     }
-    downloadText(source, sourceName);
+    const filename = initialWorkspace?.draftId && sourceName === initialWorkspace.root && /^untitled-(part|assembly)\.firmament$/i.test(sourceName)
+      && workspaceTitle !== 'Untitled part' && workspaceTitle !== 'Untitled assembly'
+      ? workspaceTitle.replace(/[/\\:*?"<>|]/g, '_') + '.firmament' : sourceName;
+    downloadText(source, filename);
     savedSources.current[sourceName] = source;
     setDirtyFiles(files => { const next = new Set(files); next.delete(sourceName); return next; });
-    pushOutput(`Source download started · ${sourceName}`);
+    pushOutput(`Source download started · ${filename} · Reopen with Open design on Home`);
   };
 
   const select = (entityId: string | null, faceId: string | null = null, selection: SelectionDescription | null = null, options?: { readonly additive: boolean }) => {
@@ -972,6 +979,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       source: `EdgeFinish<Fillet> EntryRound { target: ${keyedSelection.name}.Entry; radius: 0.5mm }` } });
   };
   // While a hole waits for its face, the faces that take one are tinted.
+  const stocks = outline?.nodes.filter(n => ['Box', 'Cylinder', 'Extrude', 'Compose', 'InlineStep', 'Sphere', 'Polyhedron', 'Ellipsoid'].includes(n.kind));
+  const roundStock = stocks?.length === 1 && stocks[0].kind === 'Cylinder';
   const holeCandidates = useMemo(() => !placingHole || placementGuide || previewModel || !model ? null
     : new Set(model.mesh.definitions.flatMap(definition => (definition.ranges ?? []).filter(range => range.support).map(range => String(range.faceId)))),
   [placingHole, !!placementGuide, !!previewModel, model]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -981,6 +990,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       : picks.length === 1 ? 'Click a second face or edge to measure to · Esc ends measuring'
       : 'Click another face or edge to start a new measurement · Esc ends measuring';
     if (!pendingAuthoring || previewModel && !placingHole) return null;
+    if (placingHole && roundStock) return 'Bore from the top · Adjust the diameter and center in the panel · Esc cancels';
     if (placingHole) return placementGuide
       ? 'Drag the gold ring to move the hole, or type its center in the panel. Apply when the preview is ready · Esc cancels'
       : holeCandidates?.size ? 'Click a tinted face to place the hole · Esc cancels'
@@ -1031,11 +1041,11 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <small role="status">{finishSummary(finishPick, finishes.state(finishPick))}</small>
         <button onClick={() => pickMode.endFinish()}>Done</button>
       </div>;
-    if (picks.length === 1 && selectedSelection?.support && selectedSelection.topologyKind !== 'Edge') {
+    if (picks.length === 1 && selectedSelection?.topologyKind === 'Face' && (selectedSelection.support || roundStock)) {
       const reason = blocked(gate, [...modeling, 'built']) ?? (palette.some(p => p.id === 'hole') ? null : 'Holes are not available in this runtime.');
-      return <button className="face-feature-action" disabled={!!reason} title={reason ?? 'Place a hole on this face'} onClick={() => {
+      return <button className="face-feature-action" disabled={!!reason} title={reason ?? (roundStock ? 'Drill from the top of the cylinder' : 'Place a hole on this face')} onClick={() => {
         const item = palette.find(p => p.id === 'hole'); if (item) beginAuthoring({ kind: 'feature', item });
-      }}>Add hole on selected face</button>;
+      }}>{roundStock ? 'Add bore from top' : 'Add hole on selected face'}</button>;
     }
     if (selectedSelection?.topologyKind !== 'Edge') return null;
     const edge = selectedSelection.edgeFinish;
@@ -1157,8 +1167,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     catch (error) { const failure = toDiagnostic(error, 'HELIOS-EXPORT'); exportFailures.current.add(failure); setDiagnostics([failure]); pushOutput(`Export failed · ${error instanceof Error ? error.message : String(error)}`); if (isWorkerFailure(error)) setBusy('Worker failed'); }
     finally { setBusy(value => value === 'Exporting' ? null : value); }
   };
-  const newDocument = (value: string, name: string) => {
-    if (!canLeaveGraphFields()) return;
+  const newDocument = async (value: string, name: string) => {
+    if (!canLeaveGraphFields() || !await draft.leave(true)) return;
     projectRoot.current = null; projectDocuments.current = {}; setProjectFileNames([]);
     setWorkspaceTitle(stripExtension(name));
     void open(value, name);
@@ -1188,6 +1198,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     setOpeningExample(id);
     try {
       const next = await loadShowcase(id);
+      if (!await draft.leave(true)) return;
       projectDocuments.current = next.documents; projectRoot.current = next.root;
       setProjectFileNames(Object.keys(next.documents)); setWorkspaceTitle(next.title);
       setExamplesOpen(false);
@@ -1280,8 +1291,17 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
 
   return <div className={`helios-app${project ? ' cloud-mode' : ''}`}>
     <header className="topbar">
-      <button className="brand" disabled={documentControlsBlocked} title={documentControlsHint} onClick={() => project ? navigate('/') : onShowcase ? onShowcase() : setExamplesOpen(true)} aria-label="Aetheris Helios home"><KnotLogo /><div><small title={buildStamp || undefined}>{claudeEdition ? 'AETHERIS NIGHTLY' : 'AETHERIS'}</small><strong>HELIOS</strong></div></button>
-      <div className="workspace-identity"><strong title={partName}>{partName}</strong><small>{sourceName} · {project ? 'Saved project' : 'Local workspace'}</small></div>
+      <button className="brand" disabled={documentControlsBlocked} title={documentControlsHint} onClick={async () => {
+        if (project) navigate('/');
+        else if (!onShowcase) setExamplesOpen(true);
+        else if (await draft.leave()) onShowcase();
+      }} aria-label="Aetheris Helios home"><KnotLogo /><div><small title={buildStamp || undefined}>{claudeEdition ? 'AETHERIS NIGHTLY' : 'AETHERIS'}</small><strong>HELIOS</strong></div></button>
+      <div className="workspace-identity"><strong title={partName}>{partName}</strong><small title={project ? sourceName : sourceName + ' · ' + draft.status}>
+        {project ? sourceName + ' · Saved project' : draft.status === 'Local workspace' ? sourceName + ' · Local workspace' : draft.status + ' · ' + sourceName}
+      </small></div>
+      {draft.failed && dirtyFiles.size > 0 && <div role="alert" className="draft-failure">Local storage unavailable. Download your design before leaving.
+        <button onClick={downloadSource}>Download a copy</button>
+      </div>}
       <nav className="workspace-tabs" aria-label="Workspace">
         <button aria-label="Undo" title="Undo · Ctrl+Z" disabled={!historyState.undo || !!busy || documentControlsBlocked} onClick={() => void runHistory('undo')}>↶</button>
         <button aria-label="Redo" title="Redo · Ctrl+Shift+Z" disabled={!historyState.redo || !!busy || documentControlsBlocked} onClick={() => void runHistory('redo')}>↷</button>
@@ -1307,12 +1327,10 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         if (stepImport.current) return;
         let importController: AbortController | undefined;
         try {
-          if (files.some(file => file.size > localFileLimit(file.name)) || files.reduce((sum, file) => sum + file.size, 0) > localWorkspaceLimit)
-            throw new Error('Local import supports STEP files and workspaces up to 64 MiB, with a 32 MiB limit for other individual files.');
+          checkImportSize(files);
           let next;
           let importWarnings: readonly string[] = [];
-          if (files.length === 1 && /\.zip$/i.test(files[0].name)) next = unpackProject(new Uint8Array(await files[0].arrayBuffer()));
-          else if (files.length === 1 && isStep(files[0].name)) {
+          if (files.length === 1 && isStep(files[0].name)) {
             const file = files[0];
             importController = new AbortController();
             stepImport.current = importController;
@@ -1328,15 +1346,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
             if (assembly) pushOutput(`Imported ${assembly.solidCount} solid definitions from ${file.name}.`);
             setImportingStep(false);
           }
-          else {
-            if (files.some(file => !/\.(firmament|firmasm|step|stp)$/i.test(file.name))) throw new Error('Open Firmament source, STEP, or a .helios.zip workspace.');
-            const entries = await Promise.all(files.map(async file => [file.name, await file.text()] as const));
-            if (new Set(entries.map(([name]) => name)).size !== entries.length) throw new Error('Choose unique project-relative names.');
-            const root = entries.find(([name]) => /\.firmasm$/i.test(name)) ?? entries.find(([name]) => /\.firmament$/i.test(name));
-            if (!root) throw new Error('Choose one STEP part, or a Firmament root with its STEP assets.');
-            next = { root: root[0], documents: Object.fromEntries(entries) };
-          }
+          else next = await readDesign(files);
           if (project && Object.keys(next.documents).length > 1) throw new Error('Imported workspaces currently save locally. Open this from the local workspace; cloud projects store one source document.');
+          if (!await draft.leave(true)) return;
           projectDocuments.current = next.documents; projectRoot.current = next.root;
           setProjectFileNames(sourceFiles(next.documents)); setWorkspaceTitle(stripExtension(next.root)); setUtilityTab({ kind: 'inspector' });
           await open(next.documents[next.root], next.root);
@@ -1432,7 +1444,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
             applyGraphChange({ start: 0, length: source.length, before: source, replacement: candidate, next: candidate }, { nodeId: '', field: null, label: 'Updated IntelliDraft construction', warnings: [] });
             setIntelliDraft(null); return;
           }
-          if (dirtyFiles.size && !confirm('Use this built IntelliDraft part and replace the working document? Save or checkpoint unsaved edits first if you need them.')) return;
+          if (!project && !await draft.leave(true)) return;
+          if (project && dirtyFiles.size && !confirm('Use this built IntelliDraft part and replace the working document? Save or checkpoint unsaved edits first if you need them.')) return;
           projectRoot.current = null; projectDocuments.current = {}; setProjectFileNames([]); setWorkspaceTitle('IntelliDraft part');
           await open(candidate, 'intellidraft.firmament'); setIntelliDraft(null);
         }} />}

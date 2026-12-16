@@ -41,9 +41,45 @@ export class Checkpoints {
     }
     return this.saveLocal(checkpoint);
   }
-  private async saveLocal(checkpoint: Checkpoint) {
+  // Mutable local autosaves have a separate key space. Never replace a user checkpoint
+  // or send draft content to the artifact account.
+  saveDraft(id: string, title: string, project: ProjectSnapshot) {
+    return this.saveLocal({ id: 'draft:' + id, title, workspace: 'local-drafts', project, createdAt: new Date().toISOString() }, true);
+  }
+  async renameDraft(id: string, title: string) {
+    if (!id.startsWith('draft:') || !title.trim()) throw new Error('Expected a named local draft.');
     const db = await this.database();
-    try { await new Promise<void>((resolve, reject) => { const tx = db.transaction('checkpoints', 'readwrite'); tx.objectStore('checkpoints').add(checkpoint); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); }); }
+    try {
+      return await new Promise<Checkpoint>((resolve, reject) => {
+        const tx = db.transaction('checkpoints', 'readwrite');
+        const store = tx.objectStore('checkpoints');
+        const read = store.get(id);
+        let renamed: Checkpoint;
+        read.onsuccess = () => {
+          if (read.result?.workspace !== 'local-drafts') { tx.abort(); return; }
+          renamed = { ...read.result, title: title.trim() };
+          store.put(renamed);
+        };
+        tx.oncomplete = () => resolve(renamed);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  async removeDraft(id: string) {
+    if (!id.startsWith('draft:')) throw new Error('Expected a local draft.');
+    const db = await this.database();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('checkpoints', 'readwrite');
+        tx.objectStore('checkpoints').delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  private async saveLocal(checkpoint: Checkpoint, replace = false) {
+    const db = await this.database();
+    try { await new Promise<void>((resolve, reject) => { const tx = db.transaction('checkpoints', 'readwrite'); tx.objectStore('checkpoints')[replace ? 'put' : 'add'](checkpoint); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); }); }
     finally { db.close(); }
     return checkpoint;
   }

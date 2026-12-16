@@ -253,3 +253,23 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .selection-name input { width: 140px; padding: 7px 8px; background: var(--control-bg); color: var(--text-primary); border: 1px solid var(--border-strong); font: inherit; font-size: var(--type-ui); }
 .action-group button.icon-only { width: 28px; padding: 0; display: inline-grid; place-items: center; }
 .command-icon { display: block; }
+
+.local-drafts { max-width: 920px; margin: 0 auto 32px; color: var(--catalog-ink); }
+.local-drafts header, .local-drafts > div { display: flex; gap: 12px; align-items: center; padding: 5px 0; border-bottom: 1px solid currentColor; }
+.local-drafts header { padding-bottom: 10px; flex-wrap: wrap; }
+.local-drafts header button { margin-left: auto; }
+.local-drafts button { border: none; background: transparent; color: inherit; padding: 8px; }
+.local-drafts button:hover { text-decoration: underline; }
+.local-drafts > div button:first-child { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.local-drafts span, .local-drafts time, .local-drafts > div button:last-child { font-size: 13px; opacity: .78; }
+.local-drafts time { margin-left: auto; }
+.local-drafts form { display: flex; flex: 1; flex-wrap: wrap; align-items: center; min-width: 0; }
+.local-drafts form input { padding: 6px; min-width: 0; flex: 1; }
+.local-drafts button[aria-label^="Rename"] { font-size: 13px; }
+
+.draft-failure {
+  position: fixed; z-index: 100; top: 62px; left: 50%; transform: translateX(-50%);
+  max-width: 95vw; padding: 10px 14px; border: 1px solid currentColor;
+  display: flex; align-items: center; gap: 12px; background: #fff4d8; color: #522000;
+}
+.draft-failure button { white-space: nowrap; padding: 6px; color: inherit; border: 1px solid; background: transparent; }

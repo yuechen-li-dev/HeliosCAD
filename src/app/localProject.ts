@@ -56,3 +56,20 @@ export function unpackProject(bytes: Uint8Array): ProjectSnapshot {
   if (!/\.(firmament|firmasm)$/i.test(manifest.root) || !(manifest.root in documents)) throw new Error('Workspace root is missing.');
   return { root: manifest.root, documents };
 }
+
+export function checkImportSize(files: File[]) {
+  if (files.some(file => file.size > localFileLimit(file.name)) || files.reduce((sum, file) => sum + file.size, 0) > localWorkspaceLimit)
+    throw new Error('Local import supports STEP files and workspaces up to 64 MiB, with a 32 MiB limit for other individual files.');
+}
+
+/** The gallery and editor accept the same portable design files. */
+export async function readDesign(files: File[]): Promise<ProjectSnapshot> {
+  checkImportSize(files);
+  if (files.length === 1 && /\.zip$/i.test(files[0].name)) return unpackProject(new Uint8Array(await files[0].arrayBuffer()));
+  if (files.some(file => !/\.(firmament|firmasm|step|stp)$/i.test(file.name))) throw new Error('Open Firmament source, STEP, or a .helios.zip workspace.');
+  const entries = await Promise.all(files.map(async file => [file.name, await file.text()] as const));
+  if (new Set(entries.map(([name]) => name)).size !== entries.length) throw new Error('Choose unique project-relative names.');
+  const root = entries.find(([name]) => /\.firmasm$/i.test(name)) ?? entries.find(([name]) => /\.firmament$/i.test(name));
+  if (!root) throw new Error('Choose one STEP part, or a Firmament root with its STEP assets.');
+  return { root: root[0], documents: Object.fromEntries(entries) };
+}

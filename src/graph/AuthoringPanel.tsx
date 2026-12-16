@@ -133,6 +133,7 @@ export function AuthoringPanel(props: Props) {
   const [checkHole, setCheckHole] = useState(false);
   const [tolerance, setTolerance] = useState('0.001');
   const host = bodies.find(n => n.id === body);
+  const roundStock = interactiveHole && host?.kind === 'Cylinder';
   const profileId = interactiveHole ? hostProfile(outline, host)?.id : undefined;
   const [plane, setPlane] = useState<{ id: string; normal: readonly number[] } | null>(null);
   useEffect(() => {
@@ -364,13 +365,13 @@ export function AuthoringPanel(props: Props) {
   // Placement is a disposable transaction. Pointer and parameter changes invalidate Apply
   // immediately; only the latest settled candidate may enable it again.
   useEffect(() => {
-    if ((!support && !singleEdge) || placementError || !draftNode) return;
+    if ((!support && !singleEdge && !roundStock) || placementError || !draftNode) return;
     const ticket = generation.current;
     const timer = setTimeout(() => {
       if (generation.current === ticket) void runPreview();
     }, 280);
     return () => clearTimeout(timer);
-  }, [support, center, modes, verify, tolerance, diameter, shaftDiameter, placementEpoch, draftNode, singleEdge, name, placementError]);
+  }, [support, center, modes, verify, tolerance, diameter, shaftDiameter, placementEpoch, draftNode, singleEdge, roundStock, name, placementError]);
   const choose = (label: string, value: string, items: readonly { value: string; label: string }[], change: (value: string) => void, locked = false) =>
     <label>{label}<select aria-label={label} value={value} disabled={locked || state === 'preparing'} onChange={e => { invalidate(); change(e.target.value); }}>
       {(!value || !items.length) && <option value="">{items.length ? 'Choose…' : 'None available'}</option>}{items.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}
@@ -380,7 +381,7 @@ export function AuthoringPanel(props: Props) {
   const profileChoice = choose('Profile', profile, profiles.map(n => ({ value: n.id, label: n.name ?? n.kind })), setProfile);
   const isFeature = pending.action.kind === 'feature';
   const fieldsReady = !isFeature && pending.action.kind !== 'base' || draftNode !== null;
-  const automaticPreview = !!support || singleEdge;
+  const automaticPreview = !!support || singleEdge || roundStock;
   const previewIssues = diagnostics.filter(d => d.severity === 'error');
   const failed = !!placementError || !!error || previewIssues.length > 0 || state === 'failed';
   const edgeAdvice = featureKind === 'fillet' || featureKind === 'chamfer'
@@ -429,7 +430,9 @@ export function AuthoringPanel(props: Props) {
         <p className="edge-size-range">{props.edgeRange?.error ? `Size range unavailable: ${props.edgeRange.error}`
           : edgeRangeText(props.edgeRange?.range) ? `Builds with ${featureKind === 'fillet' ? 'Radius' : 'Distance'} ${edgeRangeText(props.edgeRange?.range)}.`
           : 'Finding the sizes this edge takes…'}</p></section> : bodyChoice}
-        {interactiveHole && <p className="placement-hint">{support
+        {interactiveHole && <p className="placement-hint">{roundStock
+          ? 'Drill from the top (+Z). Leave X and Y at 0 for a centered bore. Keep the opening inside the rim.'
+          : support
           ? modes.includes('center')
             ? 'Centered coordinates stay locked. Choose Absolute position to move them freely.'
             : 'Drag the gold ring or enter the position below. Shift-drag or right-drag moves the camera.'
@@ -494,7 +497,7 @@ export function AuthoringPanel(props: Props) {
           }
         }}>Use picked face{pickedFaceValue ? ` · ${pickedFaceValue}` : ''}</button>}
       </>}
-      {(isFeature || pending.action.kind === 'base') && (draftNode ? <FieldSet key={`${draftReset}:${draft}`} fields={importedFinish || namedTarget ? draftNode.fields.filter(f => ['radius', 'distance', 'clearance'].includes(f.name.toLowerCase())) : singleEdge ? draftNode.fields.filter(f => !['face', 'target', 'kind'].includes(f.name.toLowerCase())) : support ? draftNode.fields.filter(f => !['on', 'center'].includes(f.name.toLowerCase())) : draftNode.fields}
+      {(isFeature || pending.action.kind === 'base') && (draftNode ? <FieldSet key={`${draftReset}:${draft}`} fields={importedFinish || namedTarget ? draftNode.fields.filter(f => ['radius', 'distance', 'clearance'].includes(f.name.toLowerCase())) : singleEdge ? draftNode.fields.filter(f => !['face', 'target', 'kind'].includes(f.name.toLowerCase())) : roundStock ? draftNode.fields.filter(f => f.name.toLowerCase() !== 'on') : support ? draftNode.fields.filter(f => !['on', 'center'].includes(f.name.toLowerCase())) : draftNode.fields}
         schema={fieldSchema} fieldLabel={interactiveHole || perforation ? holeFieldLabel : undefined}
         disabled={inputsLocked} draftRef={fieldDraft} onDirty={() => { invalidate(); setPlacementEpoch(e => e + 1); }} />
         : <p role="status">Preparing field controls…</p>)}

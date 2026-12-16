@@ -13,6 +13,7 @@ export interface ShowcaseExample {
 }
 
 export interface WorkspaceProject {
+  draftId?: string;
   title: string;
   root: string;
   documents: Record<string, string>;

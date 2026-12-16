@@ -57,6 +57,8 @@ export function holePreviewAdvice(issues: readonly Diagnostic[], error: string, 
   const messages = [error, ...issues.flatMap(item => [`${item.code}: ${item.message}`, item.details ?? ''])];
   const has = (pattern: string) => messages.some(message => message.includes(pattern));
   if (kind === 'perforation') return perforationAdvice.find(([code]) => has(code))?.[1] ?? null;
+  if (has('firmament-cylinder-hole-clearance')) return 'Move the center toward (0, 0) or reduce the opening diameter. Leave at least 0.01 mm inside the cylinder rim.';
+  if (has('firmament-cylinder-hole-spacing')) return 'Move the holes apart or shrink their openings. Leave at least 0.01 mm between them.';
   if (has('firmament-v2-hole-drill-point-composition')) {
     const feature = messages.map(message => /Hole '([^']+)' has a drill point/.exec(message)?.[1].split('.').at(-1)).find(Boolean);
     return `${feature || 'The blind hole'} has a drill point. Keep it as the only hole on this block, or set its End to Through all before combining holes.`;
