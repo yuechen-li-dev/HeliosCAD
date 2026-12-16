@@ -54,6 +54,12 @@ enter a serial, and start an inspection. Select a row to see its faces, or
 pick a face to find its requirements. Choose an operator and measurement
 method before recording a reading in millimetres.
 
+For a quick demo, download the [simulated bearing mount readings](https://helios-cad-wasm.yuechenli.chatgpt.site/demo/bearing-mount-inspection.csv).
+Open **Paste readings…**, drop the CSV, choose **Use these readings**, then
+**Record 12 readings**. Filter **Results** to **Outside** and select
+**MountSize · mountC**. The third hole measures 6.724 mm, 24 µm above its
+upper limit. The remaining 47 sites still need inspection.
+
 For the bearing mount, filter to **Mounting**, select **MountSize · mountA**
 and choose **Paste readings**. Paste four spreadsheet rows in A–D order
 with columns for shaft diameter, counterbore diameter and depth. Check the

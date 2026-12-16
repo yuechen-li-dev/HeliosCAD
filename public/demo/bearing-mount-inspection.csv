@@ -1,0 +1,13 @@
+Characteristic,Target,Reading (mm)
+MountSize,mountA,6.612
+MountSize.CounterboreDiameter,mountA,11.032
+MountSize.CounterboreDepth,mountA,6.503
+MountSize,mountB,6.595
+MountSize.CounterboreDiameter,mountB,10.992
+MountSize.CounterboreDepth,mountB,6.482
+MountSize,mountC,6.724
+MountSize.CounterboreDiameter,mountC,11.009
+MountSize.CounterboreDepth,mountC,6.507
+MountSize,mountD,6.615
+MountSize.CounterboreDiameter,mountD,11.021
+MountSize.CounterboreDepth,mountD,6.512
