@@ -21,6 +21,29 @@ frame. **Preview â†’ Apply** writes the compiler-checked Firmament `Interface<â€
 and mate definition. These connections have physical assembly meaning. Firmament
 source remains authoritative for the graph, fields and resulting placement.
 
+## Adjust a template instance
+
+Open **Adjustable spacer** in the gallery and choose **Dimensions**. A 20 mm
+outside diameter allows a bore up to 16 mm. Set the outside diameter to 32.5 mm
+and the upper limit becomes 28.5 mm. The spacer's Concept requires at least 2 mm
+of material on each side of the bore. This is a choice in the example.
+
+Drag a slider or type an exact value beside it. A preview checks the whole model,
+including requirements that cannot be expressed as a slider range. **Apply
+dimensions** writes the changes together. **Undo** restores the prior values in
+one step. **Cancel** leaves the source untouched.
+
+The controls come from a named specialization of a Template in the same file.
+Length, Angle, Int and Float literals are editable. Changing a literal default
+adds an argument to that instance. Formulas, records and definitions in other
+files stay in **Source**. If a numeric input has no usable pair of limits,
+you can still type a value.
+
+For sliders, give the parameter a lower and upper bound in a `Require` expression
+or a predicate Concept. Helios recognizes comparisons joined by `&&`, named
+requirements in Concept bundles, and simple offsets such as
+`bore <= outer - 4mm`. A choice expressed with `||` still runs during preview.
+
 ## Commands and picking
 
 The action bar under the viewport groups the modeling commands: **Draft**

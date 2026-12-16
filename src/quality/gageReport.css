@@ -1,0 +1,23 @@
+.gr-report { max-width:1120px; margin:0 auto; font:14px/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.gr-title,.gr-legend { display:flex; align-items:center; flex-wrap:wrap; gap:14px; }
+.gr-title h2 { margin:0; }
+.gr-title span,.gr-report small { font-size:12px; opacity:.84; }
+.gr-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; padding:15px 0; border-block:1px solid #8886; margin-top:16px; }
+.gr-stats strong { display:block; font-size:25px; letter-spacing:-.02em; }
+.gr-report ul { border-left:3px solid #d18c2a; background:#d18c2a16; padding:9px 28px; }
+.gr-scroll { overflow:auto; }
+.gr-report table { border-collapse:collapse; width:100%; text-align:right; white-space:nowrap; font-size:13px; margin:8px 0 18px; }
+.gr-report th,.gr-report td { border-bottom:1px solid #8885; padding:6px 8px; }
+.gr-report thead,.gr-report tbody tr:first-child { background:#8881; }
+.gr-report tr th:first-child,.gr-report caption { text-align:left; }
+.gr-report caption,.gr-report h3 { font-size:15px; font-weight:600; margin:8px 0; }
+.gr-report summary { cursor:pointer; margin:16px 0; }
+.gr-report svg { display:block; width:100%; }
+.gr-report svg text { fill:currentColor; font-size:11px; }
+.gr-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,395px),1fr)); gap:20px; margin-bottom:20px; }
+@media(max-width:620px) { .gr-stats {grid-template-columns:repeat(2,1fr)} }
+@media print {
+  @page {size:landscape; margin:10mm}
+  .gr-report table {font-size:10pt}
+  .gr-scroll,.gr-pair {break-inside:avoid;overflow:visible}
+}

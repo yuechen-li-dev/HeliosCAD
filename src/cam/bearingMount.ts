@@ -31,7 +31,9 @@ export interface Result {
     canPost: boolean;
     material: string;
     removal: { inspection?: Inspection | null; blank: { width: number; depth: number; top: number; bottom: number } };
-    manufacturing?: { features: { feature: string | null; feedMinutes: number }[] };
+    manufacturing?: { boreCapability?: {characteristic:string;selected:string|null;trials:{
+      declaration:{name:string};lower:number|null;upper:number|null
+    }[]} | null; features: { feature: string | null; feedMinutes: number }[] };
     complete: boolean;
     verification?: { verified: boolean; status: string; columns: number; removed: number; pitch: number };
     controller?: { events: number; clockwiseArcs: number; counterclockwiseArcs: number; sha256: string; stock: { verified: boolean } };

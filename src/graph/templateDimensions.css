@@ -1,0 +1,26 @@
+.template-dimensions {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  background: var(--panel-bg);
+  color: var(--text-primary);
+}
+.dimension-groups { overflow: auto; padding: 0 18px; }
+.dimension-groups section { margin: 20px auto 30px; max-width: 600px; }
+.dimension-groups header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.dimension-groups h2 { font-size: 17px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.dimension-groups header span { color: var(--text-secondary); overflow-wrap: anywhere; }
+.template-dimension { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.template-dimension label, .dimension-range { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.template-dimension label { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.dimension-value { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.dimension-value input { width: 94px; min-width: 52px; padding: 6px; text-align: right; font: 13px var(--font-mono); border: 1px solid var(--border); color: inherit; background: var(--panel-bg); }
+.dimension-value input[aria-invalid="true"] { border-color: var(--error); }
+.dimension-value small, .dimension-range { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.template-dimension input[type="range"] { display: block; width: 100%; margin: 6px 0 0; height: 24px; accent-color: var(--gold); cursor: ew-resize; }
+.template-dimensions footer { padding: 14px 18px; border-top: 1px solid var(--border); }
+.template-dimensions footer p { margin: 0 0 10px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.template-dimensions footer [role="alert"] { color: var(--error); }
+.template-dimensions footer button { padding: 8px 14px; border: 1px solid var(--border); margin-right: 8px; color: inherit; background: transparent; cursor: pointer; }
+.template-dimensions footer button:first-child { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
+.template-dimensions footer button:disabled { opacity: .48; cursor: default; }

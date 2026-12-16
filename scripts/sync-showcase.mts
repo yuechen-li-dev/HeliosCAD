@@ -29,6 +29,7 @@ const local = [
   { project: 'checked-plate', document: '05-checked-plate.firmament', adaptedFrom: 'fixtures/Canonical/Learn/05-checked-plate.firmament' },
   { project: 'rounded-tray', document: 'rounded-tray.firmament', adaptedFrom: 'fixtures/Canonical/Hollow/rounded-tray.firmament' },
   { project: 'machined-block', document: '03-machined-block.firmament', adaptedFrom: 'fixtures/Canonical/Learn/03-machined-block.firmament' },
+  { project: 'spacer', document: 'spacer.firmament' },
 ];
 const manifest: { project: string; origin: string; document: string; sha256: string; adaptedFrom?: string }[] = [];
 for (const [project, { origin, documents }] of Object.entries(projects)) {

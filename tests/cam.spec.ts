@@ -21,15 +21,16 @@ test('the bearing mount keeps distinct seat dimensions through edits, Undo and A
   await page.getByRole('tab', { name: 'Graph', exact: true }).click();
   await page.getByRole('tab', { name: /^Parameters/ }).click();
   const depth = page.getByLabel('Parameter headSeatDepth', { exact: true }).locator('input').first();
-  await depth.fill('7');
+  // 7 mm would leave only 6.8 mm at worst case under the shop allowances (SeatFloor requires 7).
+  await depth.fill('6.75');
   await depth.press('Enter');
   await expect(cam).toBeEnabled();
   await label.click();
-  await expect(seat).toContainText('4X ↧7');
+  await expect(seat).toContainText('4X ↧6.75');
   await cam.click();
   const workspace = page.getByRole('dialog', { name: 'CAM workspace' });
   await workspace.getByLabel('PMI bundle').selectOption('#Mounting');
-  await expect(workspace.getByLabel('Selected PMI')).toContainText('4X ↧7');
+  await expect(workspace.getByLabel('Selected PMI')).toContainText('4X ↧6.75');
   await workspace.getByRole('button', { name: '← Design' }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(seat).toContainText('4X ↧6.5');

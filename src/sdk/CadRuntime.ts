@@ -61,6 +61,16 @@ export class WebSdkCadRuntime implements CadRuntime {
   private model: ModelSession | null = null;
   info: RuntimeInfo | null = null;
 
+  async capabilityStudy(study: import('@aetheris/cad').CapabilityStudy) {
+    if (!this.cad) await this.initialize();
+    return this.cad!.capabilityStudy(study);
+  }
+
+  async crossedGage(study: import('@aetheris/cad').CrossedStudy) {
+    if (!this.cad) await this.initialize();
+    return this.cad!.crossedGage(study);
+  }
+
   async initialize() {
     const generation = this.generation;
     // Keep the experimental projection selectable while comparing it with the kernel.

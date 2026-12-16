@@ -1,0 +1,14 @@
+/* Keep inspection and feature controls in one stack so both stay clickable after a pick. */
+.selection-actions {
+  position: absolute;
+  inset: auto 12px 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.selection-actions > * { pointer-events: auto; }
+.selection-actions:empty { display: none; }
+.viewport-fallback > .selection-actions { right: 90px; }

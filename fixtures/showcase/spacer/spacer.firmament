@@ -1,0 +1,17 @@
+Concept SpacerLimits(outer: Length, bore: Length, height: Length) {
+    stock: outer >= 8mm && outer <= 60mm
+    clearance: bore >= 2mm && bore <= 30mm
+    length: height >= 3mm && height <= 50mm
+    wall: bore <= outer - 4mm
+}
+
+Template<OutsideDiameter: Length, BoreDiameter: Length, Height: Length> Model Spacer {
+    Units: mm
+    Require dimensions => SpacerLimits(OutsideDiameter, BoreDiameter, Height)
+    Cylinder Stock { Radius: OutsideDiameter / 2 Height: Height }
+    Modify Stock {
+        Hole<Shaft> Bore { On: +Z Center: Point2(0mm, 0mm) Diameter: BoreDiameter End: ThroughAll }
+    }
+}
+
+Model DeskSpacer = Spacer<OutsideDiameter: 20mm, BoreDiameter: 6mm, Height: 20mm>

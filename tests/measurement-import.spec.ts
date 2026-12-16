@@ -1,0 +1,72 @@
+import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+
+test('shop CSV drop, columnar revision checks and Excel gage import',async({page})=>{
+  test.setTimeout(180000);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open Bearing mount',exact:true}).click();
+  await page.getByRole('button',{name:'Quality',exact:true}).click({timeout:90000});
+  const q=page.getByRole('dialog',{name:'Quality'});
+  await q.getByLabel('Serial').fill('FA-001');
+  await q.getByText('Start inspection').click();
+  await q.getByLabel('Operator',{exact:true}).fill('Lin');
+  await q.getByLabel('Method',{exact:true}).selectOption('Caliper');
+  await q.getByText('Paste readings…').click();
+  const input=q.getByLabel('Import measurements');
+  const csv='\uFEFF"Reading (mm)",Target,Characteristic\r\n6.724,mountC,MountSize\r\n';
+  const dt=await page.evaluateHandle(text=>{
+    const data=new DataTransfer();
+    data.items.add(new File([text],'station.csv',{type:'text/csv'}));
+    return data;
+  },csv);
+  await q.locator('.measure-drop').dispatchEvent('drop',{dataTransfer:dt});
+  const use=q.getByRole('button',{name:'Use these readings',exact:true});
+  await expect(use).toBeVisible();
+  await expect(q.getByLabel('Paste readings')).toHaveValue('');
+  await use.click();
+  await expect(q).toContainText('Outside limits');
+  await q.getByText('Record 1 readings').click();
+  await expect(q).toContainText('58 missing · 1 outside');
+  await q.getByText('Capability',{exact:true}).click();
+  await q.getByLabel('Study name').fill('Imported');
+  await q.getByLabel('Machine, fixture').fill('M1');
+  await q.getByLabel('Lot / run').fill('L1');
+  const saved=page.waitForEvent('download');
+  await q.getByRole('button',{name:'JSON',exact:true}).click();
+  const template=JSON.parse(await readFile(await (await saved).path(),'utf8'));
+  template.columns.Measurement=Array.from({length:25},(_,i)=>(22.001+i*.0001).toFixed(4));
+  const load=(baseline:string)=>input.setInputFiles({name:'line.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...template,baseline}))});
+  await load('old');
+  await expect(q.getByRole('alert')).toContainText('Different revision');
+  await load(template.baseline);
+  await use.click();
+  await q.getByText('Analyze process').click();
+  await expect(q.locator('.cap-report')).toContainText('line.json');
+  await expect(q.locator('.cap-heading')).toContainText('Hold');
+  await q.getByText('Save snapshot').click();
+  await expect(q.locator('.dfm')).toContainText('Only a study');
+  await q.getByText('← Study setup').click();
+  await q.getByText('← Quality').click();
+  await q.getByText('Gage R&R',{exact:true}).click();
+  await q.getByLabel('Study name').fill('Gage test');
+  await q.getByLabel('Method',{exact:true}).selectOption('Micrometer');
+  await q.getByLabel('Gage ID').fill('M1');
+  await q.getByLabel('Part IDs').fill('001,002');
+  await q.getByLabel('Operator IDs').fill('A,B');
+  await q.getByText('Start study').click();
+  await q.getByText('Paste',{exact:true}).click();
+  if(process.env.HELIOS_EXCEL_FIXTURE){
+    await input.setInputFiles('artifacts/local/quality/formula.xlsx');
+    await expect(q.getByRole('alert')).toContainText('Remove formulas');
+    await input.setInputFiles('artifacts/local/quality/gage.xlsx');
+  } else {
+    const text=['Part,Operator,Trial,Measurement',...['001','002'].flatMap(p=>['A','B'].flatMap(o=>[1,2].map(k=>[p,o,k,22+k/1000].join(','))))].join('\n');
+    await input.setInputFiles({name:'measurements.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
+  }
+  await expect(q.locator('.measure-review')).toContainText('001');
+  await page.screenshot({path:'artifacts/local/quality/import.png'});
+  await use.click();
+  await q.getByText('Import 8 readings').click();
+  await q.getByText('Calculate ANOVA').click();
+  await expect(q.locator('.gr-stats')).toBeVisible();
+});

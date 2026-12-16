@@ -1,4 +1,5 @@
 import { measurementLines, pmiLines, pmiMeshes, pmiBodyMaterial, type MeasurementResult, type PmiStyle } from '@aetheris/three-telos';
+import './selectionActions.css';
 import { PmiMarkers, type Project } from './PmiMarkers';
 import { drawingLabels, PmiDrawingDrag } from './PmiDrawingDrag';
 import { placeDrawingLabels, type Point3, type ViewRay } from './pmiDrawingLayout';
@@ -79,6 +80,7 @@ interface Props extends FeaturePlacementProps {
   ): void;
   /** Overlays drawn over the viewport (the selection card). */
   children?: ReactNode;
+  selectionActions?: ReactNode;
   /** How PMI is presented; set by the viewport wrapper. */
   pmiStyle?: PmiStyle;
   /** World millimetres to viewport CSS pixels and depth, or null off screen; set by the renderer. */
@@ -274,6 +276,7 @@ function ViewportRenderer(props: Props) {
         <Suspense fallback={<div className="viewport-status" role="status">Preparing the WebGL viewport…</div>}>
           <LegacyViewport {...props} />
         </Suspense>
+        <div className="selection-actions">{props.selectionActions}</div>
         {fallback.startsWith(CHOSEN_WEBGL)
           ? <button type="button" className="viewport-renderer-note" title="Drawing with WebGL by your choice. Click to try WebGPU again."
               onClick={() => { writeRendererChoice(false); setFallback(undefined); void probeWebGpu().then(reason => setFallback(current => current ?? reason)); }}>WebGL</button>
@@ -617,27 +620,29 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
       aria-busy={!ready || !!props.busyMessage}
     >
       <div className="viewport-canvas" ref={container} data-testid="viewport">
-        {inspectionFaces.length > 0 && <details style={{ position: "absolute", bottom: 12, left: 12, zIndex: 3,
-          padding: 8, maxWidth: 390, color: props.theme === "bronze-age" ? "#eef4f1" : "#17221f",
-          background: props.theme === "bronze-age" ? "#17221f" : "#f4f5f2" }}>
-          <summary>Surface / trim inspection</summary>
-          <label>View <select aria-label="Surface inspection view" value={inspectionMode}
-            onChange={event => setInspectionMode(event.target.value as SurfaceInspectionMode)}>
-            <option value="normal">Normal</option><option value="surfaces">Surfaces only</option>
-            <option value="wire">BRep wire only</option><option value="overlay">Translucent + wire</option>
-            <option value="patches">Face colours + wire</option>
-          </select></label>
-          <div><label>Face <select aria-label="Isolated display face" value={isolatedFaceKey}
-            style={{ maxWidth: 300 }} onChange={event => setIsolatedFaceKey(event.target.value)}>
-            <option value="">All faces</option>{inspectionFaces.map(face => <option key={face.key} value={face.key}>
-              {face.occurrenceId} · {face.faceId}</option>)}
-          </select></label></div>
-          <small>Red lines are source BRep edges. Views preserve the camera. Click a surface to isolate it.
-            {props.model?.mesh.definitions.some(definition => definition.cir?.qualification === "cir-qualified") &&
-              " Face colours and isolated faces use the retained BRep mesh proxy; whole-model views show the field."}
-            {isolatedFace && " Wire shows occurrence edges; this packet has no face-edge adjacency."}
-          </small>
-        </details>}
+        <div className="selection-actions">
+          {props.selectionActions}
+          {inspectionFaces.length > 0 && <details style={{ padding: 8, maxWidth: "min(390px, 100%)", color: props.theme === "bronze-age" ? "#eef4f1" : "#17221f",
+            background: props.theme === "bronze-age" ? "#17221f" : "#f4f5f2" }}>
+            <summary>Surface / trim inspection</summary>
+            <label>View <select aria-label="Surface inspection view" value={inspectionMode}
+              onChange={event => setInspectionMode(event.target.value as SurfaceInspectionMode)}>
+              <option value="normal">Normal</option><option value="surfaces">Surfaces only</option>
+              <option value="wire">BRep wire only</option><option value="overlay">Translucent + wire</option>
+              <option value="patches">Face colours + wire</option>
+            </select></label>
+            <div><label>Face <select aria-label="Isolated display face" value={isolatedFaceKey}
+              style={{ maxWidth: 300 }} onChange={event => setIsolatedFaceKey(event.target.value)}>
+              <option value="">All faces</option>{inspectionFaces.map(face => <option key={face.key} value={face.key}>
+                {face.occurrenceId} · {face.faceId}</option>)}
+            </select></label></div>
+            <small>Red lines are source BRep edges. Views preserve the camera. Click a surface to isolate it.
+              {props.model?.mesh.definitions.some(definition => definition.cir?.qualification === "cir-qualified") &&
+                " Face colours and isolated faces use the retained BRep mesh proxy; whole-model views show the field."}
+              {isolatedFace && " Wire shows occurrence edges; this packet has no face-edge adjacency."}
+            </small>
+          </details>}
+        </div>
         {!!props.model?.mesh.cameras?.length && <select aria-label="Scene camera" style={{position:"absolute",left:12,top:48,zIndex:2}}
           value={authoredCamera} onChange={event=>{ setAuthoredCamera(event.target.value); const camera=props.model?.mesh.cameras?.find(c=>c.name===event.target.value); if(camera && host.current) { host.current.camera.applyDisplayCamera(camera); host.current.invalidate(); } else if (!event.target.value && host.current) { host.current.fit(); host.current.invalidate(); } }}>
           <option value="">Fit view</option>{props.model.mesh.cameras.map(c=><option key={c.name}>{c.name}</option>)}

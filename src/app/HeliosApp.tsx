@@ -40,6 +40,8 @@ import { outlineNode, spliceField } from '../graph/fieldEdit';
 import { bodyParent, featureTarget, paletteOperation, paletteUnavailable } from '../graph/graphAuthoring';
 import { editorFor, formatQuantity, parameterSource, vectorText, type Quantity } from '../graph/fieldEdit';
 import { startingValue } from '../graph/NodeInspector';
+import { TemplateDimensions } from '../graph/TemplateDimensions';
+import { templateGroups } from '../graph/templateInputs';
 import { parameterNodes, ParametersSheet } from '../graph/ParametersSheet';
 import { buildPartGraph, nodeAtSpan, unitAtSpan, type GraphRow, type PartGraph } from '../graph/outlineGraph';
 import { assembliesOf, buildAssemblyGraph, type AssemblyEnd } from '../graph/assemblyGraph';
@@ -68,6 +70,7 @@ import { saveFile } from '../platform/saveFile';
 import { artifactBuild, buildStamp, claudeEdition } from '../platform/target';
 
 const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ default: m.LearnCenter })));
+const QualityWorkspace = lazy(() => import('../quality/QualityWorkspace'));
 const CamWorkspace = lazy(() => import('../cam/CamWorkspace'));
 
 type UtilityTab = { kind: 'files' } | { kind: 'inspector' } | { kind: 'examples' } | { kind: 'llm' } | { kind: 'version-control' } | { kind: 'tutorial' };
@@ -118,6 +121,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const sourceRevisionRef = useRef(0);
   const [displayRevision, setDisplayRevision] = useState<number | null>(null);
   const [camRoot, setCamRoot] = useState(initialWorkspace?.exampleId === 'bearing-mount' ? initialWorkspace.root : null);
+  const [quality, setQuality] = useState<ReturnType<typeof snapshot> | null>(null);
   const camHelp = useRef<HTMLDialogElement>(null);
   const [cam, setCam] = useState<{
     revision: number; sourceName: string; open: boolean; settings?: import('../cam/bearingMount').Settings;
@@ -176,7 +180,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   }, []);
   const canLeaveGraphFields = () => {
     if (!graphFieldsPending.current) return true;
-    pushOutput('Apply or discard the graph field edits before changing selection, view or operation.');
+    pushOutput('Apply or cancel your edits before changing selection, view or operation.');
     return false;
   };
   const [previewModel, setPreviewModel] = useState<ModelSession | null>(null);
@@ -195,6 +199,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const [utilityTab, setUtilityTab] = useState<UtilityTab>({ kind: initialWorkspace?.lessonId ? 'tutorial' : 'inspector' });
   useEffect(() => { if (initialWorkspace?.lessonId) shellLayout.setUtilityOpen(true); }, []);
   const [outline, setOutline] = useState<LanguageOutline | null>(null);
+  const [preferDimensions, setPreferDimensions] = useState(true);
+  const templates = useMemo(() => templateGroups(outline?.document === sourceName ? outline : null), [outline, sourceName]);
+  const dimensionsOpen = preferDimensions && templates.length > 0 && editorMode === 'graph' && !pendingAuthoring;
   const [outlineError, setOutlineError] = useState<string | null>(null);
   const [graphSelection, setGraphSelection] = useState<GraphSelection | null>(null);
   const graphLayouts = useRef<GraphLayouts>(new Map());
@@ -310,6 +317,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   };
 
   const open = useCallback(async (nextSource: string, nextName: string, exampleId?: string) => {
+    setQuality(null);
     setCam(null);
     setCamRoot(exampleId === 'bearing-mount' ? nextName : null);
     nextSource = editorSource(nextSource);
@@ -336,10 +344,10 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   useEffect(() => { if (buildStarted === null) return; const timer = setInterval(() => setElapsedSeconds((performance.now() - buildStarted) / 1000), 250); return () => clearInterval(timer); }, [buildStarted]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (cam?.open && cam.revision === sourceRevisionRef.current) return;
+      if (quality || (cam?.open && cam.revision === sourceRevisionRef.current)) return;
       if (learnPage !== null) { if (event.key === 'F1') event.preventDefault(); return; }
       if (event.key === 'F1') { event.preventDefault(); setLearnPage('helios/learning.md'); return; }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (onSave) void save(); else downloadSource(); }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (!canLeaveGraphFields()) return; if (onSave) void save(); else downloadSource(); }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'p') { event.preventDefault(); if (!pendingAuthoring && canLeaveGraphFields()) setPaletteOpen(true); }
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); shellLayout.setActionBarOpen(open => !open); }
       if (event.key.toLowerCase() === 'f' && !isTyping(event.target)) setViewCommand(`fit-${Date.now()}`);
@@ -363,7 +371,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       }
     };
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
-  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick, measuring, intelliDraft, editorMode, cam]);
+  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick, measuring, intelliDraft, editorMode, cam, quality]);
 
   const save = async () => {
     if (!canLeaveGraphFields()) return;
@@ -502,10 +510,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       .catch(() => { if (current) setFieldProjection(null); });
     return () => { current = false; };
   }, [model, selectedEntityId]);
-  // Imported PMI also inserts compiler-owned declarations while Source is open.
+  // A locally opened design may start in Source with the action bar hidden.
+  // Discover template controls there too, without switching views on the author.
   useEffect(() => {
-    // The action bar needs a current outline in Source too.
-    if (editorMode === 'source' && !model?.mesh.importedAsset && !shellLayout.actionBarOpen) return;
     let current = true;
     const timer = setTimeout(() => {
       void runtime.outline(source, sourceName, String(sourceRevision))
@@ -513,8 +520,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         .catch(error => { if (current) setOutlineError(error instanceof Error ? error.message : String(error)); });
     }, 200);
     return () => { current = false; clearTimeout(timer); };
-  }, [editorMode, source, sourceName, sourceRevision, model?.mesh.importedAsset?.sha256, shellLayout.actionBarOpen]);
-  // Reopen the draft over an existing Profile. Asked fresh: the graph outline is only kept in graph mode.
+  }, [source, sourceName, sourceRevision]);
+  // Reopen the draft over an existing Profile. Ask fresh if the debounced outline is still pending.
   // Opens over the document's Profiles (any part, not only drafts made here), or a new draft without one.
   const openIntelliDraft = async (node: string | null = null) => {
     if (!canLeaveGraphFields()) return;
@@ -1137,7 +1144,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     finally { setBusy(value => value === 'Rewriting source' ? null : value); }
   };
   const exportSelected = async (formats: readonly ExportFormat[]) => {
-    if (busy || buildStarted !== null) return;
+    if (busy || buildStarted !== null || !canLeaveGraphFields()) return;
     const started = performance.now();
     const revision = sourceRevisionRef.current;
     if (displayRevision !== revision || buildStarted !== null) {
@@ -1237,7 +1244,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   };
   const documentControlsBlocked = pendingGraphFields || !!pendingAuthoring || importingStep;
   const documentControlsHint = pendingAuthoring ? 'Apply or cancel the current preview first.'
-    : pendingGraphFields ? 'Apply or discard the graph field edits first.' : undefined;
+    : pendingGraphFields ? (dimensionsOpen ? 'Apply or cancel your dimension changes first.' : 'Apply or discard the graph field edits first.') : undefined;
 
   // Only the gallery job links the shop library to this root and exported model.
   const linkedJob = camRoot === sourceName && !model?.mesh.importedAsset && partName === 'BearingMount';
@@ -1251,8 +1258,13 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       setCam({ revision: sourceRevision, sourceName, open: true, settings: cam?.sourceName === sourceName ? cam.settings : undefined });
     },
   };
+  const qualityAction: PaletteCommand = {
+    id: 'quality', label: 'Quality', detail: 'First article inspection, readings, evidence, crossed Gage R&R and process capability',
+    unavailable: camAction.unavailable,
+    run: () => { setExportOpen(false); setQuality(snapshot()); },
+  };
   const paletteCommands: PaletteCommand[] = [
-    camAction,
+    camAction, qualityAction,
     { id: 'learn', label: 'Learn Firmament', detail: 'Tutorials and full language reference · F1', run: () => setLearnPage('helios/learning.md') },
     { id: 'new-sketch', label: 'New IntelliDraft part', detail: 'Draw a profile, trace it and extrude it', run: newIntelliDraft },
     { id: 'edit-sketch', label: 'Edit profile in IntelliDraft', detail: "Edit this part's Profile dimensions and construction", run: () => void openIntelliDraft() },
@@ -1313,7 +1325,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <button disabled={pendingGraphFields} title="Download source, or a portable workspace with all imported assets · Ctrl+S" onClick={() => onSave ? void save() : downloadSource()}>{!onSave && Object.keys(projectDocuments.current).length > 1 ? 'Save workspace' : 'Save source'}</button>
         <button className="build-action" disabled={buildStarted !== null || !!busy || documentControlsBlocked} title={documentControlsHint ?? 'Build project · Ctrl+Enter'} onClick={() => void rebuildSource()}>{buildStarted !== null ? `Building · ${elapsedSeconds.toFixed(1)} s` : 'Build'}</button>
         <button disabled={!!camAction.unavailable} title={camAction.unavailable ?? camAction.detail} onClick={camAction.run}>CAM</button>
-        <ExportPicker formats={model?.exportFormats ?? []} disabled={!model || !!busy || buildStarted !== null || !!pendingAuthoring} open={exportOpen} onOpen={setExportOpen} onExport={exportSelected}
+        <button disabled={!!qualityAction.unavailable} title={qualityAction.unavailable ?? qualityAction.detail} onClick={qualityAction.run}>Quality</button>
+        <ExportPicker formats={model?.exportFormats ?? []} disabled={!model || !!busy || buildStarted !== null || documentControlsBlocked} open={exportOpen} onOpen={setExportOpen} onExport={exportSelected}
           notice={drawingNotice?.revision === sourceRevision ? drawingNotice : null} onDismiss={() => setDrawingNotice(null)} />
       </nav>
       <div className="toolbar">
@@ -1368,11 +1381,22 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     <main className={`workspace ${shellLayout.utilityOpen ? '' : 'utility-collapsed'} ${shellLayout.bottomOpen ? '' : 'bottom-collapsed'}`} ref={shellLayout.ref}>
         <div className="editor-pane" style={shellLayout.place('editor')}>
         <div className="editor-mode"><div className="segmented" role="tablist" aria-label="Editing view">
-          <button role="tab" disabled={!!pendingAuthoring && editorMode !== 'graph'} title={pendingAuthoring && editorMode !== 'graph' ? 'Apply or cancel the current preview first' : undefined} aria-selected={editorMode === 'graph'} className={editorMode === 'graph' ? 'active' : ''} onClick={() => setEditorMode('graph')}>Graph</button>
+          {templates.length > 0 && <button role="tab" aria-selected={dimensionsOpen} className={dimensionsOpen ? 'active' : ''}
+            disabled={!!pendingAuthoring || pendingGraphFields && !dimensionsOpen}
+            onClick={() => { setPreferDimensions(true); setEditorMode('graph'); }}>Dimensions</button>}
+          <button role="tab" disabled={!!pendingAuthoring && editorMode !== 'graph' || dimensionsOpen && pendingGraphFields} title={pendingAuthoring && editorMode !== 'graph' ? 'Apply or cancel the current preview first' : undefined} aria-selected={editorMode === 'graph' && !dimensionsOpen} className={editorMode === 'graph' && !dimensionsOpen ? 'active' : ''} onClick={() => { setPreferDimensions(false); setEditorMode('graph'); }}>Graph</button>
           <button role="tab" disabled={!!pendingAuthoring || pendingGraphFields} title={pendingGraphFields ? 'Apply or discard graph field edits first' : undefined} aria-selected={editorMode === 'source'} className={editorMode === 'source' ? 'active' : ''} onClick={() => setEditorMode('source')}>Source</button>
           <button role="tab" disabled={!!pendingAuthoring || pendingGraphFields} title={pendingGraphFields ? 'Apply or discard graph field edits first' : 'Annotate the part: datums, sizes, tolerances'} aria-selected={editorMode === 'label'} className={editorMode === 'label' ? 'active' : ''} onClick={() => setEditorMode('label')}>Label</button>
         </div></div>
-        {editorMode === 'graph' && <GraphPanel layouts={graphLayouts.current} pendingFields={pendingGraphFields} pending={!!pendingAuthoring} outline={outline} error={outlineError} diagnostics={shownDiagnostics} selection={graphSelection} theme={theme}
+        {dimensionsOpen && <TemplateDimensions key={sourceName + ':' + sourceRevision} groups={templates}
+          runtime={runtime} source={source} name={sourceName} root={projectRoot.current ?? sourceName}
+          documents={projectDocuments.current} revision={sourceRevision} disabled={!outlineCurrent || !!busy || buildStarted !== null}
+          onPending={onPendingGraphFields} onPreview={setPreviewModel}
+          onApply={change => {
+            if (!outlineCurrent || sourceRevisionRef.current !== sourceRevision) return;
+            applyGraphChange(change, { nodeId: templates[0].id, field: null, label: 'Updated template dimensions' });
+          }} />}
+        {editorMode === 'graph' && !dimensionsOpen && <GraphPanel layouts={graphLayouts.current} pendingFields={pendingGraphFields} pending={!!pendingAuthoring} outline={outline} error={outlineError} diagnostics={shownDiagnostics} selection={graphSelection} theme={theme}
           onSelect={(unitId, row, graph) => selectFromGraph(unitId, row, graph)} onOpenSource={(unitId, row, graph) => openFromGraph(unitId, row, graph)}
           authoring={graphAuthoring()} assembly={assemblyView()}
           inspector={<div className="graph-side">
@@ -1419,11 +1443,14 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           </div>
         </div>
         <div className="viewport-stage" style={shellLayout.place('stage')}>
-        <div className="selection-actions">{stepPrompt() && <p className="step-prompt" role="status">{stepPrompt()}</p>}{selectionActions()}</div>
-        {previewModel && <div className="authoring-preview-banner" role="status">Preview · {wireframePreview ? 'gold boundaries · ' : ''}source unchanged · Apply or Cancel</div>}
-        <Viewport pmiView={pmiView} pmiDocument={pmiDocument} placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
+        <Viewport selectionActions={<>
+          {stepPrompt() && <p className="step-prompt" role="status">{stepPrompt()}</p>}
+          {selectionActions()}
+          {previewModel && <div className="authoring-preview-banner" role="status">Preview · {wireframePreview ? 'gold boundaries · ' : ''}source unchanged · Apply or Cancel</div>}
+        </>}
+          pmiView={pmiView} pmiDocument={pmiDocument} placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
           pmiOffsets={pmiOffsets} onPmiOffsetsChange={setPmiOffsets} arrangePmi={!previewModel && !pendingAuthoring && !busy && buildStarted === null}
-          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={editorMode === 'label' && !finishPick ? 'face' : selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
+          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !dimensionsOpen && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={editorMode === 'label' && !finishPick ? 'face' : selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
           {!previewModel && !pendingAuthoring && <SelectionCard picks={picks} measurement={selectionMeasurement} inches={measureInches} onToggleUnits={() => setMeasureInches(v => !v)}
             onRemove={removePick} onClear={clearPicks} onLabel={editorMode === 'label' ? undefined : () => { if (canLeaveGraphFields()) setEditorMode('label'); }} />}
         </Viewport>
@@ -1453,7 +1480,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           sample={(motion, t) => runtime.sampleMotion(motion, t)} coverage={next => poseCoverage(model.mesh, next)} /> : null}
         {editorMode === 'graph' && selectionMode === 'edge' && !finishPick && !pendingAuthoring && !selectedSelection && model &&
           <div className="pick-edge-hint" role="status">Click an edge in the viewport to see its finish options.</div>}
-        {welcomeHint && !pendingAuthoring && !selectedSelection && editorMode !== 'label' && (editorMode !== 'graph' || selectionMode !== 'edge') &&
+        {welcomeHint && !dimensionsOpen && !pendingAuthoring && !selectedSelection && editorMode !== 'label' && (editorMode !== 'graph' || selectionMode !== 'edge') &&
           <div className="workflow-hint"><span>{importedOnly ? importedFinishSupported ? IMPORTED_PART_NOTE : IMPORTED_FINISH_RUNTIME_NOTE : editorMode === 'graph'
             ? 'Click a face to add a hole, or an edge to fillet or chamfer it. Use Label for notes and dimensions.'
             : 'Use Graph to add holes and finish edges. Use Label for notes and dimensions.'}</span><button aria-label="Dismiss workflow hint" onClick={() => { setWelcomeHint(false); localStorage.setItem('helios-workflow-understood', '1'); }}>×</button></div>}
@@ -1515,8 +1542,12 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       </form>
       {!artifactBuild && <a href="/?example=bearing-mount" target="_blank" rel="noopener">Open Bearing mount ↗</a>}
     </dialog>
+    {quality && model && <Suspense fallback={<div role="status" className="app-loading">Opening Quality…</div>}>
+      <QualityWorkspace capability={study => runtime.capabilityStudy(study)} analyze={study => runtime.crossedGage(study)} model={model} theme={theme} part={partName} project={quality}
+        onClose={() => setQuality(null)} onLabel={() => { setQuality(null); setEditorMode('label'); }} />
+    </Suspense>}
     {cam && model && cam.revision === sourceRevision && cam.sourceName === sourceName && linkedJob && <Suspense fallback={<div role="status" className="app-loading">Opening CAM…</div>}>
-      <CamWorkspace key={sourceRevision} open={cam.open} model={model} theme={theme} source={source}
+      <CamWorkspace snapshot={snapshot} analyze={study=>runtime.capabilityStudy(study)} key={sourceRevision} open={cam.open} model={model} theme={theme} source={source}
         initialSettings={cam.settings} onClose={settings => setCam({ ...cam, settings, open: false })} />
     </Suspense>}
     {learnPage !== null && <Suspense fallback={<div className="app-loading" role="status">Opening Firmament manual…</div>}><LearnCenter initialPage={learnPage} onClose={() => setLearnPage(null)} /></Suspense>}

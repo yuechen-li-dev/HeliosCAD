@@ -5,6 +5,7 @@ import { Viewport } from '../viewport/Viewport';
 import { saveFile } from '../platform/saveFile';
 import { defaults, packageZip, project, root, type Panel, type Result, type Settings } from './bearingMount';
 import './cam.css';
+import { JobEvidence } from '../quality/DfmEvidence';
 import { JobReview } from './JobReview';
 import StockPlayer, { type StockView } from './StockPlayer';
 import { modelBounds } from '../author/agentResults';
@@ -105,6 +106,8 @@ const PartView = memo(function PartView({ model, theme, bundle, setBundle }: {
 });
 
 interface Props {
+  snapshot:()=>import('../app/projectSnapshot').ProjectSnapshot;
+  analyze:import('../quality/capability').AnalyzeCapability;
   source: string;
   model: ModelSession;
   theme: ThemeName;
@@ -112,7 +115,7 @@ interface Props {
   initialSettings?: Settings;
   onClose(settings: Settings): void;
 }
-export default function CamWorkspace({ source, model, theme, open, initialSettings, onClose }: Props) {
+export default function CamWorkspace({ snapshot, analyze, source, model, theme, open, initialSettings, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [settings,setSettings] = useState(initialSettings ?? defaults);
   const [result,setResult] = useState<Result | null>(null);
@@ -289,7 +292,8 @@ export default function CamWorkspace({ source, model, theme, open, initialSettin
           <strong>Pockets and hub</strong>
           <button onClick={() => setPanel('Replay')}>See all passes in Replay →</button>
         </div>}
-        {panel === 'Review' ? <JobReview job={result.job} tools={tools} annotations={model.mesh.annotations ?? []}
+        {panel === 'Review' ? <JobReview evidence={open && model.mesh.characteristicPlan && <JobEvidence snapshot={snapshot}
+          plan={model.mesh.characteristicPlan} result={result} analyze={analyze}/>} job={result.job} tools={tools} annotations={model.mesh.annotations ?? []}
           show={setPanel} inspect={name => { setBundle('#' + name); setPanel('Part'); }} /> :
           panel === '3D stock' ? <StockPlayer result={result} bookmark={bookmark}/> : panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
           part : <Review panel={panel} html={result.build.reviewHtml} />}

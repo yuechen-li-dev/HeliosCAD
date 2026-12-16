@@ -191,10 +191,6 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .authoring-panel [role="alert"] { border-left: 3px solid var(--error); padding: 8px; background: color-mix(in srgb, var(--error) 7%, var(--panel-bg)); }
 .authoring-panel small { display: block; margin-top: 3px; }
 .authoring-panel pre { max-height: 200px; overflow: auto; font-family: var(--font-mono); white-space: pre-wrap; }
-/* What applies to the viewport selection, in one place: the bottom-left of the stage, beside the action bar. */
-.selection-actions { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
-.selection-actions > * { pointer-events: auto; }
-.selection-actions:empty { display: none; }
 .face-feature-action { padding: 8px 14px; background: var(--gold); color: var(--panel-bg); border: 1px solid var(--gold); cursor: pointer; }
 .edge-feature-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .edge-feature-actions button { padding: 8px 12px; border: 1px solid var(--gold); background: var(--panel-bg); color: var(--text-primary); cursor: pointer; }
@@ -211,7 +207,7 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .authoring-fields .hole-check input { width: auto; margin: 0; accent-color: var(--gold); }
 .placement-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .authoring-actions { display: flex; gap: 8px; }
-.authoring-preview-banner { position: absolute; bottom: 10px; left: 12px; z-index: 4; max-width: calc(100% - 24px); background: var(--panel-bg); border: 1px solid var(--gold); color: var(--text-primary); padding: 6px 8px; font-size: var(--type-caption); pointer-events: none; }
+.selection-actions > .authoring-preview-banner { max-width: 100%; background: var(--panel-bg); border: 1px solid var(--gold); color: var(--text-primary); padding: 6px 8px; font-size: var(--type-caption); pointer-events: none; }
 .node-construction-actions { display: flex; gap: 6px; padding: 8px 12px; flex-wrap: wrap; }
 
 .graph-body.authoring-open .graph-side { grid-template-rows: minmax(0, 1fr); border: 0; }

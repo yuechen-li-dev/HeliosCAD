@@ -60,7 +60,8 @@ test('changing bracket width reuses the live WebGPU pipeline and updates pick ge
 test('field display draws the bore before picking, then resolves the original face and edge', async ({ page }) => {
   const canvas = await openPlate(page);
   test.skip(!await page.evaluate(async () => !!await navigator.gpu?.requestAdapter()), 'WebGPU required');
-  await expect(canvas).toHaveAttribute('data-surface-inspection', /"deferredMesh":true,"bodyTriangles":0,.*"visibleMeshes":0,"visibleFields":1,"visibleEdges":15/);
+  // Twelve box edges and two bore rims. The periodic wall seam has no crease.
+  await expect(canvas).toHaveAttribute('data-surface-inspection', /"deferredMesh":true,"bodyTriangles":0,.*"visibleMeshes":0,"visibleFields":1,"visibleEdges":14\b/);
   await clickWorld(page, [10, 0, 8]);
   await expect(canvas).toHaveAttribute('data-surface-inspection-pick', /"faceId":"face:2"/);
   await expect(canvas).toHaveAttribute('data-surface-inspection', /"deferredMesh":false,"bodyTriangles":[1-9].*"visibleFields":1/);

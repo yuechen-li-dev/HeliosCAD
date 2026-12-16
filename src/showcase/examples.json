@@ -9,6 +9,15 @@
     "description": "Trace the named edges of two leg guides and extrude the angle bracket."
   },
   {
+    "id": "spacer",
+    "title": "Adjustable spacer",
+    "category": "Mechanical",
+    "kind": "Part",
+    "tier": "basic",
+    "root": "spacer.firmament",
+    "description": "Adjust the bore, outside diameter and height while keeping a 2 mm wall."
+  },
+  {
     "id": "paperclip",
     "title": "Paperclip",
     "category": "Mechanical",

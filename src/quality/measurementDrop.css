@@ -1,0 +1,13 @@
+.measure-drop {border:1px dashed var(--border-strong);padding:10px;margin:10px 0;overflow-wrap:anywhere}
+.quality .measure-drop label {position:relative;display:block;cursor:pointer;margin:0;font-weight:600;color:var(--gold-ink)}
+.quality .measure-drop label:focus-within {outline:2px solid var(--gold)}
+.quality .measure-drop input[type=file] {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;min-height:0}
+.quality .measure-drop small {margin:4px 0}
+.quality .measure-drop button {padding:3px 8px;margin:3px 0;min-height:26px}
+.measure-drop [role=alert] {padding-left:8px;border-left:3px solid #d85425}
+.measure-review {margin-top:8px;border-top:1px solid var(--border);padding-top:8px}
+.measure-review p {margin:4px 0}
+.measure-scroll {overflow:auto;margin:8px 0}
+.measure-scroll table {width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+.measure-scroll th,.measure-scroll td {padding:4px 7px;border-bottom:1px solid var(--border)}
+.quality .dfm form input {width:100%}

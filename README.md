@@ -47,6 +47,95 @@ together so you can reopen them. [Label guide](docs/public/label.md) ·
 
 ![A STEP part in Helios with a datum, a diameter tolerance, and the corresponding faces highlighted](docs/images/step-pmi-workspace.png)
 
+## Inspect a first article
+
+Open **Bearing mount** or add labels to an imported part. Choose **Quality**,
+enter a serial, and start an inspection. Select a row to see its faces, or
+pick a face to find its requirements. Choose an operator and measurement
+method before recording a reading in millimetres.
+
+For the bearing mount, filter to **Mounting**, select **MountSize · mountA**
+and choose **Paste readings**. Paste four spreadsheet rows in A–D order
+with columns for shaft diameter, counterbore diameter and depth. Check the
+preview before recording. For mixed dimensions, download the readings
+template and paste it back with the header. Use decimal points.
+
+Each operator and method keeps a separate result. Corrections require a
+reason. The report includes the history. Attach evidence for notes, GD&T
+or requirements without usable limits. Check coverage against the drawing
+and review the method and any exceptions before disposition.
+
+**Report** downloads a printable shop review. **Download package** includes
+the report, CSV, readings, plan and attachments (16 MiB total evidence per
+article). Keep the design too. To restore on another computer, reopen the
+matching design and choose **Quality → Restore package**. Measurements
+stay in this browser unless you download them. They are excluded from
+design files and STEP exports.
+
+## Run a crossed Gage R&R study
+
+Open **Quality → Gage R&R**. For a first run, choose the bearing mount’s
+**BoreSize**. Helios takes the 0.021 mm specification width from the model.
+For a separate dataset choose **Independent measurement** and enter the
+full width (upper limit minus lower limit). Studies stay with the open
+design revision. First-article readings stay separate.
+
+1. Enter the method, gage ID and who will take measurements. Use the same
+   gage and method throughout. Each operator measures every part in each
+   trial. The default is ten parts, three operators and two trials.
+2. In **Collect**, select the operator and follow the randomized order.
+   Earlier readings are hidden on this screen. For spreadsheet entry,
+   use **Paste → Download remaining trials** and paste back the header
+   and filled rows. **Readings** keeps originals and correction reasons.
+3. When all trials are recorded, choose **Calculate ANOVA**. Check the
+   range chart and the part-by-operator plot alongside the variance
+   components. **Download study ZIP** saves the report, readings TSV,
+   analysis and study JSON. Use **Restore study** with the extracted
+   `study.json` on the matching revision. You can save JSON mid-study too.
+
+This supports balanced, crossed numerical measurements in millimetres
+with 2–100 parts, 2–10 operators and 2–10 trials. Use a different study
+design for destructive tests or attribute agreement. Review suitability
+against your own requirements. [Calculation details and reference check](docs/development/reports/2026-12/crossed-gage.md).
+
+## Check process capability
+
+Choose **Quality → Capability** and select a measured dimension. For
+**Bearing mount → BoreSize**, the specification comes from the model
+(22.000–22.021 mm). Choose **Independent measurement** to type one or
+both limits for an outside study.
+
+Paste readings in production order. Use one column or one row per
+complete subgroup. Enter the subgroup size, using 1 for individuals.
+Choose **Analyze process** to see Cp/Cpk, Pp/Ppk, control charts, a
+histogram and the reasons for any hold. Start with the control charts.
+A drifting bore can have an excellent Cpk even while its overall
+performance is poor.
+
+Use **Study setup** to review the evidence and adjust the example policy
+for the job. **Save snapshot** keeps the analysis with this revision in
+the browser. **Download analysis ZIP** includes the standalone report,
+a readings table and the full study with its original input. Keep a copy
+outside the browser. [Methods, limits and reference tests](docs/development/reports/2026-12/process-capability.md).
+
+## Bring in measurements and cite a study
+
+Use **CSV** for a shop worksheet or **JSON** for an automated export tied
+to the current design revision. Helios also reads TSV and simple Excel
+sheets. Download the template from **Paste readings…** in first article,
+**Paste** in Gage R&R, or **Ordered measurements** in Capability. Drop a
+filled file there and check the preview. **Use these readings** fills the
+input. You still decide when to record the readings or run the analysis.
+
+Save a qualified capability study on a PMI dimension to cite it in design
+review. For a job-specific citation, open **CAM → Review → Process evidence**
+after verification. Record who reviewed the evidence, where it applies and
+when it expires. Measured performance leaves the declared process limits
+and the posted program unchanged.
+
+See [Measurement files and DFM review](docs/development/reports/2026-12/dfm-evidence-and-import.md)
+for column names, Excel restrictions and a bearing mount example.
+
 ## Make a drawing
 
 Choose **Export** and select PDF, SVG or PowerPoint. Try the simple bracket

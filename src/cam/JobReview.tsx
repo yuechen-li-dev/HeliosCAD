@@ -3,6 +3,7 @@ import type { Inspection, Panel, Result, Timing } from './bearingMount';
 
 type Job = Result['job'];
 type Props = {
+  evidence?: React.ReactNode;
   job: Job;
   tools: Job['setups'][number]['tools'];
   annotations: readonly PmiDisplayAnnotation[];
@@ -55,7 +56,7 @@ function groupRequirements(pmi: Inspection, annotations: Props['annotations']) {
   return groups;
 }
 
-export function JobReview({ job, tools, annotations, show, inspect }: Props) {
+export function JobReview({ evidence, job, tools, annotations, show, inspect }: Props) {
   const { process, machine, name } = job.setups[0];
   const { blank, inspection } = job.removal;
   const coverage = job.coverage[0];
@@ -93,10 +94,11 @@ export function JobReview({ job, tools, annotations, show, inspect }: Props) {
           <h3>Shop notes</h3>
           {notes.length ? <ul>{notes.map((note, i) => <li key={i}>{note.text}</li>)}</ul> : <p>No shop notes supplied.</p>}
         </section>
+        {evidence}
       </div>
       <section>
         <h3>Inspection requirements · mm</h3>
-        <p className="review-open">Inspection pending. Confirm methods and record actual measurements separately.
+        <p className="review-open">Inspection pending. Confirm methods and record actual measurements in Quality.
           Software replay cannot establish fit, finish or process capability.</p>
         {requirements?.size ? [...requirements].map(([bundle, records]) =>
           <div key={bundle} className="review-group">

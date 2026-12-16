@@ -1,0 +1,116 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
+
+test('bearing mount tracks readings by occurrence, operator and method across restore', async ({page, browser}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open Bearing mount', exact:true}).click();
+  const button = page.getByRole('button',{name:'Quality',exact:true});
+  await button.click({timeout:60000});
+  const q = page.getByRole('dialog',{name:'Quality'});
+  await expect(q).toContainText('37 requirements · 59 sites');
+  await q.getByLabel('Serial').fill('FA-104');
+  await q.getByLabel('Drawing / order').fill('BM · Rev B');
+  await q.getByText('Start inspection').click();
+  await q.getByLabel('Operator',{exact:true}).fill('Lin');
+  await q.getByLabel('Method',{exact:true}).selectOption('Caliper');
+  await q.getByLabel('PMI bundle').selectOption('Mounting');
+  await q.getByText('Paste readings…').click();
+  const paste=q.getByRole('textbox',{name:'Paste readings'});
+  await paste.fill('6.612\t11.032\t6.503\n6.595\t10.992\t6.482\n6.724\t11.009\t6.507\n6.615\t11.021\t6.512');
+  await q.getByText('Record 12 readings').click();
+  await expect(q).toContainText('47 missing · 1 outside');
+  const hole=q.getByRole('button',{name:/^MountSize\s*mountC$/});
+  await hole.click();
+  await expect(q).toContainText('24 µm outside');
+  const faces = q.locator('.q-view');
+  const shaft = await faces.getAttribute('data-faces');
+  expect(shaft).toMatch(/^\d+$/);
+  await q.getByRole('button',{name:/^MountSize.CounterboreDiameter\s*mountC$/}).click();
+  expect(await faces.getAttribute('data-faces')).not.toEqual(shaft);
+  await hole.click();
+  await q.getByLabel('Operator',{exact:true}).fill('Alex');
+  await q.getByLabel('Method',{exact:true}).selectOption('AOI');
+  await q.getByLabel('Reading (mm)').fill('6.698');
+  await q.getByLabel('Attach evidence').setInputFiles({name:'result.txt',mimeType:'text/plain',buffer:Buffer.from('Inspection 104')});
+  await q.getByText('Record reading',{exact:true}).click();
+  await expect(q).toContainText('Recorded 1 for Alex');
+  await expect(q).toContainText('47 missing · 1 outside');
+  await page.screenshot({path:'artifacts/local/quality/bearing.png'});
+  await q.getByText('← Design').click();
+  await button.click();
+  await expect(q).toContainText('Alex · AOI');
+  await expect(q).toContainText('Lin · Caliper');
+  const saved=page.waitForEvent('download');
+  await q.getByText('Download package').click();
+  const path=await (await saved).path();
+  const zip=unzipSync(await readFile(path));
+  const html=strFromU8(zip['report.html']);
+  expect(html).toContain('6.724');
+  expect(html).toContain('6.698');
+  expect(html).toContain('AOI');
+  expect(html).toContain('Caliper');
+  expect(strFromU8(zip['results.csv'])).toContain('mountC');
+  const fresh=await browser.newPage({viewport:{width:1500,height:950}});
+  try {
+    await fresh.goto(new URL('/',page.url()).href);
+    await fresh.getByRole('button',{name:'Open Bearing mount',exact:true}).click();
+    await fresh.getByRole('button',{name:'Quality',exact:true}).click({timeout:60000});
+    const panel=fresh.getByRole('dialog',{name:'Quality'});
+    await panel.getByLabel('Restore package').setInputFiles(path);
+    await expect(panel).toContainText('47 missing · 1 outside');
+    await expect(panel).toContainText('Alex · AOI');
+    await panel.getByRole('button',{name:/^MountSize\s*mountC$/}).click();
+    const evidence = fresh.waitForEvent('download');
+    await panel.getByRole('button',{name:'result.txt'}).click();
+    expect(await readFile(await (await evidence).path(),'utf8')).toBe('Inspection 104');
+    await panel.getByLabel('Operator',{exact:true}).fill('Lin');
+    await panel.getByLabel('Method',{exact:true}).selectOption('Caliper');
+    await panel.getByLabel('Reading (mm)').fill('6.699');
+    await panel.getByText('Record reading',{exact:true}).click();
+    await expect(panel.getByRole('alert')).toContainText('Explain the correction');
+    await panel.getByLabel('Correction reason').fill('Transposed digits in transcription');
+    await panel.getByText('Record reading',{exact:true}).click();
+    await expect(panel).toContainText('Superseded');
+    await expect(panel).toContainText('47 missing · 0 outside');
+  } finally { await fresh.close(); }
+});
+
+test('mixed worksheet covers the 39 sizes and keeps all 20 manual reviews visible', async ({page}) => {
+  test.setTimeout(180_000);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open Bearing mount', exact:true}).click();
+  await page.getByRole('button',{name:'Quality',exact:true}).click({timeout:60000});
+  const q = page.getByRole('dialog',{name:'Quality'});
+  await q.getByLabel('Serial').fill('SYNTHETIC-001');
+  await q.getByLabel('Drawing / order').fill('Simulated readings for software verification only');
+  await q.getByText('Start inspection').click();
+  await q.getByLabel('Operator',{exact:true}).fill('Simulation');
+  await q.getByLabel('Method',{exact:true}).selectOption('CMM');
+  await q.getByText('Paste readings…').click();
+  const downloaded = page.waitForEvent('download');
+  await q.getByText('Download readings template').click();
+  const text = await readFile(await (await downloaded).path(),'utf8');
+  const [header,...sites] = text.split(/\r?\n/);
+  expect(sites).toHaveLength(39);
+  const grid = q.getByRole('table');
+  const sample: Record<string,number> = {BoreSize:22.011,MountSize:6.6,'MountSize.CounterboreDiameter':11,'MountSize.CounterboreDepth':6.5,
+    BlockLength:130,BlockWidth:90,BlockThickness:14,HubDiameter:44,HubHeight:14,PocketLength:16,PocketWidth:40,PocketCorner:4,PocketDepth:6,
+    LeftPocketFromB:30, RightPocketFromB:100, LeftPocketFromC:45, RightPocketFromC:45, HubFromB:65, HubFromC:45, EdgeBreak:1};
+  const mixed = sites.reverse().map(line=>line+sample[line.split('\t')[0]]);
+  await q.getByRole('textbox',{name:'Paste readings'}).fill([header,...mixed].join('\n'));
+  await q.getByText('Record 39 readings').click();
+  await expect(q).toContainText('20 missing · 0 outside');
+  await q.getByLabel('Method',{exact:true}).selectOption('Document review');
+  for(let i=0;i<20;i++) {
+    await grid.locator('tbody tr').filter({hasText:'Missing'}).first().getByRole('button').click();
+    await q.getByLabel('Evidence / comment').fill('DEMO · review required · simulated evidence '+(i+1));
+    await q.getByText('Record evidence').click();
+    await expect(q).toContainText((19-i)+' missing · 0 outside · '+(i+1)+' review');
+  }
+  const download = page.waitForEvent('download');
+  await q.getByRole('button',{name:'Report',exact:true}).click();
+  const report=await download;
+  expect(await readFile(await report.path(),'utf8')).toContain('59 sites · 0 missing · 0 outside · 20 for review');
+  await report.saveAs('artifacts/local/quality/synthetic-report.html');
+});

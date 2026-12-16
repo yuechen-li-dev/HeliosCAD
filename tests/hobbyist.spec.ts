@@ -36,14 +36,21 @@ async function exportStl(page: Page) {
   const count = bytes.readUInt32LE(80);
   expect(bytes.length).toBe(84 + count * 50);
   const edges = new Set<string>();
+  let volume = 0;
   for (let index = 0; index < count; index++) {
     const start = 84 + index * 50 + 12;
-    const points = [0, 12, 24].map(offset => [0, 4, 8].map(axis => bytes.readFloatLE(start + offset + axis)).join(','));
+    const points = [0, 12, 24].map(offset => [0, 4, 8].map(axis => bytes.readFloatLE(start + offset + axis)));
+    // Signed tetrahedra check the exported facets, independently of the kernel's analytic volume.
+    const [a, b, c] = points;
+    volume += (a[0] * (b[1] * c[2] - b[2] * c[1])
+      + a[1] * (b[2] * c[0] - b[0] * c[2])
+      + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
     for (let i = 0; i < 3; i++) edges.add(points[i] + '/' + points[(i + 1) % 3]);
   }
   expect(count).toBeGreaterThan(0);
   expect(edges.size).toBe(3 * count);
   expect([...edges].filter(edge => !edges.has(edge.split('/').reverse().join('/')))).toEqual([]);
+  return volume;
 }
 
 test('a centered spacer survives Home, an example, reload and reopening the download', async ({ page }) => {
@@ -67,6 +74,8 @@ test('a centered spacer survives Home, an example, reload and reopening the down
   await diameter.fill('6');
   await commit(page);
   await button(page, 'Iso').click();
+  // Two four-arc outer rims and two bore circles, with no longitudinal patch seams.
+  await expect(page.locator('[data-testid="viewport"] canvas')).toHaveAttribute('data-surface-inspection', /"visibleEdges":10\b/);
   await page.screenshot({ path: test.info().outputPath('spacer.png') });
   await button(page, 'Aetheris Helios home').click();
   const resume = page.getByRole('region', { name: 'Local drafts' }).getByRole('button', { name: /^Untitled part/ });
@@ -93,7 +102,9 @@ test('a centered spacer survives Home, an example, reload and reopening the down
   const step = await download(page, 'step');
   expect(step).toContain('CLOSED_SHELL');
   expect(step.match(/CYLINDRICAL_SURFACE\(/g)!.length).toBeGreaterThan(1);
-  await exportStl(page);
+  const volume = await exportStl(page);
+  const annulus = Math.PI * (10 ** 2 - 3 ** 2) * 20;
+  expect(Math.abs(volume / annulus - 1)).toBeLessThan(0.0005);
 });
 
 test('pick two straight corners in succession on a drilled key tag', async ({ page }) => {

@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeModel, ok } from '../test/fakes';
 import { helixModelSource } from '../commands/sourceAuthoring';
 
-const { runtimeMock } = vi.hoisted(() => ({ runtimeMock: { info: { packageVersion: '2.0.0-preview.3' }, initialize: vi.fn(), restart: vi.fn(), open: vi.fn(), schema: vi.fn(), describeConstruct: vi.fn(), rewriteField: vi.fn(), setSource: vi.fn(), setProperty: vi.fn(), rebuild: vi.fn(), exportSTEP: vi.fn(), exportArtifacts: vi.fn(), dispose: vi.fn(), session: vi.fn() } }));
+const { runtimeMock } = vi.hoisted(() => ({ runtimeMock: {
+  outline: async (_source: string, document: string, revision: string) => ({
+    version: 'firmament-outline/1', document, revision, nodes: [], edges: [], externals: [], diagnostics: [],
+  }),
+  info: { packageVersion: '2.0.0-preview.3' }, initialize: vi.fn(), restart: vi.fn(), open: vi.fn(), schema: vi.fn(), describeConstruct: vi.fn(), rewriteField: vi.fn(), setSource: vi.fn(), setProperty: vi.fn(), rebuild: vi.fn(), exportSTEP: vi.fn(), exportArtifacts: vi.fn(), dispose: vi.fn(), session: vi.fn() } }));
 vi.mock('../sdk/CadRuntime', () => ({ WebSdkCadRuntime: class { constructor() { return runtimeMock; } } }));
 vi.mock('../viewport/Viewport', () => ({ Viewport: ({ onSelect, showConcepts }: { onSelect(id: string, face: string): void; showConcepts?: boolean }) => <button data-testid="viewport" data-concepts-visible={showConcepts} onClick={() => onSelect('box:plate', 'face:top')}>Viewport geometry</button> }));
 
