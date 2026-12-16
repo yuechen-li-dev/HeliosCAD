@@ -1,5 +1,7 @@
 import { defineConfig, mergeConfig } from 'vite';
 import base from './vite.config';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 /**
  * Helios as a claude.ai artifact (`npm run build:artifact`, which also swaps in the trimmed
@@ -17,6 +19,19 @@ export default mergeConfig(base, defineConfig({
     transform(code, id) {
       if (!/\/src\/.*\.tsx?$/.test(id)) return;
       const next = code.replace(/(['"`])\/(previews|branding|models)\//g, '$1./$2/');
+      return next === code ? undefined : { code: next, map: null };
+    },
+  }, {
+    // Telos fetches its WGSL from `new URL('./shaders/x.wgsl', import.meta.url)`. In the artifact
+    // frame that fetch fails: Vite inlines the small shaders as data: URLs, which the frame may not
+    // fetch, and .wgsl is not a type the artifact serves. Bundle every shader as a string instead.
+    name: 'helios-artifact-inline-telos-shaders',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/three-telos[\\/](dist|src)[\\/]shaderSources\.[jt]s$/.test(id.split('?')[0])) return;
+      const next = code.replace(/loadShader\(new URL\((['"])\.\/shaders\/([\w-]+\.wgsl)\1, import\.meta\.url\)\)/g,
+        (_, _q, file: string) => `Promise.resolve(${JSON.stringify(readFileSync(join(dirname(id.split('?')[0]), 'shaders', file), 'utf8'))})`);
+      if (/new URL\([^)]*\.wgsl/.test(next)) throw new Error(`${id}: a Telos shader URL was not inlined`);
       return next === code ? undefined : { code: next, map: null };
     },
   }, {
