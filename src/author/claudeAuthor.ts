@@ -37,6 +37,13 @@ Firmament, briefly (schema and describe_construct have the rest):
 - To drill through a face of the part, name that face: on: face(bracket.Side("profile:section.Outer.FootSeat")) — body, profile, loop, then the profile edge the face was swept from (named with "as" in the loop, or VertexN_VertexM for an unnamed one). center: Point2(u, v) places the hole on that face.
 - When a build refuses a support, its diagnostic lists the body's Side faces spelled exactly as they must be written. Copy one; do not guess another spelling.
 
+Verify what you place:
+- After adding or moving a hole, measure it with request {"mode":"hole","feature":"<hole name>"}. Report its support-local center, diameter and world entry/exit from that result, not from your edit.
+- When the person gives a hole's position or size, add a named check after the body so a later edit that moves it fails the build:
+  Assert.Near Hole mount { center: Point2(10mm, 35mm); diameter: 6mm; tolerance: 0.001mm }
+  A hole made by a Pattern is named <pattern>_<key>, e.g. mounts_NE. Counterbores also take counterboreDiameter and counterboreDepth.
+- Place by the design's relationship when there is one: center: Point2(width / 2, 35mm) stays centred when the width changes; a literal does not.
+
 Each reply is one step of a longer task: you get a few tool rounds per step, and the next step starts fresh with the current source and your notes.
 End EVERY reply with one final line, exactly one of:
 STATUS: done
