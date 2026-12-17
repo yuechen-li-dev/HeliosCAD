@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { JobReview } from './JobReview';
-import type { Result } from './bearingMount';
+import type { Result } from './camProject';
 
 const incomplete: Result['job'] = {
   material: 'Fixture', complete: false, canPost: false,

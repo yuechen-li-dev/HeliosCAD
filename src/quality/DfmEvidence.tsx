@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CharacteristicPlan } from '@aetheris/cad';
 import type { ProjectSnapshot } from '../app/projectSnapshot';
-import type { Result } from '../cam/bearingMount';
+import type { Result } from '../cam/camProject';
 import { saveFile } from '../platform/saveFile';
 import type { AnalyzeCapability, Run } from './capability';
 import { baselineId, inspectionRows, type RecordSet, type Row } from './inspection';

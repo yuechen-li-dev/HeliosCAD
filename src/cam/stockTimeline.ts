@@ -1,4 +1,4 @@
-import type { Result } from './bearingMount';
+import type { Result } from './camProject';
 
 type Point = { x: number; y: number };
 type Pose = { xy: Point; z: number };

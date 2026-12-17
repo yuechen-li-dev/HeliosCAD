@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import type { Result } from './bearingMount';
+import type { Result } from './camProject';
 import { decodeSurface, timeline } from './stockTimeline';
 
 function sample(count=9) {

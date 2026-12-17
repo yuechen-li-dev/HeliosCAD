@@ -1,3 +1,4 @@
+import { presetFor } from '../cam/presets';
 import { useEffect, useRef, useState } from 'react';
 import { showcaseExamples } from './catalog';
 import { GalleryRow } from './GalleryRow';
@@ -55,7 +56,7 @@ export function ExampleGallery({ onOpen, opening, unavailableReason }: { onOpen(
         actions={groups.some(item => item.id === group.id) && <button type="button" className="gallery-edit-group" disabled={!!opening || !!editing} aria-label={`Edit ${group.name} group`} onClick={() => edit(group)}>Edit group</button>}>
         {items.map(example => <button className="showcase-card" key={example.id} disabled={!!opening || !!unavailableReason || !!editing} onClick={() => onOpen(example.id)} aria-label={`Open ${example.title}`} aria-description={example.description}>
           <div className="showcase-image"><ShowcaseThumbnail source={example.thumbnail} title={example.title} />
-            {example.id === 'bearing-mount' && <span className="showcase-cam">CAM · Milling</span>}
+            {presetFor(example.id) && <span className="showcase-cam">CAM · Milling</span>}
           </div>
           <div className="showcase-copy"><div><h4>{example.cardTitle ?? example.title}</h4><p>{example.description}</p></div><span aria-hidden="true">{opening === example.id ? 'Opening…' : '↗'}</span></div>
         </button>)}

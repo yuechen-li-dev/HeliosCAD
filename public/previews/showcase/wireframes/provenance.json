@@ -88,11 +88,11 @@
     "projection": "exact-brep-edges-and-trimmed-isolines",
     "hiddenBoundaries": [],
     "occurrences": 1,
-    "edgeCount": 196,
+    "edgeCount": 74,
     "state": {},
     "background": "#f4f0e6",
     "view": "IsometricZUp",
-    "sha256": "ba9159d9cc981721c132f9472eb1faae0e0085cec4272ed2e5ea5923a4d9915a"
+    "sha256": "369b897523395a3aa87847e993251315826a402f14842b05c6d9d8edad2d1c70"
   },
   {
     "id": "seated-fastener",

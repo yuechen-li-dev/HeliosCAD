@@ -61,6 +61,11 @@ export class WebSdkCadRuntime implements CadRuntime {
   private model: ModelSession | null = null;
   info: RuntimeInfo | null = null;
 
+  async proposeCnc(source: string) {
+    if (!this.cad) await this.initialize();
+    return this.cad!.proposeCnc(source);
+  }
+
   async capabilityStudy(study: import('@aetheris/cad').CapabilityStudy) {
     if (!this.cad) await this.initialize();
     return this.cad!.capabilityStudy(study);

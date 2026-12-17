@@ -1,14 +1,16 @@
 import type { Aetheris } from '@aetheris/cad';
 import { strToU8, zipSync } from 'fflate';
+import { mm, presets, type Preset } from './presets';
+import block from '../../../Aetheris/fixtures/Canonical/CNC/machined-block.firmament?raw';
 import template from '../../../Aetheris/fixtures/Canonical/CNC/bearing-mount-production.firmament?raw';
 import shop from '../../../Aetheris/fixtures/Canonical/CNC/shop.firmament?raw';
 
-export const root = 'bearing-mount-production.firmament';
-export const defaults = {
-  width: '140', depth: '100', top: '32', clearance: '5', maxRpm: '10000',
+const templates = { 'bearing-mount': template, 'machined-block': block };
+export const defaultsFor = (preset: Preset) => ({
+  ...preset.stock, clearance: '5', maxRpm: '10000',
   maxFeed: '2000', coolant: 'Flood', slots: '12', strategy: 'original', passOrder: 'original',
-};
-export type Settings = typeof defaults;
+});
+export type Settings = Record<keyof ReturnType<typeof defaultsFor>, string>;
 export type Build = Awaited<ReturnType<Aetheris['buildCnc']>>;
 type Characteristic = { name?: string | null; featureId: string };
 export interface Inspection {
@@ -50,14 +52,15 @@ export interface Result {
   };
 }
 
-// Bind only known slots in the pinned example. Fail visibly if its shape changes.
+// Only change declared stock and machine settings. Verify the resulting source from scratch.
 // The compiler owns every geometric, tool and process constraint.
 function replace(text: string, anchor: string, next: string) {
   if (text.split(anchor).length !== 2) throw new Error('The installed shop template has changed. Update the Helios CAM preset.');
   return text.replace(anchor, () => next);
 }
 
-export function project(source: string, values: Settings) {
+export function project(source: string, values: Settings, preset: Preset = presets[0]) {
+  const defaults = defaultsFor(preset);
   for (const [key, input] of Object.entries(values)) {
     const valid = key === 'strategy' ? ['original', 'compare'].includes(input)
       : key === 'passOrder' ? ['original', 'group'].includes(input)
@@ -67,19 +70,35 @@ export function project(source: string, values: Settings) {
     if (!valid) throw new Error('Check the highlighted setup values. Use positive dimensions and whole numbers for RPM and tool slots.');
   }
   // A flat project also opens directly in the CLI outside the Aetheris checkout.
-  let job = replace(template, '../PMI/showcase-bearing-mount', 'showcase-bearing-mount');
+  const target = preset.target.split('/').at(-1)!;
+  let job = preset.id === 'generated' ? preset.proposal.source : replace(templates[preset.id], preset.target, target);
   if (values.passOrder === 'group') job = replace(job, '// passOrder:', 'passOrder:');
   if (values.strategy === 'compare') {
+    if (preset.id === 'generated') throw new Error('Use the generated tool plan for this setup.');
     for (const field of ['islandRoughingOptions', 'islandFloorOptions'])
       job = replace(job, '// ' + field + ':', field + ':');
   }
-  for (const key of ['width', 'depth', 'top', 'clearance'] as const)
-    job = replace(job, key + ': ' + defaults[key] + 'mm', key + ': ' + values[key] + 'mm');
+  for (const key of ['width', 'depth', 'top', 'clearance'] as const) {
+    if (values[key] === defaults[key]) continue;
+    if (key === 'top' && preset.id === 'generated') {
+      const { bottom, top } = preset.proposal.blank;
+      job = replace(job, 'top: ' + mm(top) + 'mm', 'top: ' + mm(bottom + Number(values.top)) + 'mm');
+    } else {
+      job = replace(job, key + ': ' + defaults[key] + 'mm', key + ': ' + values[key] + 'mm');
+    }
+  }
   let library = replace(shop.replaceAll('\r\n','\n'), 'maxRpm: 10000', 'maxRpm: ' + values.maxRpm);
   library = replace(library, 'maxFeedMmPerMin: 2000.0', 'maxFeedMmPerMin: ' + (values.maxFeed.includes('.') ? values.maxFeed : values.maxFeed + '.0'));
   library = replace(library, 'maxSlot: 12', 'maxSlot: ' + values.slots);
   library = replace(library, 'maxSlot: ' + values.slots + '\n    coolant: "Flood"', 'maxSlot: ' + values.slots + '\n    coolant: "' + values.coolant + '"');
-  return { [root]: job, 'shop.firmament': library, 'showcase-bearing-mount.firmament': source };
+  return { [preset.root]: job, 'shop.firmament': library, [target + '.firmament']: source };
+}
+
+/** Editable, unverified inputs only. Program delivery is separately gated in packageZip. */
+export function setupZip(source: string, settings: Settings, preset: Preset) {
+  const inputs = project(source, settings, preset);
+  const files = Object.fromEntries(Object.entries(inputs).map(([path, text]) => [path, strToU8(text)]));
+  return new Blob([Uint8Array.from(zipSync(files)).buffer], { type: 'application/zip' });
 }
 
 export function packageZip({ build, job }: Result) {

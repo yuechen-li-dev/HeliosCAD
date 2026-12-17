@@ -66,6 +66,7 @@ import { isHoleTool } from '../graph/holeAuthoring';
 import { TutorialPanel } from '../learn/TutorialPanel';
 import type { PlacementActions, PlacementGuide } from '../viewport/featurePlacement';
 import { navigate } from '../navigation';
+import { generatedSetup, presetFor, type Preset } from '../cam/presets';
 import { saveFile } from '../platform/saveFile';
 import { artifactBuild, buildStamp, claudeEdition } from '../platform/target';
 
@@ -120,11 +121,13 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const [sourceRevision, setSourceRevision] = useState(0);
   const sourceRevisionRef = useRef(0);
   const [displayRevision, setDisplayRevision] = useState<number | null>(null);
-  const [camRoot, setCamRoot] = useState(initialWorkspace?.exampleId === 'bearing-mount' ? initialWorkspace.root : null);
+  const [camPreset, setCamPreset] = useState(() => presetFor(initialWorkspace?.exampleId));
   const [quality, setQuality] = useState<ReturnType<typeof snapshot> | null>(null);
   const camHelp = useRef<HTMLDialogElement>(null);
+  const [generating, setGenerating] = useState(false);
+  const [camError, setCamError] = useState('');
   const [cam, setCam] = useState<{
-    revision: number; sourceName: string; open: boolean; settings?: import('../cam/bearingMount').Settings;
+    preset: Preset; revision: number; sourceName: string; open: boolean; settings?: import('../cam/camProject').Settings;
   } | null>(null);
   const [buildStarted, setBuildStarted] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -319,7 +322,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const open = useCallback(async (nextSource: string, nextName: string, exampleId?: string) => {
     setQuality(null);
     setCam(null);
-    setCamRoot(exampleId === 'bearing-mount' ? nextName : null);
+    setCamPreset(presetFor(exampleId));
     nextSource = editorSource(nextSource);
     if (nextSource !== source || nextName !== sourceName) editSource(nextSource, nextName);
     setSaveState(project ? 'Unsaved' : 'Saved');
@@ -1247,15 +1250,36 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     : pendingGraphFields ? (dimensionsOpen ? 'Apply or cancel your dimension changes first.' : 'Apply or discard the graph field edits first.') : undefined;
 
   // Only the gallery job links the shop library to this root and exported model.
-  const linkedJob = camRoot === sourceName && !model?.mesh.importedAsset && partName === 'BearingMount';
+  const linkedJob = camPreset && !model?.mesh.importedAsset && partName === camPreset.model && sourceName === camPreset.target.split('/').at(-1) + '.firmament';
+  async function generateSetup() {
+    if (generating) return;
+    setGenerating(true);
+    setCamError('');
+    try {
+      const proposal = await runtime.proposeCnc(source);
+      if (!camHelp.current?.open || sourceRevisionRef.current !== sourceRevision) return;
+      camHelp.current.close();
+      setCam({ preset: generatedSetup(proposal), revision: sourceRevision, sourceName, open: true });
+    } catch (error) {
+      setCamError(error instanceof Error ? error.message : 'Could not derive a setup. Check the part and try again.');
+    } finally { setGenerating(false); }
+  }
+  function openSetupDialog() {
+    setCamError('');
+    camHelp.current?.showModal();
+  }
   const camAction: PaletteCommand = {
     id: 'cam', label: 'CAM',
-    detail: linkedJob ? 'Prepare and verify the bearing mount CNC job' : 'No CNC job linked · Inspect this part or try the bearing mount',
+    detail: linkedJob ? 'Prepare and verify the ' + camPreset.title.toLowerCase() + ' CNC job' : model?.mesh.importedAsset ? 'Inspect imported geometry' : 'Generate a +Z milling setup from this part',
     unavailable: documentControlsHint ?? (!gate.modelCurrent || busy || buildStarted !== null || importingStep ? 'Finish building the current part first.' : null),
     run: () => {
       setExportOpen(false);
-      if (!linkedJob) { camHelp.current?.showModal(); return; }
-      setCam({ revision: sourceRevision, sourceName, open: true, settings: cam?.sourceName === sourceName ? cam.settings : undefined });
+      if (cam?.revision === sourceRevision && cam.sourceName === sourceName) {
+        setCam({ ...cam, open: true });
+      } else if (linkedJob) {
+        setCam({ preset: camPreset, revision: sourceRevision, sourceName, open: true,
+          settings: cam?.sourceName === sourceName && cam.preset.id === camPreset.id ? cam.settings : undefined });
+      } else openSetupDialog();
     },
   };
   const qualityAction: PaletteCommand = {
@@ -1532,22 +1556,31 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     <WorkspaceStatus busy={importingStep ? 'Reading STEP solids' : busy ?? (workerFailed ? 'Worker failed' : null)} elapsed={elapsedSeconds} runtimeName={runtimeName} model={model} sourceRevision={sourceRevision} displayRevision={displayRevision} diagnostics={shownDiagnostics} timing={lastTiming} theme={theme} viewMode={viewMode} onRestart={() => { void buildClient.restart().then(() => submitBuild(source, sourceName)).catch(error => setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER-RESTART')])); }} />
     {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
     <dialog className="cam-help" ref={camHelp} aria-labelledby="cam-help-title" onKeyDown={e => e.stopPropagation()}>
-      <h2 id="cam-help-title">No machining job is linked to this part</h2>
-      <p>CAM currently opens the Bearing mount example with its stock, fixtures and tool assignments.
-        {artifactBuild ? 'You can inspect this part here.' : 'You can inspect this part here or open the example in a new tab.'}</p>
-      <form method="dialog">
-        <button onClick={() => setEditorMode('label')}>Inspect PMI</button>
-        <button onClick={() => { if (!measuring) commands.find(c => c.id === 'measure')?.run(); }}>Measure</button>
-        <button>Close</button>
-      </form>
-      {!artifactBuild && <a href="/?example=bearing-mount" target="_blank" rel="noopener">Open Bearing mount ↗</a>}
+      <h2 id="cam-help-title">{linkedJob ? 'Generate a new setup' : 'No machining job is linked to this part'}</h2>
+      {linkedJob && <p>This replaces the active setup and its results. Reopen the example to restore its original machining plan.</p>}
+      {model?.mesh.importedAsset ? <p>Imported STEP geometry has no Compose operations. Use a Firmament part to generate a milling setup.</p> : <>
+        <p>Generate a +Z milling setup for a self-contained Compose part with a rectangular base. Review the proposed stock, tools and support before verifying.</p>
+        <button type="button" disabled={generating} onClick={generateSetup}>
+          {generating ? 'Reading part geometry…' : 'Generate setup'}</button>
+        {camError && <p role="alert">{camError}</p>}
+      </>}
+      {linkedJob ? <form method="dialog"><button>Cancel</button></form> : <>
+        <p>Or inspect this part in Design.</p>
+        <form method="dialog">
+          <button onClick={() => setEditorMode('label')}>Inspect PMI</button>
+          <button onClick={() => { if (!measuring) commands.find(c => c.id === 'measure')?.run(); }}>Measure</button>
+          <button>Close</button>
+        </form>
+        {!artifactBuild && <a href="/?example=bearing-mount" target="_blank" rel="noopener">Open Bearing mount ↗</a>}
+      </>}
     </dialog>
     {quality && model && <Suspense fallback={<div role="status" className="app-loading">Opening Quality…</div>}>
       <QualityWorkspace capability={study => runtime.capabilityStudy(study)} analyze={study => runtime.crossedGage(study)} model={model} theme={theme} part={partName} project={quality}
         onClose={() => setQuality(null)} onLabel={() => { setQuality(null); setEditorMode('label'); }} />
     </Suspense>}
-    {cam && model && cam.revision === sourceRevision && cam.sourceName === sourceName && linkedJob && <Suspense fallback={<div role="status" className="app-loading">Opening CAM…</div>}>
-      <CamWorkspace snapshot={snapshot} analyze={study=>runtime.capabilityStudy(study)} key={sourceRevision} open={cam.open} model={model} theme={theme} source={source}
+    {cam && model && cam.revision === sourceRevision && cam.sourceName === sourceName && <Suspense fallback={<div role="status" className="app-loading">Opening CAM…</div>}>
+      <CamWorkspace preset={cam.preset} snapshot={snapshot} analyze={study=>runtime.capabilityStudy(study)}
+        onGenerate={openSetupDialog} key={sourceRevision + ':' + cam.preset.id} open={cam.open} model={model} theme={theme} source={source}
         initialSettings={cam.settings} onClose={settings => setCam({ ...cam, settings, open: false })} />
     </Suspense>}
     {learnPage !== null && <Suspense fallback={<div className="app-loading" role="status">Opening Firmament manual…</div>}><LearnCenter initialPage={learnPage} onClose={() => setLearnPage(null)} /></Suspense>}

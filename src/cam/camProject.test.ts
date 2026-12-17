@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { defaults, packageZip, project, root, type Result } from './bearingMount';
+import { presets } from './presets';
+import { defaultsFor, packageZip, project, type Result } from './camProject';
 
+const defaults = defaultsFor(presets[0]);
+const root = presets[0].root;
+it('links the edited block and its own stock and fixture to the shop', () => {
+  const preset = presets[1];
+  const files = project('edited model', { ...defaultsFor(preset), top: '21', passOrder: 'group' }, preset);
+  expect(files['03-machined-block.firmament']).toBe('edited model');
+  expect(files[preset.root]).toContain('Firmament("03-machined-block").MachinedBlock');
+  expect(files[preset.root]).toContain('top: 21mm');
+  expect(files[preset.root]).toContain('width: 66mm');
+  expect(files[preset.root]).not.toContain('BearingMount');
+});
 describe('Bearing mount CAM preset', () => {
   it('schedules independently of the island tool choice', () => {
     expect(project('', defaults)[root]).not.toMatch(/^\s*passOrder:/m);

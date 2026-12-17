@@ -116,7 +116,7 @@
     "kind": "Part",
     "tier": "advanced",
     "root": "03-machined-block.firmament",
-    "description": "Combine a boss, a pocket, three bore styles and an edge break in one solid."
+    "description": "Open CAM to mill a square pad, an R4 pocket, three bore styles and a perimeter chamfer."
   },
   {
     "id": "seated-fastener",

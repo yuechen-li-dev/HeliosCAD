@@ -357,3 +357,112 @@ for (const scheduled of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('Machined block verifies its own stock, recessed holes and pad through the CAM workspace', async ({ page }, info) => {
+  test.setTimeout(300_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Machined block', exact: true }).click();
+  const open = page.getByRole('button', { name: 'CAM', exact: true });
+  await expect(open).toBeEnabled({ timeout: 90_000 });
+  await open.click();
+  const cam = page.getByRole('dialog', { name: 'CAM workspace' });
+  await expect(cam.locator('header')).toContainText('Machined block');
+  await expect(cam.getByLabel('Width X')).toHaveValue('78');
+  await cam.getByRole('button', { name: /Verify & prepare/ }).click();
+  await expect(cam.locator('.cam-state')).toHaveText('Replay verified', { timeout: 180_000 });
+  await cam.getByRole('button', { name: '3D stock' }).click();
+  if (await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()))) {
+    await expect(cam.locator('.stock-status')).toContainText('CPU · 0 cells differ');
+    await cam.getByRole('button', { name: 'Finish', exact: true }).click();
+    await expect(cam.locator('.stock-track output')).toHaveText('100.0%');
+  }
+  await page.screenshot({ path: info.outputPath('block-stock.png') });
+  await cam.getByRole('button', { name: 'Coverage', exact: true }).click();
+  const coverage = cam.frameLocator('iframe').locator('#coverage');
+  await expect(coverage).toContainText('Countersink · mountSouth');
+  await expect(coverage).toContainText('Counterbore · mountNorth');
+  await cam.getByRole('button', { name: 'Package', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await cam.getByRole('button', { name: /Download package/ }).click();
+  const zip = await download;
+  expect(zip.suggestedFilename()).toMatch(/^MachinedBlock-OP10-/);
+  const files = unzipSync(new Uint8Array(await readFile((await zip.path())!)));
+  const job = JSON.parse(strFromU8(files['job.json']));
+  expect(job.controller.stock.verified).toBe(true);
+  expect(job.controller.sha256).toBe(createHash('sha256').update(files['program.ngc']).digest('hex'));
+  expect(job.coverage[0].planned).toBe(10);
+  expect(job.setups[0].paths).toEqual(expect.arrayContaining([
+    expect.objectContaining({ feature: 'mountSouth', stages: [expect.objectContaining({ kind: 'Countersink' })] }),
+    expect.objectContaining({ feature: 'pad', kind: 'Island' }),
+    expect.objectContaining({ feature: 'recess', kind: 'Pocket' }),
+  ]));
+  expect(strFromU8(files['inputs/03-machined-block.firmament'])).toContain('recessOutline = RoundedRect2');
+  expect(files['inputs/showcase-bearing-mount.firmament']).toBeUndefined();
+});
+
+test('Automatic setup derives a complete CAM package from an unlinked local part', async ({ page }, info) => {
+  test.setTimeout(210_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Machined block', exact: true }).click();
+  const open = page.getByRole('button', { name: 'CAM', exact: true });
+  await expect(open).toBeEnabled({ timeout: 90_000 });
+  const file = page.getByRole('banner').locator('input[type=file]');
+  const part = await readFile('../Aetheris/fixtures/Canonical/CNC/offset-tray.firmament','utf8');
+  await file.setInputFiles({ name: 'custom.firmament', mimeType: 'text/plain', buffer: Buffer.from(part) });
+  await expect(page.locator('.workspace-identity strong')).toHaveText('OffsetTray');
+  await open.click();
+  await page.getByRole('button', { name: 'Generate setup' }).click();
+  const cam = page.getByRole('dialog', { name: 'CAM workspace' });
+  await expect(cam).toBeVisible({ timeout: 30_000 });
+  await expect(cam.getByLabel('Width X')).toHaveValue('72');
+  await expect(cam.getByLabel('Height Z')).toHaveValue('10');
+  await cam.locator('summary').filter({ hasText: 'Proposed tools' }).click();
+  await expect(cam).toContainText('Drill Ø4');
+  await expect(cam).toContainText('Drill Ø6');
+  await cam.getByLabel('Height Z').fill('11');
+  const draft = page.waitForEvent('download');
+  await cam.getByRole('button', { name: /Save setup sources/ }).click();
+  const inputs = unzipSync(new Uint8Array(await readFile((await (await draft).path())!)));
+  expect(Object.keys(inputs).sort()).toEqual(['part.firmament','review.firmament','shop.firmament']);
+  expect(strFromU8(inputs['review.firmament'])).toContain('top: 7mm');
+  await page.screenshot({ path: info.outputPath('tray.png') });
+  await cam.getByRole('button', { name: /Verify & prepare/ }).click();
+  await expect(cam.locator('.cam-state')).toHaveText('Replay verified', { timeout: 120_000 });
+  await cam.getByRole('button', { name: 'Package', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await cam.getByRole('button', { name: /Download package/ }).click();
+  const zip = await download;
+  expect(zip.suggestedFilename()).toMatch(/^OffsetTray-OP10-/);
+  const files = unzipSync(new Uint8Array(await readFile((await zip.path())!)));
+  const job = JSON.parse(strFromU8(files['job.json']));
+  expect(job.controller.stock.verified).toBe(true);
+  expect(job.removal.blank).toMatchObject({ width: 72, depth: 44, bottom: -4, top: 7 });
+  expect(job.setups[0].plateCycle.reliefs).toHaveLength(2);
+  expect(strFromU8(files['inputs/part.firmament']).replaceAll('\r','')).toBe(part.replaceAll('\r',''));
+  expect(strFromU8(files['inputs/review.firmament'])).toContain('Firmament("part").OffsetTray');
+  await cam.getByRole('button', { name: '← Design' }).click();
+  await file.setInputFiles({ name: 'tight.firmament', mimeType: 'text/plain',
+    buffer: Buffer.from(part.replace('OffsetTray', 'TightTray').replace('radius: 3mm','radius: 2mm')) });
+  await expect(page.locator('.workspace-identity strong')).toHaveText('TightTray');
+  await open.click();
+  await page.getByRole('button', { name: 'Generate setup' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('smaller end mill', { timeout: 20_000 });
+  await expect(cam).toHaveCount(0);
+});
+
+test('Automatic setup can replace a gallery plan without inheriting its verification', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Machined block', exact: true }).click();
+  const open = page.getByRole('button', { name: 'CAM', exact: true });
+  await expect(open).toBeEnabled({ timeout: 90_000 });
+  await open.click();
+  const cam = page.getByRole('dialog', { name: 'CAM workspace' });
+  await cam.getByLabel('Width X').fill('79');
+  await cam.getByRole('button', { name: /Generate from geometry/ }).click();
+  await page.getByRole('button', { name: 'Generate setup' }).click();
+  await expect(cam).toContainText('Generated from this part', { timeout: 30_000 });
+  await expect(cam.getByLabel('Width X')).toHaveValue('78');
+  await expect(cam.locator('.cam-state')).toHaveText('Setup unchecked');
+  await expect(cam.getByRole('button', { name: 'Export…' })).toHaveCount(0);
+});

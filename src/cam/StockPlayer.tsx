@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { TelosDevice } from '@aetheris/three-telos';
 import { iso, layers, stockRenderer, type Camera, type Layer } from './stockGpu';
 import { timeline, type Timeline } from './stockTimeline';
-import type { Result } from './bearingMount';
+import type { Result } from './camProject';
 import './stock.css';
 
 const legend: Record<Layer,string> = {

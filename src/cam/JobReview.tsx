@@ -1,5 +1,5 @@
 import type { PmiDisplayAnnotation } from '@aetheris/cad';
-import type { Inspection, Panel, Result, Timing } from './bearingMount';
+import type { Inspection, Panel, Result, Timing } from './camProject';
 
 type Job = Result['job'];
 type Props = {

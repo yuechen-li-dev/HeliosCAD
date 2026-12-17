@@ -3,7 +3,8 @@ import { Aetheris, type ModelSession } from '@aetheris/cad';
 import type { ThemeName } from '../app/types';
 import { Viewport } from '../viewport/Viewport';
 import { saveFile } from '../platform/saveFile';
-import { defaults, packageZip, project, root, type Panel, type Result, type Settings } from './bearingMount';
+import type { Preset } from './presets';
+import { defaultsFor, packageZip, project, setupZip, type Panel, type Result, type Settings } from './camProject';
 import './cam.css';
 import { JobEvidence } from '../quality/DfmEvidence';
 import { JobReview } from './JobReview';
@@ -30,12 +31,12 @@ const Review = memo(function Review({ html, panel }: { html: string; panel: keyo
   return <iframe title={'CAM ' + panel} sandbox="allow-scripts" srcDoc={doc} />;
 });
 
-function Package({ result }: { result: Result }) {
+function Package({ result, preset }: { result: Result; preset: Preset }) {
   const { job, build } = result;
   const [notice,setNotice] = useState('');
   async function download(kind: 'zip' | 'review') {
     try {
-      const name = 'BearingMount-OP10-' + (job.controller?.sha256.slice(0, 10) ?? 'unchecked');
+      const name = preset.model + '-OP10-' + (job.controller?.sha256.slice(0, 10) ?? 'unchecked');
       if (kind === 'zip') await saveFile(packageZip(result), name + '-linuxcnc.zip');
       else await saveFile(new Blob([build.reviewHtml], { type: 'text/html' }), name + '-review.html');
       setNotice('Download requested.');
@@ -56,7 +57,7 @@ function Package({ result }: { result: Result }) {
       {job.setups[0].process.timing && <p>Programmed feed only · {job.setups[0].process.timing.feedMinutes.toFixed(2)} min.
         Allow separately for rapids, acceleration, spindle transitions, tool changes, setup and inspection.</p>}
       <h3>Before machining</h3>
-      <p>These example settings are for software review. Verify the machine units, G54, tool table, starting pose, tool changes and workholding separately. The bore fit and finish require inspection.</p>
+      <p>These example settings are for software review. Verify the machine units, G54, tool table, starting pose, tool changes and workholding separately. Check part tolerances and finish independently.</p>
     </div>
     {build.program && <section><h3>program.ngc</h3><pre tabIndex={0}>{build.program}</pre></section>}
   </div>;
@@ -86,12 +87,12 @@ const PartView = memo(function PartView({ model, theme, bundle, setBundle }: {
   }
   return <div className="cam-preview">
     <div className="cam-views">
-      <label>PMI bundle
+      {groups.size > 0 && <label>PMI bundle
         <select value={bundle} onChange={event => choose(event.target.value)}>
           <option value="">None</option>
           {[...groups].map(([key, records]) => <option key={key} value={'#' + key}>{key || 'Ungrouped'} ({records.length})</option>)}
         </select>
-      </label>
+      </label>}
       {['Iso', 'Top', 'Front', 'Right'].map(name =>
         <button key={name} onClick={() => look(name.toLowerCase())}>{name}</button>)}
     </div>
@@ -106,6 +107,7 @@ const PartView = memo(function PartView({ model, theme, bundle, setBundle }: {
 });
 
 interface Props {
+  preset: Preset;
   snapshot:()=>import('../app/projectSnapshot').ProjectSnapshot;
   analyze:import('../quality/capability').AnalyzeCapability;
   source: string;
@@ -113,12 +115,15 @@ interface Props {
   theme: ThemeName;
   open: boolean;
   initialSettings?: Settings;
+  onGenerate(): void;
   onClose(settings: Settings): void;
 }
-export default function CamWorkspace({ snapshot, analyze, source, model, theme, open, initialSettings, onClose }: Props) {
+export default function CamWorkspace({ preset, snapshot, analyze, source, model, theme, open, initialSettings, onGenerate, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const defaults: Settings = defaultsFor(preset);
   const [settings,setSettings] = useState(initialSettings ?? defaults);
   const [result,setResult] = useState<Result | null>(null);
+  const [saveError,setSaveError] = useState('');
   const [error,setError] = useState('');
   const [panel,setPanel] = useState<Panel>('Replay');
   const [running,setRunning] = useState(false);
@@ -134,7 +139,7 @@ export default function CamWorkspace({ snapshot, analyze, source, model, theme, 
   const conflicts = tools.filter(t => process?.findings.some(f => f.code === 'cnc-slot' && f.tool === t.name));
   const slotIssue = conflicts.length ? `This machine has ${settings.slots} tool slots. It cannot accommodate ` +
     conflicts.map(t => 'T' + t.slot + ' ' + t.name).join(', ') +
-    '. This preset has fixed assignments. Choose a compatible machine or revise the tool plan.' : '';
+    '. This setup has fixed assignments. Choose a compatible machine or revise the tool plan.' : '';
   // Size is a lower bound only. Verification still decides allowance and placement.
   const undersize = (key: 'width' | 'depth' | 'top', axis: number) => {
     const span = bounds?.sizeMm[axis];
@@ -179,6 +184,14 @@ export default function CamWorkspace({ snapshot, analyze, source, model, theme, 
     bookmark.current = null;
     setResult(null); setError(''); setSettings(values);
   }
+  async function saveSetup() {
+    try {
+      setSaveError('');
+      await saveFile(setupZip(source, settings, preset), preset.model + '-setup-sources.zip');
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : 'Could not save the setup.');
+    }
+  }
   async function verify() {
     if (active.current) return;
     const token: { worker?: Aetheris } = {};
@@ -186,10 +199,10 @@ export default function CamWorkspace({ snapshot, analyze, source, model, theme, 
     bookmark.current = null;
     setRunning(true); setElapsed(0); setResult(null); setError('');
     try {
-      const inputs = project(source, settings);
+      const inputs = project(source, settings, preset);
       const worker = token.worker = await Aetheris.create({ worker: true });
       if (active.current !== token) return;
-      const build = await worker.buildCnc(root, inputs, { post: 'linuxcnc', stockPreview: true });
+      const build = await worker.buildCnc(preset.root, inputs, { post: 'linuxcnc', stockPreview: true });
       if (active.current !== token) return;
       const job: Result['job'] = JSON.parse(build.jobJson);
       setBundle('');
@@ -225,7 +238,7 @@ export default function CamWorkspace({ snapshot, analyze, source, model, theme, 
       if ((e.ctrlKey || e.metaKey) && e.key === 's') e.preventDefault();
     }}>
     <header>
-      <button onClick={close}>← Design</button><strong>CAM</strong><span>Bearing mount</span>
+      <button onClick={close}>← Design</button><strong>CAM</strong><span>{preset.title}</span>
       <div className="cam-state" role="status">{running ? 'Checking job · ' + elapsed + ' s' : job?.canPost ? 'Replay verified' :
         job || error ? 'Setup needs attention' : 'Setup unchecked'}</div>
       {job && <button className="cam-primary" onClick={() => setPanel('Package')}>{job.canPost ? 'Export…' : 'Save review…'}</button>}
@@ -235,12 +248,21 @@ export default function CamWorkspace({ snapshot, analyze, source, model, theme, 
         <div className="cam-operation"><small>OP10 &nbsp; / &nbsp; +Z</small><h2>Setup</h2><p>6061-T6 aluminum · Bonded pad</p></div>
         <fieldset disabled={running}>
           <legend>Machining plan</legend>
-          <label>Tool plan<select value={settings.strategy} onChange={e => change({ ...settings, strategy: e.target.value })}>
-            <option value="original">Original</option><option value="compare">Compare tools</option>
-          </select></label>
-          <p>{settings.strategy === 'compare'
-            ? 'Try Ø12 around the hub and keep the fastest verified plan.'
-            : 'Ø6 rougher and Ø4 finisher around the hub.'}</p>
+          {preset.id === 'generated' ? <>
+            <strong>Generated from this part</strong>
+            <p>{preset.proposal.exits} drill {preset.proposal.exits === 1 ? 'exit' : 'exits'} · Pad inset 1 mm<br/>Blank bottom Z {preset.proposal.blank.bottom} mm</p>
+            <details><summary>Proposed tools ({preset.proposal.tools.length})</summary>
+              {preset.proposal.tools.map(tool => <p key={tool}>{tool}</p>)}
+            </details>
+            <p>Illustrative tooling and cutting data. Check tolerances and workholding independently.</p>
+          </> : <>
+            <label>Tool plan<select value={settings.strategy} onChange={e => change({ ...settings, strategy: e.target.value })}>
+              <option value="original">Original</option><option value="compare">Compare tools</option>
+            </select></label>
+            <p>{settings.strategy === 'compare'
+              ? `Try Ø12 around the ${preset.island} and keep the fastest verified plan.`
+              : `Ø6 rougher and Ø4 finisher around the ${preset.island}.`}</p>
+          </>}
           <label>Pass order<select value={settings.passOrder} onChange={e => change({ ...settings, passOrder: e.target.value })}>
             <option value="original">Original</option><option value="group">Fewer changes</option>
           </select></label>
@@ -260,6 +282,10 @@ export default function CamWorkspace({ snapshot, analyze, source, model, theme, 
           </select></label>
           <p>ReviewMill · Example settings only</p>
         </fieldset>
+        {preset.id === 'generated'
+          ? <p><button type="button" disabled={running} onClick={saveSetup}>Save setup sources (.zip)</button></p>
+          : <p><button type="button" disabled={running} onClick={onGenerate}>Generate from geometry…</button></p>}
+        {saveError && <p role="alert">{saveError}</p>}
         <button type="button" className="cam-reset" disabled={running} onClick={() => change(defaults)}>Reset setup</button>
       </div>
       <div className="cam-run">
@@ -289,18 +315,18 @@ export default function CamWorkspace({ snapshot, analyze, source, model, theme, 
           <span>Process · {process?.ready ? 'Checked' : 'Blocked'}</span>
         </div>}
         {panel === 'Toolpaths' && <div className="cam-scope">
-          <strong>Pockets and hub</strong>
+          <strong>{preset.features}</strong>
           <button onClick={() => setPanel('Replay')}>See all passes in Replay →</button>
         </div>}
         {panel === 'Review' ? <JobReview evidence={open && model.mesh.characteristicPlan && <JobEvidence snapshot={snapshot}
           plan={model.mesh.characteristicPlan} result={result} analyze={analyze}/>} job={result.job} tools={tools} annotations={model.mesh.annotations ?? []}
           show={setPanel} inspect={name => { setBundle('#' + name); setPanel('Part'); }} /> :
-          panel === '3D stock' ? <StockPlayer result={result} bookmark={bookmark}/> : panel === 'Package' ? <Package result={result} /> : panel === 'Part' ?
+          panel === '3D stock' ? <StockPlayer result={result} bookmark={bookmark}/> : panel === 'Package' ? <Package result={result} preset={preset} /> : panel === 'Part' ?
           part : <Review panel={panel} html={result.build.reviewHtml} />}
       </> : <div className="cam-intro">
         {part}
         <section><small>+Z milling &nbsp; / &nbsp; G54 &nbsp; / &nbsp; mm</small>
-          <h2>{running ? 'Verifying the bearing mount…' : 'Prepare the bearing mount'}</h2>
+          <h2>{running ? 'Verifying' : 'Prepare'} {preset.id === 'generated' ? preset.title : 'the ' + preset.title.toLowerCase()}{running && '…'}</h2>
           {running ? <><progress aria-label="Checking machining plan" /><p>Checking operations, comparing stock with the final STEP and replaying the controller program. You can cancel at any time.</p></> :
             <p>Check the stock and machine limits, then verify the job. Review the toolpaths, inspect each pass and download the locked package.</p>}
         </section>
