@@ -71,6 +71,7 @@ import { saveFile } from '../platform/saveFile';
 import { artifactBuild, buildStamp, claudeEdition } from '../platform/target';
 
 const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ default: m.LearnCenter })));
+const FeaWorkspace = lazy(() => import('../fea/FeaWorkspace'));
 const QualityWorkspace = lazy(() => import('../quality/QualityWorkspace'));
 const CamWorkspace = lazy(() => import('../cam/CamWorkspace'));
 
@@ -122,6 +123,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const sourceRevisionRef = useRef(0);
   const [displayRevision, setDisplayRevision] = useState<number | null>(null);
   const [camPreset, setCamPreset] = useState(() => presetFor(initialWorkspace?.exampleId));
+  const [fea, setFea] = useState(false);
+  const draftFea = useCallback((text: string) => runtime.draftFea(text), [runtime]);
   const [quality, setQuality] = useState<ReturnType<typeof snapshot> | null>(null);
   const camHelp = useRef<HTMLDialogElement>(null);
   const [generating, setGenerating] = useState(false);
@@ -347,7 +350,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   useEffect(() => { if (buildStarted === null) return; const timer = setInterval(() => setElapsedSeconds((performance.now() - buildStarted) / 1000), 250); return () => clearInterval(timer); }, [buildStarted]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (quality || (cam?.open && cam.revision === sourceRevisionRef.current)) return;
+      if (fea || quality || (cam?.open && cam.revision === sourceRevisionRef.current)) return;
       if (learnPage !== null) { if (event.key === 'F1') event.preventDefault(); return; }
       if (event.key === 'F1') { event.preventDefault(); setLearnPage('helios/learning.md'); return; }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (!canLeaveGraphFields()) return; if (onSave) void save(); else downloadSource(); }
@@ -374,7 +377,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       }
     };
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
-  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick, measuring, intelliDraft, editorMode, cam, quality]);
+  }, [source, sourceName, onSave, busy, buildStarted, pendingAuthoring, learnPage, paletteOpen, picks, finishPick, measuring, intelliDraft, editorMode, cam, quality, fea]);
 
   const save = async () => {
     if (!canLeaveGraphFields()) return;
@@ -1282,13 +1285,18 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       } else openSetupDialog();
     },
   };
+  const feaAction: PaletteCommand = {
+    id: 'fea', label: 'FEA', detail: 'Solve linear elastic stress and displacement',
+    unavailable: documentControlsHint ?? (busy || buildStarted !== null || importingStep ? 'Wait for the current build.' : null),
+    run: () => { setExportOpen(false); setFea(true); },
+  };
   const qualityAction: PaletteCommand = {
     id: 'quality', label: 'Quality', detail: 'First article inspection, readings, evidence, crossed Gage R&R and process capability',
     unavailable: camAction.unavailable,
     run: () => { setExportOpen(false); setQuality(snapshot()); },
   };
   const paletteCommands: PaletteCommand[] = [
-    camAction, qualityAction,
+    camAction, feaAction, qualityAction,
     { id: 'learn', label: 'Learn Firmament', detail: 'Tutorials and full language reference · F1', run: () => setLearnPage('helios/learning.md') },
     { id: 'new-sketch', label: 'New IntelliDraft part', detail: 'Draw a profile, trace it and extrude it', run: newIntelliDraft },
     { id: 'edit-sketch', label: 'Edit profile in IntelliDraft', detail: "Edit this part's Profile dimensions and construction", run: () => void openIntelliDraft() },
@@ -1349,6 +1357,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <button disabled={pendingGraphFields} title="Download source, or a portable workspace with all imported assets · Ctrl+S" onClick={() => onSave ? void save() : downloadSource()}>{!onSave && Object.keys(projectDocuments.current).length > 1 ? 'Save workspace' : 'Save source'}</button>
         <button className="build-action" disabled={buildStarted !== null || !!busy || documentControlsBlocked} title={documentControlsHint ?? 'Build project · Ctrl+Enter'} onClick={() => void rebuildSource()}>{buildStarted !== null ? `Building · ${elapsedSeconds.toFixed(1)} s` : 'Build'}</button>
         <button disabled={!!camAction.unavailable} title={camAction.unavailable ?? camAction.detail} onClick={camAction.run}>CAM</button>
+        <button disabled={!!feaAction.unavailable} title={feaAction.unavailable ?? feaAction.detail} onClick={feaAction.run}>FEA</button>
         <button disabled={!!qualityAction.unavailable} title={qualityAction.unavailable ?? qualityAction.detail} onClick={qualityAction.run}>Quality</button>
         <ExportPicker formats={model?.exportFormats ?? []} disabled={!model || !!busy || buildStarted !== null || documentControlsBlocked} open={exportOpen} onOpen={setExportOpen} onExport={exportSelected}
           notice={drawingNotice?.revision === sourceRevision ? drawingNotice : null} onDismiss={() => setDrawingNotice(null)} />
@@ -1574,6 +1583,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         {!artifactBuild && <a href="/?example=bearing-mount" target="_blank" rel="noopener">Open Bearing mount ↗</a>}
       </>}
     </dialog>
+    {fea && <Suspense fallback={<div className="app-loading" role="status">Opening FEA…</div>}>
+      <FeaWorkspace source={source} name={partName || sourceName} draft={draftFea} onClose={()=>setFea(false)}/>
+    </Suspense>}
     {quality && model && <Suspense fallback={<div role="status" className="app-loading">Opening Quality…</div>}>
       <QualityWorkspace capability={study => runtime.capabilityStudy(study)} analyze={study => runtime.crossedGage(study)} model={model} theme={theme} part={partName} project={quality}
         onClose={() => setQuality(null)} onLabel={() => { setQuality(null); setEditorMode('label'); }} />
