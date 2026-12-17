@@ -11,6 +11,7 @@ import { applyNamedView, WORLD_UP } from './viewCommands';
 import { HELIOS_PRESENTATIONS } from './presentation';
 import { referenceGrid } from './referenceGrid';
 import { posedMesh } from './pose';
+import { renderLoop } from './renderLoop';
 import { bindFeaturePlacement, placementLines, type FeaturePlacementProps } from './featurePlacement';
 import type { PmiDisplayAnnotation } from '@aetheris/cad';
 import type { ViewRay } from './pmiDrawingLayout';
@@ -196,17 +197,10 @@ function createScene(host: HTMLDivElement, onSelect: Props['onSelect']) {
   const raycaster = new THREE.Raycaster();
   raycaster.params.Line!.threshold = 1.5;
   const pointer = new THREE.Vector2();
-  let dirty = true;
-  let raf = 0;
-  const invalidate = () => { dirty = true; if (!raf) raf = requestAnimationFrame(render); };
-  const render = () => {
-    raf = 0;
-    const damping = controls.update();
-    if (dirty || damping) updateGrid(state);
-    if (dirty || damping) renderer.render(scene, camera);
-    dirty = false;
-    if (damping) raf = requestAnimationFrame(render);
-  };
+  // One pending frame at most: controls.update() emits 'change' (→ invalidate) while damping, and a
+  // second schedule there used to fork the loop, doubling the renders per frame while orbiting.
+  const loop = renderLoop(() => controls.update(), () => { updateGrid(state); renderer.render(scene, camera); });
+  const invalidate = loop.invalidate;
   controls.addEventListener('change', invalidate);
   // OrbitControls turns about Z (fixed when it was created). The top view looks down Z with Y up on
   // screen; a drag from there goes back to Z up, which the controls' pole clamp makes seamless.
@@ -246,6 +240,8 @@ function createScene(host: HTMLDivElement, onSelect: Props['onSelect']) {
       .sort((a, b) => a.hit.distance - b.hit.distance || a.distance - b.distance)[0]?.hit ?? (state.selectionMode === 'auto' ? face : undefined);
   };
   renderer.domElement.addEventListener('pointermove', event => {
+    // No hover while a button is down (orbit, pan), as in the WebGPU viewport.
+    if (event.buttons) return;
     const hit = hitTest(event)?.object;
     const next = hit instanceof THREE.Mesh || hit instanceof THREE.LineSegments ? hit : undefined;
     if (state.hovered !== (next ?? null)) { state.hovered = next ?? null; updateMaterials(state); invalidate(); }
@@ -263,7 +259,7 @@ function createScene(host: HTMLDivElement, onSelect: Props['onSelect']) {
   controls.addEventListener('change', () => publishCamera(renderer.domElement, camera, controls.target, authority));
   const state = { scene, renderer, perspective, orthographic, authority, lights, backdrop, theme: 'apollonia' as ThemeName, displayMode: 'shaded' as DisplayMode, get camera() { return camera; }, set camera(value) { camera = value; }, controls, grid, group, model: null as ModelSession | null, annotations: undefined as readonly PmiDisplayAnnotation[] | undefined, selectionMode: 'face' as 'face' | 'edge' | 'auto', selectedIds: new Set<string>(), finishLit: null as ReadonlySet<string> | null, hovered: null as THREE.Mesh | THREE.LineSegments | null, invalidate,
     capture() { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
-    dispose() { cancelAnimationFrame(raf); resize.disconnect(); controls.dispose(); renderer.dispose(); host.replaceChildren(); } };
+    dispose() { loop.dispose(); resize.disconnect(); controls.dispose(); renderer.dispose(); host.replaceChildren(); } };
   invalidate();
   return state;
 }

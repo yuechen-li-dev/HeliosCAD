@@ -34,6 +34,14 @@ currently playing, the viewport camera, Concept guides, edge overlays, or select
 highlights. GLB includes the existing millimetre/Z-up to metre/Y-up conversion;
 USDA declares its units and axis. STL and OBJ use millimetres; STL has no unit field.
 
+A part's USDA also carries its exact B-rep: an `AetherisBrep` scope of
+`aetheris:brep:*` arrays beside the display mesh, with the semantic names and
+the inputs of its STEP export. Any USD tool shows the mesh and keeps the rest;
+`aetheris build part.usda` writes the same STEP file again from the stored body.
+The Firmament source is not included. Parts whose geometry the B-rep layer
+cannot hold yet (imported STEP bodies, certified intersections) export the mesh
+only. Assemblies and scenes export the scene hierarchy and display meshes.
+
 For parts, GLB also carries supported datum/diameter PMI: exact nominal and
 upper/lower allowances in `asset.extras.pmi`, associated STEP face references,
 and separate font-outline/leader and gold surface-marker primitives. Body mesh buffers remain
