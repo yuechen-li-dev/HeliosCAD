@@ -232,7 +232,7 @@ test('Bearing mount goes from the active model to a locked, replayed LinuxCNC pa
     await page.screenshot({ path: info.outputPath(name + '.png') });
   }
   await expect(frame.locator('#coverage .Planned')).toHaveCount(15);
-  await frame.locator('#coverage summary').click();
+  await frame.locator('#coverage summary').filter({ hasText: 'Inspection and shop notes' }).click();
   await expect(frame.locator('#coverage')).toContainText('BORE Ra 0.8');
   await cam.getByRole('button', { name: 'Part', exact: true }).click();
   await bundle.selectOption('#Heights');
