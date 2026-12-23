@@ -37,7 +37,7 @@ import type { GraphLayouts } from '../graph/useGraphNodes';
 import { IntelliDraftPanel } from '../graph/IntelliDraftPanel';
 import { NodeInspector, type GraphEditState } from '../graph/NodeInspector';
 import { outlineNode, spliceField } from '../graph/fieldEdit';
-import { bodyParent, featureTarget, paletteOperation, paletteUnavailable } from '../graph/graphAuthoring';
+import { bodyParent, featureTarget, paletteOperation, paletteUnavailable, uniqueName } from '../graph/graphAuthoring';
 import { editorFor, formatQuantity, parameterSource, vectorText, type Quantity } from '../graph/fieldEdit';
 import { startingValue } from '../graph/NodeInspector';
 import { TemplateDimensions } from '../graph/TemplateDimensions';
@@ -55,6 +55,7 @@ import { useLocalDraft } from './useLocalDraft';
 import { checkImportSize, importedProject, isStep, readDesign, packProject, sourceFiles, stepTextSha256 } from './localProject';
 import { registerRecoverableSource } from './crashRecovery';
 import { LabelPanel, type LabelOffer } from '../label/LabelPanel';
+import { actionOperations, labelActions } from '../label/actions';
 import { labelRefusal } from '../label/feedback';
 import { SelectionCard, useSelectionMeasurement } from '../label/SelectionCard';
 import { allFaces, findFace } from '../label/geometry';
@@ -485,6 +486,11 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
       for (const occurrence of model.mesh.occurrences) {
         const definition = model.mesh.definitions.find(d => d.id === (occurrence.definitionId ?? occurrence.id));
         const range = definition?.ranges.find(r => r.selector === selector);
+        const edge = range ? undefined : definition?.edges?.find(e => e.selector === selector);
+        if (definition && edge) {
+          const described = model.describeEdgeSelection(definition.id, edge.edgeId, occurrence.id);
+          if (described) { next.push(described); break; }
+        }
         if (!definition || !range) continue;
         const described = model.describeSelection(definition.id, range.startTriangle, occurrence.id);
         if (described) { next.push(described); break; }
@@ -801,7 +807,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const selectedJoint = assemblyGraph?.joints.find(j => j.id === inspectedId);
   // The Label workbench's bar is the records the current selection can take, as the Label panel offers them.
   const labelGroup = (record: string): HeliosCommand['group'] => record === 'Datum' ? 'datum' : record === 'Note' ? 'note'
-    : ['HoleDiameter', 'HoleCallout', 'Distance', 'Dimension', 'Location', 'Recognize'].includes(record) ? 'size' : 'tolerance';
+    : ['HoleDiameter', 'HoleCallout', 'Distance', 'Dimension', 'Location', 'Recognize', 'Reference'].includes(record) ? 'size' : 'tolerance';
   const commands: HeliosCommand[] = [
     ...palette.filter(item => HOLE_TOOLS.includes(item.id)).map((item): HeliosCommand => ({
       id: item.id, label: item.id === 'hole' ? 'Add hole…' : `${item.label}…`, short: BAR_SHORT[item.id], detail: item.description, group: 'feature',
@@ -1062,6 +1068,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     }
     if (selectedSelection?.topologyKind !== 'Edge') return null;
     const edge = selectedSelection.edgeFinish;
+    const quickReference = labelActions(picks, [], [], outline).actions.find(a => a.record === 'Reference' && !a.disabled);
     const unavailable = picks.length !== 1 ? 'Click one edge without Ctrl or Shift to replace the selection.'
       : blocked(gate, ['fields', 'idle', 'built', 'outline']) ?? '';
     // Each button follows the runtime's trial build of that finish on this edge, so a lit button builds.
@@ -1077,6 +1084,11 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           onClick={() => beginEdgeFinish(kind, selectedSelection)}>
           {kind === 'fillet' ? 'Fillet selected edge' : 'Chamfer selected edge'}</button>;
       })}
+      {!finishPick && quickReference && <button disabled={!!unavailable} title="Show this size in parentheses. It is measured from the model and is not a requirement."
+        onClick={() => { const values = { name: uniqueName(quickReference.nameStem, outline) };
+          void structuralEdit(actionOperations(outline, quickReference, values), { nodeId: '', label: `Labeled ${quickReference.title}`, select: null, checkLabel: true })
+            .then(failure => { if (failure) pushOutput(failure); }); }}>
+        {quickReference.title}</button>}
       {finishPick && <button onClick={() => pickMode.endFinish()}>Done</button>}
       {notes.length > 0 && <small className="edge-finish-notes">{notes.map(note => <span key={note}>{note}</span>)}</small>}
     </div>;
@@ -1466,8 +1478,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           <div className="toolbar-views"><button title="Front view" onClick={() => namedView('front')}>Front</button><button title="Top view" onClick={() => namedView('top')}>Top</button><button title="Right view" onClick={() => namedView('right')}>Right</button><button title="Isometric view" onClick={() => namedView('iso')}>Iso</button><button title="Fit model · F" onClick={() => setViewCommand(`fit-${Date.now()}`)}>Fit</button><button title="Fit selection" disabled={!selectedEntityId} onClick={() => setViewCommand(`fitselection-${Date.now()}`)}>Fit selection</button></div>
           <div className="toolbar-display">
             <select aria-label="Display mode" value={displayMode} onChange={event => setDisplayMode(event.target.value as DisplayMode)}><option value="shaded">Shaded</option><option value="edges">Shaded + edges</option><option value="wireframe">Wireframe</option></select>
-            {editorMode === 'label' ? <span className="viewport-pick-label">Pick faces</span>
-              : <div className="viewport-pick-mode" role="group" aria-label="Pick geometry">
+            {<div className="viewport-pick-mode" role="group" aria-label="Pick geometry">
                 <button aria-pressed={selectionMode === 'auto'} disabled={!!pendingAuthoring} title="The edge under the pointer, otherwise the face · Alt picks the face" onClick={() => chooseSelectionMode('auto')}>Auto</button>
                 <button aria-pressed={selectionMode === 'face'} disabled={!!pendingAuthoring} onClick={() => chooseSelectionMode('face')}>Faces</button>
                 <button aria-pressed={selectionMode === 'edge'} disabled={!!pendingAuthoring} onClick={() => chooseSelectionMode('edge')}>Edges</button>
@@ -1483,7 +1494,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         </>}
           pmiView={pmiView} pmiDocument={pmiDocument} placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
           pmiOffsets={pmiOffsets} onPmiOffsetsChange={setPmiOffsets} arrangePmi={!previewModel && !pendingAuthoring && !busy && buildStarted === null}
-          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !dimensionsOpen && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={editorMode === 'label' && !finishPick ? 'face' : selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
+          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !dimensionsOpen && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
           {!previewModel && !pendingAuthoring && <SelectionCard picks={picks} measurement={selectionMeasurement} inches={measureInches} onToggleUnits={() => setMeasureInches(v => !v)}
             onRemove={removePick} onClear={clearPicks} onLabel={editorMode === 'label' ? undefined : () => { if (canLeaveGraphFields()) setEditorMode('label'); }} />}
         </Viewport>

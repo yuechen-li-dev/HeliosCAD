@@ -1,10 +1,10 @@
 import type { LanguageEditOperation, LanguageOutline, OutlineNode, SelectionDescription } from '@aetheris/cad';
 import { bodyParent } from '../graph/graphAuthoring';
 import { acuteAngle, planeDistance, sameLine, type LabelFace } from './geometry';
-import { holeUnits, unitName, unitTarget, type RecognizedHole } from './holes';
+import { holeTarget, holeUnits, nativeHoleOf, unitName, unitTarget, type RecognizedHole } from './holes';
 
 /** The records Label writes. Each maps to one `Pmi` declaration. */
-export type LabelRecord = 'Recognize' | 'Datum' | 'Distance' | 'HoleDiameter' | 'Note'
+export type LabelRecord = 'Recognize' | 'Reference' | 'Datum' | 'Distance' | 'HoleDiameter' | 'Note'
   | 'Straightness' | 'Flatness' | 'Roundness' | 'Cylindricity' | 'Parallelism' | 'Perpendicularity' | 'Angularity' | 'Position'
   | 'LineProfile' | 'SurfaceProfile' | 'CircularRunout' | 'TotalRunout';
 export type ZoneForm = 'Cylindrical' | 'Spherical' | 'BetweenSurfaces';
@@ -48,6 +48,10 @@ export interface LabelAction {
   readonly fits: boolean;
   /** For Recognize: the faces of each hole to name, on one body. */
   readonly recognize?: { readonly body: string; readonly holes: readonly (readonly string[])[] };
+  /** For a Reference: the field that names what it measures, and the faces or edge in it. */
+  readonly reference?: { readonly form: 'between' | 'target' | 'edge'; readonly selectors: readonly string[] };
+  /** The record this one takes the place of, keeping its name. */
+  readonly replaces?: { readonly nodeId: string; readonly name: string };
   /** For a quantity callout on several holes. */
   readonly quantity?: number;
 }
@@ -105,13 +109,19 @@ export function labelActions(picks: readonly SelectionDescription[], faces: read
   // duplicate, never what was meant. Datums are handled above with their letter.
   const records = pmiRecords(outline);
   const actions = result.actions.map(action => {
+    if (action.reference) {
+      const existing = records.find(r => r.kind === 'Reference' && sameItems(r.fields[action.reference!.form], action.reference!.selectors));
+      return existing && !action.disabled ? { ...action, disabled: `${existing.name} already shows this ${action.reference.form === 'edge' ? 'edge' : 'size'}.` } : action;
+    }
     if (action.disabled || action.record === 'Datum' || action.record === 'Note' || action.record === 'Recognize') return action;
     const existing = action.between
       ? records.find(r => r.kind === 'Distance' && sameFaces(r.fields.between, action.between!))
       : records.find(r => r.kind === action.record && r.target === action.target && (action.zone === 'Cylindrical') === /\bCylindrical\b/.test(r.fields.zone ?? ''));
     return existing ? { ...action, disabled: `${existing.name} already sets this ${action.record === 'HoleDiameter' ? 'diameter' : action.record.toLowerCase()}; edit it instead.` } : action;
   });
-  return { actions, notice: result.notice };
+  // Faces usually take a requirement, so a reference to them is offered last; for an edge it is the point.
+  const last = picks.every(p => p.topologyKind !== 'Edge');
+  return { actions: last ? [...actions.filter(a => !a.reference), ...actions.filter(a => a.reference)] : actions, notice: result.notice };
 }
 
 /** The items of a written target: a bracketed list split at its top-level commas, or the one target. Selectors keep
@@ -140,13 +150,72 @@ function sameFaces(written: string | undefined, faces: readonly [string, string]
   return named.length === 2 && faces.every(f => named.includes(f));
 }
 
+const sameItems = (written: string | undefined, selectors: readonly string[]) => {
+  const named = targetItems(written);
+  return named.length === selectors.length && selectors.every(s => named.includes(s));
+};
+const referenceField = ({ form, selectors }: NonNullable<LabelAction['reference']>) =>
+  `${form}: ${selectors.length === 1 ? selectors[0] : `[${selectors.join(', ')}]`}`;
+const sizeText = (measure: string | null | undefined, value: number) => `${measure === 'diameter' ? 'Ø' : measure === 'radius' ? 'R' : ''}${value.toFixed(3)}`;
+const referenceAction = (form: 'between' | 'target' | 'edge', selectors: readonly string[], measure: string, value: number | null): LabelAction => ({
+  ...LABEL_DEFAULTS, id: 'reference', record: 'Reference', title: value == null ? 'Reference' : `Reference (${sizeText(measure, value)})`, disabled: null, target: null, tolerance: 'none',
+  reference: { form, selectors }, nameStem: measure === 'diameter' ? 'RefDiameter' : measure === 'radius' ? 'RefRadius' : 'RefLength' });
+
+/** The target a toleranced diameter needs for a cylinder named by its faces, or why it has none. */
+function diameterTarget(selectors: readonly string[], holes: readonly RecognizedHole[]): { target: string } | { reason: string } {
+  const recognized = holes.find(h => selectors.every(s => h.entities.some(e => s === `${h.body}.face("${e}")`)));
+  if (recognized) return { target: holeTarget(recognized) };
+  if (selectors.length > 1) return { reason: 'This hole is several faces: select it and choose Recognize first, so that the size names all of them.' };
+  const native = nativeHoleOf(selectors[0]!);
+  if (native || /^\w+\.face\("#\d+"\)$/.test(selectors[0]!)) return { target: native ?? selectors[0]! };
+  return { reason: 'Only a hole can take a toleranced diameter here. For a boss, write Dimension with target: <name>.Diameter in Source.' };
+}
+
+/** The toleranced size for what a reference measures. A distance starts at the datum face when one end is a datum. */
+function requirementFor(form: string, selectors: readonly string[], measured: number | null, holes: readonly RecognizedHole[], datums: readonly LabelDatum[]): LabelAction | { reason: string } {
+  if (form === 'between' && selectors.length === 2) {
+    const at = datums.find(d => selectors.includes(d.selector));
+    const between = (at?.selector === selectors[1] ? [selectors[1]!, selectors[0]!] : [selectors[0]!, selectors[1]!]) as [string, string];
+    return { ...LABEL_DEFAULTS, id: 'distance', record: 'Distance', title: `Distance${at ? ` from ${at.name}` : ''}${measured == null ? '' : ` ${measured.toFixed(3)}`}`, target: between[0], between, measured,
+      tolerance: 'band', disabled: null, nameStem: 'Distance' };
+  }
+  if (form === 'target') {
+    const found = diameterTarget(selectors, holes);
+    return 'reason' in found ? found : { ...LABEL_DEFAULTS, id: 'diameter', record: 'HoleDiameter', title: `Diameter${measured == null ? '' : ` Ø${measured.toFixed(3)}`}`, target: found.target, measured,
+      tolerance: 'band', fits: true, disabled: null, nameStem: 'Diameter' };
+  }
+  return { reason: 'This is the length or radius of an edge. Edges cannot be held to a size: label the faces beside it instead.' };
+}
+
+/** How a Reference record becomes a requirement: the toleranced record that takes its place, or why there is none.
+ * `datum` is the datum one of its faces carries, which is when a shop can measure it from somewhere. */
+export function promotion(record: LabelRecordEntry, measured: number | null, holes: readonly RecognizedHole[], datums: readonly LabelDatum[]):
+  { readonly action: LabelAction | null; readonly datum: string | null; readonly reason: string | null } {
+  const form = ['between', 'target', 'edge'].find(f => record.fields[f]) ?? 'edge';
+  const selectors = targetItems(record.fields[form]);
+  const found = requirementFor(form, selectors, measured, holes, datums);
+  if ('reason' in found) return { action: null, datum: null, reason: found.reason };
+  return { action: { ...found, replaces: { nodeId: record.nodeId, name: record.name } }, datum: datums.find(d => selectors.includes(d.selector))?.name ?? null, reason: null };
+}
+
+/** One edge: its reference dimension first, then the toleranced size of the faces it runs between. */
+function edgeActions(pick: SelectionDescription, holes: readonly RecognizedHole[], datums: readonly LabelDatum[]): { actions: LabelAction[]; notice: string | null } {
+  const edge = pick.reference;
+  if (!edge?.form) return { actions: [], notice: edge?.reason ?? 'This edge cannot be labeled: select the faces it separates.' };
+  const actions = [referenceAction(edge.form, edge.selectors, edge.measure ?? 'edge length', edge.valueMm)];
+  const size = edge.form === 'edge' ? null : requirementFor(edge.form, edge.selectors, edge.valueMm, holes, datums);
+  if (size && !('reason' in size)) actions.push(size);
+  return { actions, notice: edge.form === 'edge' ? `${edge.reason ? `${edge.reason} ` : ''}It can be shown for reference only.` : null };
+}
+
 function offeredActions(picks: readonly SelectionDescription[], faces: readonly (LabelFace | null)[], datums: readonly LabelDatum[],
   outline: LanguageOutline | null, holes: readonly RecognizedHole[], siblings: readonly LabelFace[], takenNames: readonly string[]): { actions: LabelAction[]; notice: string | null } {
   const base = LABEL_DEFAULTS;
   if (picks.length === 0)
     return { actions: [PART_NOTE], notice: null };
   if (new Set(picks.map(p => p.occurrenceId)).size > 1) return { actions: [], notice: 'The selection spans parts. Labels apply to one part: select faces of one part.' };
-  if (picks.some(p => p.topologyKind === 'Edge')) return { actions: [], notice: 'Edges cannot be labeled yet: select the faces the edge separates.' };
+  if (picks.length === 1 && picks[0]!.topologyKind === 'Edge') return edgeActions(picks[0]!, holes, datums);
+  if (picks.some(p => p.topologyKind === 'Edge')) return { actions: [], notice: 'Select one edge, or faces only.' };
   const notImported = picks.find(p => !usable(p));
   if (notImported) return { actions: [], notice: `This face has no name a requirement can use${notImported.selectorReason ? `: ${notImported.selectorReason}` : ''}. Select a neighbouring face, or annotate it in Source.` };
   let kinds = faces.map(f => f?.surfaceKind ?? null);
@@ -252,6 +321,9 @@ function offeredActions(picks: readonly SelectionDescription[], faces: readonly 
     const measured = face.diameterMm ?? null;
     actions.push({ ...base, id: 'diameter', record: 'HoleDiameter', title: measured ? `Diameter Ø${measured.toFixed(3)}` : 'Diameter', target: selector, measured,
       tolerance: 'band', fits: true, disabled: measured ? null : 'The cylinder diameter is not available from the build.', nameStem: 'Diameter' });
+    const recognized = holes.find(h => holeTarget(h) === selector);
+    const walls = recognized ? recognized.entities.map(e => `${recognized.body}.face("${e}")`) : picks.map(p => p.selector!);
+    if (measured) actions.push(referenceAction('target', walls, 'diameter', measured));
     const square = datumsWhere(face, r => r.parallel);
     actions.push({ ...base, id: 'position', record: 'Position', title: 'Position', target: selector, zone: 'Cylindrical', zones: AXIS_ZONES, datums: 'required', modifiers: true,
       defaultDatums: [...square.slice(0, 1), ...all.filter(n => !square.includes(n))].slice(0, 3), allowedDatums: all,
@@ -298,6 +370,7 @@ function offeredActions(picks: readonly SelectionDescription[], faces: readonly 
       measured, tolerance: 'band', nameStem: 'Distance',
       disabled: measured == null ? `The faces are ${angle} apart: a distance needs parallel faces. Pick an opposite face or choose the matching orientation tolerance.`
         : measured < 1e-6 ? 'The faces are on the same plane. Pick an opposite face to measure a thickness.' : null });
+    if (measured != null && measured >= 1e-6) actions.push(referenceAction('between', [sa, sb], 'distance', measured));
     actions.push({ ...base, id: 'parallelism', record: 'Parallelism', title: `Parallelism to ${refs[0] ?? 'the second face'}`, target: sa, datums: 'required',
       defaultDatums: refs, allowedDatums: [...new Set([...refs, ...all])], newDatum, nameStem: 'Parallelism',
       disabled: noLetter ?? (r?.parallel ? null : `The faces are ${angle} apart, not parallel.`) });
@@ -308,7 +381,7 @@ function offeredActions(picks: readonly SelectionDescription[], faces: readonly 
       defaultDatums: refs, allowedDatums: [...new Set([...refs, ...all])], newDatum, nameStem: 'Angularity',
       disabled: noLetter ?? (r && angled(r) ? null : `The faces are ${angle} apart: use ${r?.parallel ? 'parallelism' : 'perpendicularity'}.`) });
     // The relation that holds goes first after the distance.
-    if (r?.perpendicular) actions.push(actions.splice(1, 1)[0]!); // perpendicularity before parallelism
+    if (r?.perpendicular) actions.push(actions.splice(1, 1)[0]!); // perpendicularity before parallelism (no reference: not parallel)
     else if (r && angled(r)) actions.splice(1, 0, actions.pop()!);
   } else if (holeCount === 1 && kinds.includes('Plane')) {
     const plane = kinds.indexOf('Plane');
@@ -348,7 +421,7 @@ export function checkNoteText(text: string): string | null {
 /** What is wrong with the values (blocks Apply) and what is suspicious (needs confirmation). */
 export function checkValues(action: LabelAction, values: LabelValues, outline: LanguageOutline | null): { errors: string[]; warnings: string[] } {
   const errors: string[] = [], warnings: string[] = [];
-  const taken = new Set((outline?.nodes ?? []).map(n => n.name).filter(Boolean));
+  const taken = new Set((outline?.nodes ?? []).filter(n => n.id !== action.replaces?.nodeId).map(n => n.name).filter(Boolean));
   const names = [...recognizeNames(action, values), ...(action.newDatum ? [values.newDatumName ?? action.newDatum.letter] : [])];
   for (const name of names) {
     if (!NAME.test(name)) errors.push(`"${name}" is not a name: start with a letter or underscore, then letters, digits or underscores.`);
@@ -403,6 +476,7 @@ export function emitDeclarations(action: LabelAction, values: LabelValues): stri
       action.recognize!.holes.forEach((selectors, i) => out.push(`Region ${names[i]} { kind: HoleShaft stepFaceEntities: [${selectors.map(s => JSON.stringify(s.match(/"(#\d+)"/)?.[1] ?? s)).join(', ')}] }`));
       break;
     }
+    case 'Reference': out.push(`Reference ${values.name} { ${referenceField(action.reference!)} }`); break;
     case 'Datum': out.push(`Datum ${values.name} { target: ${action.target} }`); break;
     case 'Note': out.push(`Note ${values.name} { text: ${JSON.stringify(values.text!.trim())} }`); break;
     case 'Distance': out.push(`Distance ${values.name} { between: [${action.between!.join(', ')}] value: ${mm(values.nominal!)} tolerance: PlusMinus(${mm(values.plus!)}, ${mm(values.minus!)}) }`); break;
@@ -410,6 +484,12 @@ export function emitDeclarations(action: LabelAction, values: LabelValues): stri
     default: out.push(`${action.record} ${values.name} { target: ${action.target} tolerance: ${mm(values.tolerance!)}${zone}${refs}${modifiers} }`);
   }
   return out;
+}
+
+/** The edit an action makes: its declarations, in place of the record it replaces. */
+export function actionOperations(outline: LanguageOutline | null, action: LabelAction, values: LabelValues): LanguageEditOperation[] {
+  const written = labelOperations(outline, emitDeclarations(action, values), action.recognize?.body);
+  return action.replaces ? [{ kind: 'removeDeclaration', node: action.replaces.nodeId }, ...written] : written;
 }
 
 /** The edit that writes the declarations into the model's `Pmi` block, creating the block when there is none. */

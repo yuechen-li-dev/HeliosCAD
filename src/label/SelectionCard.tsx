@@ -47,6 +47,7 @@ export function SelectionCard({ picks, measurement, inches, onToggleUnits, onRem
       <button type="button" className="selection-clear" onClick={onClear} title="Clear selection (Esc)">Clear</button>
     </div>
     <div className="selection-measure" aria-live="polite">
+      {picks.length === 1 && picks[0]!.reference?.valueMm != null && <div>{picks[0]!.reference.measure === 'diameter' ? 'Ø' : picks[0]!.reference.measure === 'radius' ? 'R' : 'Length'} <b>{fmt(picks[0]!.reference.valueMm)}</b></div>}
       {single?.diameterMm != null && <div>Ø <b>{fmt(single.diameterMm)}</b></div>}
       {pending && <div>Measuring the exact geometry…</div>}
       {result && <>
@@ -61,7 +62,7 @@ export function SelectionCard({ picks, measurement, inches, onToggleUnits, onRem
     </div>
     <div className="selection-footer">
       <button type="button" onClick={onToggleUnits}>{inches ? 'in' : 'mm'}</button>
-      {onLabel && picks.every(pick => pick.topologyKind !== 'Edge') && <button type="button" className="primary" onClick={onLabel}>Label…</button>}
+      {onLabel && (picks.every(pick => pick.topologyKind !== 'Edge') || picks.length === 1 && !!picks[0]!.reference?.form) && <button type="button" className="primary" onClick={onLabel}>Label…</button>}
     </div>
   </aside>;
 }

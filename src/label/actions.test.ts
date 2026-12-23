@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LanguageOutline, SelectionDescription } from '@aetheris/cad';
 import { recognizedHoles } from './holes';
-import { checkValues, emitDeclarations, labelActions, labelOperations, nextDatumLetter, pmiRecords, type LabelDatum } from './actions';
+import { checkValues, emitDeclarations, labelActions, labelOperations, nextDatumLetter, pmiRecords, promotion, actionOperations, type LabelDatum } from './actions';
 import type { LabelFace } from './geometry';
 import { defaultGrid, fitAllowances, roundTo } from './fits';
 
@@ -50,7 +50,7 @@ describe('label actions', () => {
   it('offers a hole its diameter, position and axis perpendicularity', () => {
     const { actions } = labelActions([pick(9, { diameterMm: 6.6002 })], [face(9, 'Cylinder', z, 6.6002)], [datumA], withA);
     expect(actions.map(a => a.id)).toEqual(['diameter', 'position', 'axis-perpendicularity', 'axis-parallelism', 'axis-angularity', 'cylindricity', 'roundness',
-      'axis-straightness', 'circular-runout', 'total-runout', 'surface-profile', 'datum', 'recognize']);
+      'axis-straightness', 'circular-runout', 'total-runout', 'surface-profile', 'datum', 'recognize', 'reference']);
     expect(actions.find(a => a.id === 'axis-parallelism')!.disabled).toMatch(/No datum plane runs along this axis/);
     expect(actions.find(a => a.id === 'circular-runout')!.disabled).toMatch(/make another diameter on it a datum/);
     expect(actions[0]!.measured).toBe(6.6002);
@@ -98,7 +98,7 @@ describe('label actions', () => {
     expect(actions[2]!.disabled).toMatch(/2\.000° apart, not parallel/);
   });
   it('refuses edges, generated faces and mixed parts with a reason', () => {
-    expect(labelActions([pick(1, { topologyKind: 'Edge' })], [null], [], null).notice).toMatch(/Edges/);
+    expect(labelActions([pick(1, { topologyKind: 'Edge' })], [null], [], null).notice).toMatch(/This edge cannot be labeled/);
     expect(labelActions([pick(1, { sourceAddressability: 'RuntimeOnly', selector: null, selectorReason: 'No compiler-owned source topology mapping is available for this display face.' })], [null], [], null).notice)
       .toMatch(/no name a requirement can use: No compiler-owned/);
     expect(labelActions([pick(1), pick(2, { occurrenceId: 'other' })], [null, null], [], null).notice).toMatch(/spans parts/);
@@ -172,7 +172,7 @@ describe('holes', () => {
     const holes = recognizedHoles(t), halves = [half(20), half(21)];
     const { actions } = labelActions([pick(21)], [halves[1]!], [datumA], t, holes, halves);
     expect(actions.slice(0, 3).map(a => a.id)).toEqual(['diameter', 'position', 'axis-perpendicularity']);
-    expect(actions.every(a => a.target === 'part.region("Bore")')).toBe(true);
+    expect(actions.filter(a => !a.reference).every(a => a.target === 'part.region("Bore")')).toBe(true);
     // Both halves picked are still one hole.
     expect(labelActions([pick(20), pick(21)], halves, [datumA], t, holes, halves).actions[0]!.title).toBe('Diameter Ø6.600');
   });
@@ -230,5 +230,50 @@ describe('fits and rounding', () => {
     expect(fitAllowances('H7', 10.01)).toEqual({ plus: 0.018, minus: 0 });
     expect(fitAllowances('H8', 6.6)).toEqual({ plus: 0.022, minus: 0 });
     expect(fitAllowances('H7', 600)).toBeNull();
+  });
+});
+
+describe('reference dimensions', () => {
+  const edge = (reference: SelectionDescription['reference']) => pick(30, { topologyKind: 'Edge', faceId: 'edge:30', selector: 'part.edge("#30")', reference });
+  const between = edge({ form: 'between', measure: 'distance', valueMm: 80, selectors: ['part.face("#5")', 'part.face("#1")'], reason: null });
+  const record = (fields: Record<string, string>) => ({ nodeId: 'w', kind: 'Reference', name: 'Width', target: fields.target ?? null, fields });
+
+  it('labels an edge between two faces by those faces, without a datum or a tolerance', () => {
+    const { actions } = labelActions([between], [null], [], outline());
+    expect(actions.map(a => a.title)).toEqual(['Reference (80.000)', 'Distance 80.000']);
+    expect(checkValues(actions[0]!, { name: 'Width' }, outline()).errors).toEqual([]);
+    expect(emitDeclarations(actions[0]!, { name: 'Width' })).toEqual(['Reference Width { between: [part.face("#5"), part.face("#1")] }']);
+  });
+  it('labels any other edge by the edge, says why, and offers no size', () => {
+    const { actions, notice } = labelActions([edge({ form: 'edge', measure: 'radius', valueMm: 5, selectors: ['part.edge("#30")'], reason: 'This arc is not a complete circle.' })], [null], [], outline());
+    expect(actions.map(a => a.title)).toEqual(['Reference (R5.000)']);
+    expect(notice).toBe('This arc is not a complete circle. It can be shown for reference only.');
+    expect(emitDeclarations(actions[0]!, { name: 'Corner' })).toEqual(['Reference Corner { edge: part.edge("#30") }']);
+  });
+  it('refuses an edge nothing can name, several edges, and the same reference twice', () => {
+    expect(labelActions([edge({ form: null, measure: null, valueMm: null, selectors: [], reason: 'No name.' })], [null], [], outline())).toEqual({ actions: [], notice: 'No name.' });
+    expect(labelActions([between, between], [null, null], [], outline()).notice).toBe('Select one edge, or faces only.');
+    const labeled = outline(node('p', 'Pmi', null, 'm'), node('w', 'Reference', 'Width', 'p', { between: '[part.face("#1"), part.face("#5")]' }));
+    expect(labelActions([between], [null], [], labeled).actions[0]!.disabled).toBe('Width already shows this size.');
+  });
+  it('becomes a distance from the datum once one of its faces is one, keeping its name', () => {
+    const written = record({ between: '[part.face("#5"), part.face("#1")]' });
+    expect(promotion(written, 80, [], []).datum).toBeNull();
+    const { action, datum } = promotion(written, 80, [], [datumA]);
+    expect(datum).toBe('A');
+    const tree = outline(node('p', 'Pmi', null, 'm'), node('w', 'Reference', 'Width', 'p'));
+    const values = { name: 'Width', nominal: 80, plus: 0.1, minus: 0.1 };
+    expect(checkValues(action!, { ...values, plus: undefined }, tree).errors).toEqual(['Enter an upper and lower allowance of zero or more.']);
+    expect(checkValues(action!, values, tree).errors).toEqual([]);
+    expect(actionOperations(tree, action!, values)).toEqual([{ kind: 'removeDeclaration', node: 'w' },
+      { kind: 'insertDeclaration', parent: 'p', source: 'Distance Width { between: [part.face("#1"), part.face("#5")] value: 80mm tolerance: PlusMinus(0.1mm, 0.1mm) }' }]);
+  });
+  it('becomes a hole size on a native or recognized hole, and says when it cannot', () => {
+    expect(promotion(record({ target: 'face(mount.Wall)' }), 8, [], []).action!.target).toBe('mount');
+    const split = record({ target: '[part.face("#20"), part.face("#21")]' });
+    expect(promotion(split, 8, [], []).reason).toMatch(/choose Recognize first/);
+    expect(promotion(split, 8, [{ name: 'Bore', body: 'part', nodeId: 'r', entities: ['#20', '#21'] }], []).action!.target).toBe('part.region("Bore")');
+    expect(promotion(record({ target: 'face(hub.Side("x"))' }), 8, [], []).reason).toMatch(/Only a hole/);
+    expect(promotion(record({ edge: 'part.edge("#30")' }), 5, [], []).reason).toMatch(/Edges cannot be held to a size/);
   });
 });

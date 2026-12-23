@@ -95,3 +95,5 @@
   font-variant-numeric: tabular-nums;
 }
 .label-derived span { text-decoration: underline; text-underline-offset: 2px; }
+.label-panel .label-promotion { display: grid; gap: 6px; justify-items: start; padding: 0 0 6px 10px; }
+.label-panel .label-promotion > .label-form { justify-self: stretch; }

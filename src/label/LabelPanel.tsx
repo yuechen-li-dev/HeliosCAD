@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Diagnostic, LanguageEditOperation, LanguageOutline, ModelSession, SelectionDescription } from '@aetheris/cad';
 import type { CadRuntime } from '../sdk/CadRuntime';
 import { parseQuantity } from '../graph/fieldEdit';
 import { uniqueName } from '../graph/graphAuthoring';
-import { CONTROL_MODIFIERS, PART_NOTE, checkNoteText, checkValues, type LabelRecordEntry, emitDeclarations, labelActions, labelOperations, pmiRecords, recognizeNames, targetItems, type ControlModifier, type LabelAction, type LabelDatum, type LabelValues, type ZoneForm } from './actions';
+import { CONTROL_MODIFIERS, PART_NOTE, checkNoteText, checkValues, type LabelRecordEntry, actionOperations, emitDeclarations, labelActions, pmiRecords, promotion, recognizeNames, targetItems, type ControlModifier, type LabelAction, type LabelDatum, type LabelValues, type ZoneForm } from './actions';
 import { PmiBundles } from './PmiBundles';
 import { labelRefusal } from './feedback';
 import { allFaces, findFace } from './geometry';
@@ -33,7 +33,7 @@ interface Props {
 }
 
 const GROUPS: readonly [string, readonly string[]][] = [
-  ['Datums', ['Datum']], ['Sizes', ['HoleDiameter', 'HoleCallout', 'Distance', 'Dimension', 'Location']],
+  ['Datums', ['Datum']], ['Reference dimensions', ['Reference']], ['Sizes', ['HoleDiameter', 'HoleCallout', 'Distance', 'Dimension', 'Location']],
   ['Geometric tolerances', ['Flatness', 'Straightness', 'Roundness', 'Cylindricity', 'Parallelism', 'Perpendicularity', 'Angularity', 'Position', 'CircularRunout', 'TotalRunout', 'LineProfile', 'SurfaceProfile']],
   ['Notes', ['Note']],
 ];
@@ -79,6 +79,7 @@ export function LabelPanel(props: Props) {
   const { actions, notice } = useMemo(() => labelActions(picks, faces, datums, outline, holes, cylinders, takenNames), [picks, faces, datums, outline, holes, cylinders, takenNames]);
   const offered = actions.some(a => a.id === 'note') ? actions : [...actions, PART_NOTE];
   const enabled = offered.filter(a => !a.disabled);
+  const shownText = (name: string) => model?.mesh.annotations?.find(a => a.name === name)?.text ?? '';
   const unavailable = offered.filter(a => a.disabled);
   const key = picks.map(p => `${p.occurrenceId}/${p.faceId}`).join('|');
   const [chosen, setChosen] = useState<{ key: string; id: string } | null>(null);
@@ -109,12 +110,12 @@ export function LabelPanel(props: Props) {
       {GROUPS.map(([title, kinds]) => {
         const items = records.filter(r => kinds.includes(r.kind));
         return items.length ? <div key={title} className="label-group"><h3>{title}</h3>
-          {items.map(r => { const targets = targetItems(r.target ?? r.fields.between).map(t => /^[A-Za-z_]\w*$/.test(t) ? `face(${t}.Wall)` : t); // a native hole by its wall
+          {items.map(r => { const targets = targetItems(r.target ?? r.fields.between ?? r.fields.edge).map(t => /^[A-Za-z_]\w*$/.test(t) ? `face(${t}.Wall)` : t); // a native hole by its wall
             return <div key={r.nodeId}>
               <div className="label-record-row">
                 {targets.length > 0
                   ? <button type="button" className="label-record" title={targets.join(' → ')} onClick={() => props.onSelectTargets(targets)}>
-                    <b>{r.name}</b><span>{r.kind}</span><small>{summary(r.fields)}</small></button>
+                    <b>{r.name}</b><span>{r.kind}</span><small>{r.kind === 'Reference' ? shownText(r.name) : summary(r.fields)}</small></button>
                   : <div className="label-record label-record-text"><b>{r.name}</b><span>{r.kind}</span><small>{summary(r.fields)}</small></div>}
                 <button type="button" className="label-edit" aria-expanded={editing === r.nodeId} aria-label={`Edit ${r.name}`}
                   onClick={() => setEditing(e => e === r.nodeId ? null : r.nodeId)}>{editing === r.nodeId ? 'Close' : 'Edit'}</button>
@@ -123,6 +124,8 @@ export function LabelPanel(props: Props) {
                 <button key={a.id} type="button" className="label-record label-derived" onClick={() => setEditing(r.nodeId)}>
                   <b>{a.name.slice(r.name.length + 1)}</b><strong>{a.text || 'Unresolved'}</strong><span>Derived from {r.name}</span>
                 </button>)}
+              {r.kind === 'Reference' && <ReferencePromotion key={`${r.nodeId}:${outline.revision}:promote`} record={r} holes={holes} datums={datums}
+                measured={model?.mesh.annotations?.find(a => a.name === r.name)?.value ?? null} form={action => <LabelForm action={action} {...props} />} />}
               {editing === r.nodeId && <RecordEditor key={`${r.nodeId}:${outline?.revision}`} record={r} records={entries} disabled={props.disabled}
                 onApply={async (ops, label) => { const failure = await props.onApply(ops, label); if (!failure && ops.some(o => o.kind === 'removeDeclaration')) setEditing(null); return failure; }} />}
             </div>; })}</div> : null;
@@ -131,8 +134,8 @@ export function LabelPanel(props: Props) {
         {records.filter(r => !GROUPS.some(([, kinds]) => kinds.includes(r.kind))).map(r => <div key={r.nodeId} className="label-record"><b>{r.name}</b><span>{r.kind}</span></div>)}</div>}
     </div>
     <div className="label-context" aria-label="Label this selection">
-      <h3>Add to {picks.length === 0 ? 'part' : picks.length === 1 ? 'selected face' : `${picks.length} selected faces`}</h3>
-      <p className="label-hint">Click a face to label it. Shift-click another face to add a distance or orientation tolerance. A note applies to the whole part.</p>
+      <h3>Add to {picks.length === 0 ? 'part' : picks.length === 1 ? picks[0]!.topologyKind === 'Edge' ? 'selected edge' : 'selected face' : `${picks.length} selected faces`}</h3>
+      <p className="label-hint">Click a face or an edge to label it. Shift-click another face to add a distance or orientation tolerance. A note applies to the whole part.</p>
       {faces.length === 1 && faces[0]?.surfaceKind === 'Plane' && <small className="label-hint">For thickness, pick the opposite face. Find Bottom view in the Command palette to see the underside.</small>}
       {notice && <p className="label-notice" role="status">{notice}</p>}
       <div className="label-actions" role="radiogroup" aria-label="Record to add">
@@ -155,7 +158,7 @@ function LabelForm(props: Props & { action: LabelAction }) {
   const { action, outline } = props;
   const measured = action.measured;
   const [grid, setGrid] = useState<number>(measured ? defaultGrid(measured) : 0.01);
-  const [name, setName] = useState(() => action.record === 'Datum' ? action.nameStem : uniqueName(action.nameStem, outline));
+  const [name, setName] = useState(() => action.replaces ? action.replaces.name : action.record === 'Datum' ? action.nameStem : uniqueName(action.nameStem, outline));
   const [nominal, setNominal] = useState(measured ? formatMm(roundTo(measured, grid), grid) : '');
   const [plus, setPlus] = useState(''), [minus, setMinus] = useState('');
   const [fit, setFit] = useState<HoleFit | ''>('');
@@ -192,7 +195,7 @@ function LabelForm(props: Props & { action: LabelAction }) {
     if (blocked || state === 'previewed') return;
     const mine = ++ticket.current; setState('previewing'); setMessage(null);
     try {
-      const edit = await props.runtime.edit(props.source, labelOperations(outline, declarations(), action.recognize?.body), props.sourceName, String(props.sourceRevision));
+      const edit = await props.runtime.edit(props.source, actionOperations(outline, action, values), props.sourceName, String(props.sourceRevision));
       const documents = { ...props.documents, [props.sourceName]: edit.text };
       const result = await props.runtime.preview(props.root === props.sourceName ? edit.text : documents[props.root]!, props.root, props.sourceRevision, documents);
       if (mine !== ticket.current) { await result.model?.dispose(); return; }
@@ -211,7 +214,7 @@ function LabelForm(props: Props & { action: LabelAction }) {
     if (warnings.length && !confirming) { setConfirming(true); return; }
     setState('applying'); setMessage(null);
     try {
-      setMessage(await props.onApply(labelOperations(outline, declarations(), action.recognize?.body), `Labeled ${action.record} ${values.name}${action.target ? ` on ${action.target}` : ''}`));
+      setMessage(await props.onApply(actionOperations(outline, action, values), `Labeled ${action.record} ${values.name}${action.target ? ` on ${action.target}` : ''}`));
     } finally {
       clearPreview(); setState('idle');
     }
@@ -226,6 +229,7 @@ function LabelForm(props: Props & { action: LabelAction }) {
     {action.record === 'Recognize' && <p className="label-hint">{action.recognize!.holes.length > 1
       ? `Names the holes ${recognizeNames(action, values).join(', ')}. Requirements then list them, and 4X callouts name them together.`
       : 'Names the hole so requirements apply to all of its faces.'} The geometry is not changed.</p>}
+    {action.record === 'Reference' && <p className="label-hint">Shown in parentheses and measured from the model. It is not a requirement on the part, so it takes no tolerance.</p>}
     {action.newDatum && <>
       <p className="label-hint">The second face becomes datum {newDatumName || action.newDatum.letter}: a tolerance can only reference a declared datum.</p>
       {field('New datum', newDatumName, value => { const before = newDatumName.trim() || action.newDatum!.letter; setNewDatumName(value); setRefs(r => r.map(x => x === before ? value.trim() : x)); })}
@@ -282,6 +286,21 @@ function LabelForm(props: Props & { action: LabelAction }) {
       <pre className="label-source" aria-label="Source to write">{declarations().join('\n')}</pre>
     </details>}
   </form>;
+}
+
+/** What a reference dimension can become. The offer names the datum once one of its faces is one; nothing changes until
+ * the author gives a tolerance, because the model cannot say what variation the part can take. */
+function ReferencePromotion({ record, measured, holes, datums, form }: {
+  record: LabelRecordEntry; measured: number | null; holes: Parameters<typeof promotion>[2]; datums: readonly LabelDatum[]; form(action: LabelAction): ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const { action, datum, reason } = promotion(record, measured, holes, datums);
+  if (!action) return <p className="label-hint">{reason}</p>;
+  return <div className="label-promotion">
+    {datum && !open && <p className="label-hint">Measured from datum {datum}.</p>}
+    <button type="button" className={datum ? 'primary' : undefined} aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? 'Keep as reference' : `Tolerance ${record.name}…`}</button>
+    {open && form(action)}
+  </div>;
 }
 
 /** The fields an existing record can change in place; its target stays (select the faces again to label others). */
