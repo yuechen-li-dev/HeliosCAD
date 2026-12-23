@@ -106,3 +106,20 @@ test('one unit takes any housing, and its shaft follows the housing it is given'
   await build.click();
   await expect(page.getByText(/Shaft<D: 20mm> does not satisfy BearingHousing/).first()).toBeVisible({ timeout: 60_000 });
 });
+
+test('a housing whose bolts are not where its layout says is refused by name and place', async ({ page }) => {
+  test.setTimeout(240_000);
+  const root = '../Aetheris/fixtures/Canonical/DeclaredParts/', variants = parts + 'pedestal.variants/', source = readFileSync(root + 'housing-layout.firmasm', 'utf8');
+  const files = Object.fromEntries([['layout.firmasm', source], ...['pedestal.part', 'pedestal.step', 'pedestal.faces.json'].map(name => ['parts/' + name, readFileSync(parts + name, 'utf8')]),
+    ...readdirSync(variants).map(name => ['parts/pedestal.variants/' + name, readFileSync(variants + name, 'utf8')])].map(([name, text]) => [name, strToU8(text)]));
+  await page.goto('/local');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('banner').locator('input[type=file]').setInputFiles({ name: 'layout.helios.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(zipSync({ ...files, 'helios-workspace.json': strToU8(JSON.stringify({ schema: 'helios/workspace/1', root: 'layout.firmasm' })) })) });
+  const caption = page.locator('.viewport-caption'), build = page.getByRole('button', { name: 'Build', exact: true });
+  await expect(caption).toContainText('Compiled geometry', { timeout: 90_000 });
+  await replaceEditorSource(page, source.replace('BoltB { center: [45mm', 'BoltB { center: [47mm'));
+  await expect(caption).toContainText('source changed');
+  await build.click();
+  await expect(page.getByText(/Bolts has nothing at B \(45, -25\)/).first()).toBeVisible({ timeout: 60_000 });
+});
