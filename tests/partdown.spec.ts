@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
+import { strToU8, zipSync } from 'fflate';
+import { replaceEditorSource } from './editor';
 
 const parts = '../Aetheris/fixtures/Canonical/DeclaredParts/parts/';
 const file = (name: string, text = readFileSync(parts + name, 'utf8')) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
@@ -64,4 +66,23 @@ test('the sizes of a part family are asked for, added and checked', async ({ pag
   await page.getByRole('tab', { name: 'Files' }).click();
   await page.getByLabel('Project explorer').getByLabel('pedestal.part').click();
   await expect(page.getByLabel('Partdown part').getByRole('status')).toContainText('Every size');
+});
+
+test('a generic unit builds its own housing and shaft, and follows an edited size', async ({ page }) => {
+  test.setTimeout(240_000);
+  const root = '../Aetheris/fixtures/Canonical/DeclaredParts/', variants = parts + 'pedestal.variants/';
+  const files = Object.fromEntries([['drives.firmasm', readFileSync(root + 'drive-units.firmasm', 'utf8')], ['parts/pedestal.part', readFileSync(parts + 'pedestal.part', 'utf8')],
+    ...readdirSync(variants).map(name => ['parts/pedestal.variants/' + name, readFileSync(variants + name, 'utf8')])].map(([name, text]) => [name, strToU8(text)]));
+  await page.goto('/local');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('banner').locator('input[type=file]').setInputFiles({ name: 'drives.helios.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(zipSync({ ...files, 'helios-workspace.json': strToU8(JSON.stringify({ schema: 'helios/workspace/1', root: 'drives.firmasm' })) })) });
+  await expect(page.locator('.viewport-caption')).toContainText('Compiled geometry', { timeout: 90_000 });
+  await page.getByRole('tab', { name: 'Source', exact: true }).click();
+  await replaceEditorSource(page, new TextDecoder().decode(files['drives.firmasm']).replace('DriveUnit<bore: 24mm>', 'DriveUnit<bore: 34mm>'));
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await expect(page.locator('.viewport-caption')).toContainText('Compiled geometry', { timeout: 60_000 });
+  await replaceEditorSource(page, new TextDecoder().decode(files['drives.firmasm']).replace('DriveUnit<bore: 24mm>', 'DriveUnit<bore: 26mm>'));
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await expect(page.getByText(/Pedestal<bore: 26mm, wall: 7mm> is not built yet/).first()).toBeVisible({ timeout: 60_000 });
 });
