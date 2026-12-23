@@ -86,3 +86,23 @@ test('a generic unit builds its own housing and shaft, and follows an edited siz
   await page.getByRole('button', { name: 'Build', exact: true }).click();
   await expect(page.getByText(/Pedestal<bore: 26mm, wall: 7mm> is not built yet/).first()).toBeVisible({ timeout: 60_000 });
 });
+
+test('one unit takes any housing, and its shaft follows the housing it is given', async ({ page }) => {
+  test.setTimeout(240_000);
+  const root = '../Aetheris/fixtures/Canonical/DeclaredParts/', variants = parts + 'pedestal.variants/', source = readFileSync(root + 'any-housing.firmasm', 'utf8');
+  const files = Object.fromEntries([['any.firmasm', source], ...['pedestal.part', 'pedestal.step', 'pedestal.faces.json'].map(name => ['parts/' + name, readFileSync(parts + name, 'utf8')]),
+    ...readdirSync(variants).map(name => ['parts/pedestal.variants/' + name, readFileSync(variants + name, 'utf8')])].map(([name, text]) => [name, strToU8(text)]));
+  await page.goto('/local');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('banner').locator('input[type=file]').setInputFiles({ name: 'any.helios.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(zipSync({ ...files, 'helios-workspace.json': strToU8(JSON.stringify({ schema: 'helios/workspace/1', root: 'any.firmasm' })) })) });
+  const caption = page.locator('.viewport-caption'), build = page.getByRole('button', { name: 'Build', exact: true });
+  await expect(caption).toContainText('Compiled geometry', { timeout: 90_000 });
+  await replaceEditorSource(page, source.replace('H: Bought', 'H: RoundHousing<bore: 31mm>'));
+  await expect(caption).toContainText('source changed');
+  await build.click();
+  await expect(caption).toContainText('Compiled geometry', { timeout: 60_000 });
+  await replaceEditorSource(page, source.replace('H: Bought', 'H: Shaft<D: 20mm>'));
+  await build.click();
+  await expect(page.getByText(/Shaft<D: 20mm> does not satisfy BearingHousing/).first()).toBeVisible({ timeout: 60_000 });
+});
