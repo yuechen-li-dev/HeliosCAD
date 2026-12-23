@@ -17,6 +17,8 @@ import type * as Monaco from 'monaco-editor';
 import EditorWorker from '../../node_modules/monaco-editor/esm/vs/editor/editor.worker.js?worker';
 import type { Diagnostic, ModelSession, SourceReference } from '@aetheris/cad';
 import type { CadRuntime } from '../sdk/CadRuntime';
+import { partdownTools } from '../platform/target';
+import { analyze as analyzePartdown, isPartdown } from '../partdown/partdown';
 import { diagnosticMarkers, FirmamentLanguageClient } from './FirmamentLanguageClient';
 
 const monaco = editorApi as unknown as typeof Monaco;
@@ -128,6 +130,7 @@ export const SourcePanel = forwardRef<SourcePanelHandle, Props>(function SourceP
   const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const documentId = useRef(0);
   if (documentId.current === 0) documentId.current = ++nextDocumentId;
+  const partdown = isPartdown(fileName ?? '');
   const client = useRef(runtime ? new FirmamentLanguageClient(runtime) : null);
   const lastCursor = useRef(-1);
   const sourceRef = useRef(source);
@@ -186,12 +189,26 @@ export const SourcePanel = forwardRef<SourcePanelHandle, Props>(function SourceP
   useEffect(() => { const document = editor.current?.getModel(); if (document) monaco.editor.setModelMarkers(document, 'aetheris', diagnosticMarkers(monaco, document, diagnostics, fileName)); }, [diagnostics, fileName]);
   useEffect(() => {
     if (!freshSnapshot || !client.current || !onLiveDiagnosticsRef.current) return;
+    if (partdown) {
+      const timer = partdownTools && setTimeout(() => onLiveDiagnosticsRef.current?.(analyzePartdown(source, fileName!)), 300);
+      return () => { if (timer) clearTimeout(timer); };
+    }
     let current = true;
     const timer = setTimeout(() => { void client.current?.analyze(source).then(result => {
       if (current && result) onLiveDiagnosticsRef.current?.(result.diagnostics);
     }); }, 300);
     return () => { current = false; clearTimeout(timer); };
   }, [source, fileName]);
+
+  // Partdown's highlighting and completion load with the first part that is opened.
+  const showPartdown = () => {
+    if (!partdownTools || !isPartdown(sourceState.current.fileName ?? '')) return;
+    void import('../partdown/editor').then(({ registerPartdown }) => {
+      registerPartdown(monaco);
+      const document = editor.current?.getModel();
+      if (document && isPartdown(document.uri.path)) monaco.editor.setModelLanguage(document, 'partdown');
+    });
+  };
 
   const focusAt = (reference?: SourceReference) => {
     setTab('source');
@@ -205,7 +222,7 @@ export const SourcePanel = forwardRef<SourcePanelHandle, Props>(function SourceP
   };
   const formatDocument = async () => {
     const instance = editor.current;
-    if (!instance || disabled) return;
+    if (!instance || disabled || isPartdown(sourceState.current.fileName ?? '')) return;
     setTab('source');
     await instance.getAction('editor.action.formatDocument')?.run();
     instance.focus();
@@ -239,7 +256,8 @@ export const SourcePanel = forwardRef<SourcePanelHandle, Props>(function SourceP
   }), [onInsert, disabled]);
   const onMount: OnMount = instance => {
     editor.current = instance;
-    instance.onDidChangeModel(() => { syncSourceFromProps(); reportHistory(); });
+    instance.onDidChangeModel(() => { syncSourceFromProps(); reportHistory(); showPartdown(); });
+    showPartdown();
     instance.onDidChangeModelContent(event => {
       const document = instance.getModel(), value = document?.getValue();
       if (!syncingSource.current && value !== undefined) publishEditorSource(value);
@@ -272,11 +290,11 @@ export const SourcePanel = forwardRef<SourcePanelHandle, Props>(function SourceP
       <button className={tab === 'source' ? 'active' : ''} onClick={() => setTab('source')}>{fileName} {dirty ? '●' : ''}</button>
       <button className={tab === 'diagnostics' ? 'active' : ''} onClick={() => setTab('diagnostics')}>Problems <span className={diagnostics.some(item => item.severity === 'error') ? 'badge error' : 'badge'}>{diagnostics.length}</span></button>
       <button className="word-wrap-toggle" aria-label="Toggle word wrap" aria-pressed={wordWrap} title="Word wrap · Alt+Z" onClick={() => { setTab('source'); setWordWrap(value => !value); }}>{wordWrap ? 'Wrap on' : 'Wrap'}</button>
-      <button title="Format document · Shift+Alt+F" aria-label="Format document" disabled={disabled || !runtime} onClick={() => void formatDocument()}>Format</button>
+      <button title="Format document · Shift+Alt+F" aria-label="Format document" disabled={disabled || !runtime || partdown} onClick={() => void formatDocument()}>Format</button>
       <button className="rebuild-inline" onClick={onRebuild} disabled={disabled}>↻ Rebuild</button>
     </div>
     <div className="code-editor" style={{ display: tab === 'source' ? undefined : 'none' }} aria-label="Firmament editor">
-      <Editor path={`/document-${documentId.current}/${fileName}`} language="firmament" theme={theme === 'apollonia' ? 'helios-apollonia' : 'helios-bronze-age'} defaultValue={source} onMount={onMount}
+      <Editor path={`/document-${documentId.current}/${fileName}`} language={partdown ? 'plaintext' : 'firmament'} theme={theme === 'apollonia' ? 'helios-apollonia' : 'helios-bronze-age'} defaultValue={source} onMount={onMount}
         options={{ fontFamily: '"Inter Variable", Inter, sans-serif', fontSize: 14, fontWeight: '400', fontLigatures: '"cv05", "cv08"', lineNumbers: 'on', minimap: { enabled: false }, automaticLayout: true, readOnly: false, wordWrap: wordWrap ? 'on' : 'off', wrappingStrategy: 'advanced', scrollbar: { vertical: 'visible', verticalScrollbarSize: 14, horizontalScrollbarSize: 10, useShadows: false }, tabSize: 2, insertSpaces: true, detectIndentation: false, scrollBeyondLastLine: false, quickSuggestions: { other: true, comments: false, strings: false }, suggestOnTriggerCharacters: true, wordBasedSuggestions: 'off', snippetSuggestions: 'top', 'semanticHighlighting.enabled': true }} />
     </div>
     {tab === 'diagnostics' && <div className="diagnostic-list">

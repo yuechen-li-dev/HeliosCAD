@@ -82,6 +82,14 @@ describe('runClaudeAuthor', () => {
     expect(prompts[0]).not.toContain('=== main.firmament ===');
   });
 
+  it('says what it cannot do with a Partdown part and leaves exported files out of the prompt', async () => {
+    const { sample, prompts } = fakeSample([{ text: 'Done.\nSTATUS: done' }]);
+    await runClaudeAuthor(sample, workspace({ 'main.firmament': 'Model M {}', 'p.part': 'partdown 2', 'p.step': 'ISO-SECRET', 'p.faces.json': '{"faces":1}' }), '', input('widen it'), new AbortController().signal, () => {}, () => {});
+    expect(prompts[0]).toContain('ShapeKit builds them and you cannot run it');
+    expect(prompts[0]).toContain('=== p.part ===');
+    expect(prompts[0]).toContain('- p.step (');
+    expect(prompts[0]).not.toContain('ISO-SECRET');
+  });
   it('reports a refused call in the viewer’s terms', async () => {
     const sample = vi.fn(async () => { throw { code: 'rate_limited', message: 'limit' }; }) as unknown as Sample;
     await expect(runClaudeAuthor(sample, workspace(), '', input('Go'), new AbortController().signal, () => {}, () => {}))

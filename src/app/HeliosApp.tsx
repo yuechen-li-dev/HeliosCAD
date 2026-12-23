@@ -52,7 +52,7 @@ import type { ExportFormat, PmiOffsets } from '@aetheris/cad';
 import { drawingCoverage, drawingSummary } from '../sdk/drawingCoverage';
 import { ExportPicker } from './ExportPicker';
 import { useLocalDraft } from './useLocalDraft';
-import { checkImportSize, importedProject, isStep, readDesign, packProject, sourceFiles, stepTextSha256 } from './localProject';
+import { checkImportSize, designFiles, importedProject, isStep, readDesign, readFiles, packProject, sourceFiles, stepTextSha256 } from './localProject';
 import { registerRecoverableSource } from './crashRecovery';
 import { LabelPanel, type LabelOffer } from '../label/LabelPanel';
 import { actionOperations, labelActions } from '../label/actions';
@@ -69,7 +69,9 @@ import type { PlacementActions, PlacementGuide } from '../viewport/featurePlacem
 import { navigate } from '../navigation';
 import { generatedSetup, presetFor, type Preset } from '../cam/presets';
 import { saveFile } from '../platform/saveFile';
-import { artifactBuild, buildStamp, claudeEdition } from '../platform/target';
+import { artifactBuild, buildStamp, claudeEdition, partdownTools } from '../platform/target';
+import { addFiles, isPartdown } from '../partdown/partdown';
+import { PartdownPanel } from '../partdown/PartdownPanel';
 
 const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ default: m.LearnCenter })));
 const FeaWorkspace = lazy(() => import('../fea/FeaWorkspace'));
@@ -156,6 +158,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const [lastTiming, setLastTiming] = useState<{ label: string; milliseconds: number } | null>(null);
   const [phaseTiming, setPhaseTiming] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const addInput = useRef<HTMLInputElement>(null);
   const stepImport = useRef<AbortController | null>(null);
   const [importingStep, setImportingStep] = useState(false);
   useEffect(() => () => stepImport.current?.abort(), []);
@@ -525,6 +528,8 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   // A locally opened design may start in Source with the action bar hidden.
   // Discover template controls there too, without switching views on the author.
   useEffect(() => {
+    // ShapeKit owns a Partdown part; the Firmament compiler has nothing to say about its source.
+    if (isPartdown(sourceName)) { setOutline(null); setOutlineError(null); return; }
     let current = true;
     const timer = setTimeout(() => {
       void runtime.outline(source, sourceName, String(sourceRevision))
@@ -1208,7 +1213,27 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     if (busy === 'Checking label') return;
     if (name === sourceName) { sourcePanel.current?.focusAt(); return; }
     setSource(projectDocuments.current[name]); setSourceName(name);
+    if (isPartdown(name)) setEditorMode('source');
     setLiveDiagnostics([]);
+  };
+  const addToProject = async (files: File[]) => {
+    if (!files.length || !canLeaveGraphFields() || busy || buildStarted !== null || pendingAuthoring) return;
+    try {
+      if (project) throw new Error('Cloud projects store one source document. Open this design from the local workspace to add files to it.');
+      const root = projectRoot.current ?? sourceName;
+      const chosen = Object.fromEntries(Object.entries(await readFiles(files)).map(([name, text]) => [name, isStep(name) ? text : editorSource(text)]));
+      const next = addFiles(root, { ...projectDocuments.current, [sourceName]: source }, chosen);
+      projectRoot.current = root; projectDocuments.current = next.documents;
+      setProjectFileNames(sourceFiles(next.documents));
+      const shown = next.declared.length ? root : sourceName;
+      if (next.declared.length) setEditorMode('source');
+      editSource(next.documents[shown], shown);
+      setDirtyFiles(dirty => new Set([...dirty, ...sourceFiles(next.documents).filter(name => next.added.includes(name) || next.replaced.includes(name))]));
+      for (const [verb, names] of [['Added', next.added], ['Replaced', next.replaced]] as const) if (names.length) pushOutput(`${verb} ${names.join(', ')}.`);
+      if (next.declared.length) pushOutput(`Declared ${next.declared.join(', ')} in ${root}. Name the faces you need there, then place it with <Part Name = ${next.declared[0]}>.`);
+      else if (next.added.some(isStep)) pushOutput(`${root} is a part. Use the STEP file from a .firmasm assembly with Declare, or from here with InlineStep.`);
+      await submitBuild(next.documents[root], root);
+    } catch (error) { setDiagnostics([toDiagnostic(error, 'HELIOS-ADD')]); }
   };
   const navigateSource = (reference: import('@aetheris/cad').SourceReference) => {
     if (!canLeaveGraphFields()) return;
@@ -1379,7 +1404,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <button className="palette-trigger" disabled={documentControlsBlocked} title={documentControlsHint} onClick={() => setPaletteOpen(true)}>⌕ <span>Command palette</span><kbd>Ctrl+Shift+P</kbd></button>
       </div>
       <div className="top-actions"><button title="Tutorials and Firmament reference · F1" onClick={() => setLearnPage('helios/learning.md')}>Learn</button><button title="Show or hide the modeling commands under the viewport · Ctrl+Shift+B" aria-label="Toggle modeling commands" aria-pressed={shellLayout.actionBarOpen} onClick={() => shellLayout.setActionBarOpen(open => !open)}>▤</button><button title="Toggle utility dock" aria-label="Toggle utility dock" aria-pressed={shellLayout.utilityOpen} onClick={() => shellLayout.setUtilityOpen(value => !value)}>▥</button><select aria-label="Theme" value={theme} onChange={event => setTheme(event.target.value as ThemeName)}><option value="bronze-age">Bronze Age</option><option value="apollonia">Apollonia</option></select></div>
-      <input ref={fileInput} hidden type="file" multiple accept=".firmament,.firmasm,.step,.stp,.zip" onChange={async event => {
+      <input ref={fileInput} hidden type="file" multiple accept={designFiles} onChange={async event => {
         const files = Array.from(event.target.files ?? []); if (!files.length) return;
         event.target.value = '';
         if (stepImport.current) return;
@@ -1422,6 +1447,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         }
       }} />
     </header>
+      <input ref={addInput} hidden type="file" multiple aria-label="Add files to the project" accept={designFiles} onChange={event => {
+        const files = Array.from(event.target.files ?? []); event.target.value = ''; void addToProject(files);
+      }} />
     {project && <div className="cloud-project-bar"><button onClick={() => { if (saveState === 'Saved' || confirm('Leave this project with unsaved source?')) onBack?.(); }}>← Discover</button><strong>{project.name}</strong><span className="cloud-save-state" role="status">{saveState}</span><div className="cloud-editor-actions"><button className="cloud-save" onClick={() => void save()}>Save</button>{onPublish && <button onClick={() => { setPublishState(''); setPublishOpen(true); }}>Publish</button>}<button onClick={() => downloadText(source, sourceName)}>Download source</button>{onSignOut && <button onClick={() => { if (saveState === 'Saved' || confirm('Sign out with unsaved source?')) onSignOut(); }}>Sign out</button>}</div></div>}
     <main className={`workspace ${shellLayout.utilityOpen ? '' : 'utility-collapsed'} ${shellLayout.bottomOpen ? '' : 'bottom-collapsed'}`} ref={shellLayout.ref}>
         <div className="editor-pane" style={shellLayout.place('editor')}>
@@ -1429,9 +1457,9 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           {templates.length > 0 && <button role="tab" aria-selected={dimensionsOpen} className={dimensionsOpen ? 'active' : ''}
             disabled={!!pendingAuthoring || pendingGraphFields && !dimensionsOpen}
             onClick={() => { setPreferDimensions(true); setEditorMode('graph'); }}>Dimensions</button>}
-          <button role="tab" disabled={!!pendingAuthoring && editorMode !== 'graph' || dimensionsOpen && pendingGraphFields} title={pendingAuthoring && editorMode !== 'graph' ? 'Apply or cancel the current preview first' : undefined} aria-selected={editorMode === 'graph' && !dimensionsOpen} className={editorMode === 'graph' && !dimensionsOpen ? 'active' : ''} onClick={() => { setPreferDimensions(false); setEditorMode('graph'); }}>Graph</button>
+          <button role="tab" disabled={isPartdown(sourceName) || !!pendingAuthoring && editorMode !== 'graph' || dimensionsOpen && pendingGraphFields} title={isPartdown(sourceName) ? 'A Partdown part has no Firmament graph. Open the project root.' : pendingAuthoring && editorMode !== 'graph' ? 'Apply or cancel the current preview first' : undefined} aria-selected={editorMode === 'graph' && !dimensionsOpen} className={editorMode === 'graph' && !dimensionsOpen ? 'active' : ''} onClick={() => { setPreferDimensions(false); setEditorMode('graph'); }}>Graph</button>
           <button role="tab" disabled={!!pendingAuthoring || pendingGraphFields} title={pendingGraphFields ? 'Apply or discard graph field edits first' : undefined} aria-selected={editorMode === 'source'} className={editorMode === 'source' ? 'active' : ''} onClick={() => setEditorMode('source')}>Source</button>
-          <button role="tab" disabled={!!pendingAuthoring || pendingGraphFields} title={pendingGraphFields ? 'Apply or discard graph field edits first' : 'Annotate the part: datums, sizes, tolerances'} aria-selected={editorMode === 'label'} className={editorMode === 'label' ? 'active' : ''} onClick={() => setEditorMode('label')}>Label</button>
+          <button role="tab" disabled={isPartdown(sourceName) || !!pendingAuthoring || pendingGraphFields} title={isPartdown(sourceName) ? 'Annotate this part from the project root.' : pendingGraphFields ? 'Apply or discard graph field edits first' : 'Annotate the part: datums, sizes, tolerances'} aria-selected={editorMode === 'label'} className={editorMode === 'label' ? 'active' : ''} onClick={() => setEditorMode('label')}>Label</button>
         </div></div>
         {dimensionsOpen && <TemplateDimensions key={sourceName + ':' + sourceRevision} groups={templates}
           runtime={runtime} source={source} name={sourceName} root={projectRoot.current ?? sourceName}
@@ -1466,6 +1494,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           onSelectTargets={selectors => selectBySelectors(selectors)} />}
         <div className="source-host" hidden={editorMode !== 'source'}>
         <SourcePanel ref={sourcePanel} sourceRevision={sourceRevision} onNavigateSource={navigateSource} onHistoryState={setHistoryState} onHistoryApplied={value => { setGraphEdit(null); void submitBuild(value, sourceName, sourceRevisionRef.current); }} disabled={!!busy} fileName={sourceName} dirty={dirtyFiles.has(sourceName)} source={source} diagnostics={shownDiagnostics.filter(item => !item.source || item.source.source === sourceName)} runtime={runtime} model={model} selectedSelector={selectedSelection?.selector} theme={theme} onSourceChange={value => editSource(value)} onCursorChange={onSourceCursor} onRebuild={() => void rebuildSource()} onLiveDiagnostics={setLiveDiagnostics} onLanguageError={error => { setDiagnostics([toDiagnostic(error, 'FIRMAMENT-FORMAT')]); pushOutput(`Format refused · ${error instanceof Error ? error.message : String(error)}`); }} onDiagnosticClick={diagnostic => { if (diagnostic.source) setSelectedEntityId(null); }} />
+        {partdownTools && isPartdown(sourceName) && <PartdownPanel file={sourceName} source={source} documents={projectDocuments.current} disabled={!!busy || buildStarted !== null} onChange={value => editSource(value)} onAdd={() => addInput.current?.click()} />}
         </div>
         </div>
         <ResizeHandle axis="horizontal" label="Resize source and viewport" value={shellLayout.editorPercent} onResize={shellLayout.resizeEditor} style={shellLayout.splitter} />
@@ -1539,7 +1568,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
         <div className="utility-content">
           {matchKind(utilityTab, {
             tutorial: () => <TutorialPanel lessonId={projectRoot.current === initialWorkspace?.root ? initialWorkspace?.lessonId : undefined} buildCurrent={!!model && sourceRevision === displayRevision && buildStarted === null && !busy && !shownDiagnostics.some(d => d.severity === 'error')} onRead={setLearnPage} />,
-            files: () => <><ProjectExplorer projectName={workspaceTitle} fileName={sourceName} dirty={dirtyFiles.has(sourceName)} dirtyFiles={dirtyFiles} documents={projectFileNames.length ? projectFileNames : [sourceName]} cloud={!!project} onSelectFile={projectFileNames.length ? switchFile : undefined} onOpen={() => fileInput.current?.click()} onNew={() => loadSample('new')} onReveal={() => sourcePanel.current?.focusAt()} /><ModelTree tree={model?.tree ?? null} selectedId={selectedEntityId} onSelect={id => select(id)} /></>,
+            files: () => <><ProjectExplorer projectName={workspaceTitle} fileName={sourceName} dirty={dirtyFiles.has(sourceName)} dirtyFiles={dirtyFiles} documents={projectFileNames.length ? projectFileNames : [sourceName]} cloud={!!project} onSelectFile={projectFileNames.length ? switchFile : undefined} onOpen={() => fileInput.current?.click()} onAdd={project ? undefined : () => addInput.current?.click()} onNew={() => loadSample('new')} onReveal={() => sourcePanel.current?.focusAt()} /><ModelTree tree={model?.tree ?? null} selectedId={selectedEntityId} onSelect={id => select(id)} /></>,
             inspector: () => <><ModelTree tree={model?.tree ?? null} selectedId={selectedEntityId} onSelect={id => select(id)} /><Inspector model={model} schema={semanticSchema} projection={fieldProjection} projectionCurrent={source === model?.source} entityId={selectedEntityId} faceId={selectedFaceId} selection={patternSource && selectedSelection ? { ...selectedSelection, source: patternSource } : selectedSelection} diagnostics={diagnostics} onApply={applyProperty} onRewriteField={rewriteField} onGoToSource={navigateSource} onReferenceFace={referenceFace} onReferenceHoleWall={referenceHoleWall}
               annotationEditor={selectedSelection?.sourceAddressability === 'ImportedStable' && selectedSelection.selector ?
                 <p className="inspector-note">Annotate imported faces in the <button type="button" className="source-link" onClick={() => { if (canLeaveGraphFields()) setEditorMode('label'); }}>Label</button> tab.</p> : undefined} /></>,

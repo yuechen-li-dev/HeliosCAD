@@ -4,6 +4,7 @@ import { reviewZip, sha256, type ReviewManifest } from './engineeringEvidence';
 import { buildSummary, describeConstruct, outlineSummary, schemaIndex, measureHole } from './agentResults';
 
 import { editorSource } from '../source/editorSource';
+import { analyze as analyzePartdown, isFaceNames, isPartdown } from '../partdown/partdown';
 import { cloneProject, type ProjectSnapshot } from '../app/projectSnapshot';
 export interface AgentTurn { output: unknown[]; text: string; calls: { callId: string; name: string; arguments: string }[]; inputTokens: number; outputTokens: number }
 export interface AgentGateway {
@@ -58,6 +59,7 @@ export class AgentWorkspace {
     if (name === 'edit_file') {
       const key = path(), before = args.before, after = args.after;
       if (typeof before !== 'string' || typeof after !== 'string') throw new Error('before and after must be source strings.');
+      if (isFaceNames(key) || /\.ste?p$/i.test(key)) throw new Error(`${key} is an exported file. Only the tool that wrote it can change it.`);
       const current = this.project.documents[key];
       if (before === '') { if (current !== undefined) throw new Error('Empty before is only for a new document.'); }
       else if (current === undefined || !current.includes(before) || current.indexOf(before) !== current.lastIndexOf(before)) throw new Error('before must match exactly one source occurrence. Read the file again.');
@@ -66,6 +68,9 @@ export class AgentWorkspace {
       if (Object.values({ ...this.project.documents, [key]: next }).reduce((n, s) => n + s.length, 0) > 2_000_000) throw new Error('Candidate project exceeds the source budget.');
       this.project.documents[key] = next; ++this.version;
       this.reviewPackage = null; this.reviewManifest = null;
+      if (isPartdown(key)) return { path: key, status: 'candidate-edited', appliedToWorkingProject: false,
+        problems: analyzePartdown(next, key).slice(0, 10).map(d => ({ code: d.code, message: d.message, line: d.source?.line, column: d.source?.column })),
+        note: 'Only ShapeKit can export this part, and it is not available here. Until the person exports it again, a build refuses its old STEP file.' };
       // Catch a typo or an unsupported combination now rather than one build later. Geometry still needs build.
       const problems = key.endsWith('.firmament') ? await this.cad.language.analyze(next, { sourceName: key, sourceRevision: String(this.version) })
         .then(a => a.diagnostics.filter(d => d.severity === 'error').slice(0, 10).map(d => ({ code: d.code.split(': ')[0], message: d.message.replace(/^[\w-]+: /, ''),
@@ -75,6 +80,7 @@ export class AgentWorkspace {
     }
     if (name === 'outline') {
       const key = path(); if (!Object.hasOwn(this.project.documents, key)) throw new Error('Document not found.');
+      if (isPartdown(key)) throw new Error('A Partdown part has no Firmament outline. Use read_file.');
       const outline = await this.cad.language.outline(this.project.documents[key], { sourceName: key, sourceRevision: String(this.version), projectRoot: this.project.root, projectDocuments: this.project.documents });
       return outlineSummary(outline, this.project.documents[key]);
     }

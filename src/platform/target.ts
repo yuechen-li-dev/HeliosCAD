@@ -10,5 +10,7 @@ export const sitesBuild = import.meta.env.VITE_HELIOS_TARGET === 'sites';
  * own Claude (no key, no server) and each viewer's checkpoints are kept with the artifact.
  */
 export const claudeEdition = artifactBuild && import.meta.env.VITE_HELIOS_EDITION === 'claude';
+/** Editor support for Partdown parts. ShapeKit runs where Claude does, so only the Claude edition offers it. */
+export const partdownTools = claudeEdition || import.meta.env.DEV;
 /** What this build was made from, shown in the Claude edition: `Aetheris <sha> · Helios <sha> · <date>`. */
 export const buildStamp: string = import.meta.env.VITE_HELIOS_BUILD_STAMP ?? '';

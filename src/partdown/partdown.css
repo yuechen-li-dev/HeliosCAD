@@ -1,0 +1,9 @@
+.partdown-panel { padding: 8px 12px; border-top: 1px solid var(--border); background: var(--panel-bg); font-size: var(--type-ui); max-height: 40%; overflow: auto; flex: none; }
+.partdown-panel p { margin: 0 0 8px; color: var(--text-secondary); }
+.partdown-panel p[data-state="changed"], .partdown-panel p[data-state="unbuilt"] { color: var(--text-primary); }
+.partdown-panel code { overflow-wrap: anywhere; }
+.partdown-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 14px; }
+.partdown-params label { display: grid; gap: 2px; }
+.partdown-params input { width: 100%; }
+.partdown-params input[aria-invalid="true"] { border-color: var(--error); }
+.partdown-params small { color: var(--text-secondary); min-height: 1.2em; }

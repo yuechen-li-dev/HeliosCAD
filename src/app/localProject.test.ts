@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { importedProject, packProject, sourceFiles, stepTextSha256, unpackProject } from './localProject';
+import { importedProject, packProject, readDesign, sourceFiles, stepTextSha256, unpackProject } from './localProject';
 
 describe('imported part workspace', () => {
   it('roundtrips source and original STEP text independently, including line endings', () => {
@@ -22,5 +22,14 @@ describe('imported part workspace', () => {
   });
   it('rejects paths that could inject source or escape a workspace', () => {
     for (const name of ['../part.step', 'C:/part.step', 'part".step', '/part.step']) expect(() => importedProject(name, '', 'a'.repeat(64))).toThrow('Invalid workspace path');
+  });
+  it('opens an exported Partdown part as an assembly that declares it, and says what a lone source needs', async () => {
+    const file = (name: string, text = '') => new File([text], name);
+    const opened = await readDesign([file('pedestal.part', 'partdown 2'), file('pedestal.step', 'ISO'), file('pedestal.faces.json', '{}')]);
+    expect(opened.root).toBe('pedestal.firmasm');
+    expect(sourceFiles(opened.documents)).toEqual(['pedestal.part', 'pedestal.firmasm']);
+    expect(unpackProject(packProject(opened))).toEqual(opened);
+    await expect(readDesign([file('pedestal.part')])).rejects.toThrow('Export it with aetheris-partdown');
+    await expect(readDesign([file('notes.txt')])).rejects.toThrow('Open Firmament source');
   });
 });

@@ -36,6 +36,13 @@ describe('agent compiler workspace', () => {
     expect(workspace.reviewManifest).toBeNull();
     expect(exported).toEqual(project());
   });
+  it('edits a Partdown source without the compiler and never an exported file', async () => {
+    const cad = compiler(), workspace = new AgentWorkspace({ root: 'part.firmament', documents: { ...project().documents, 'p.part': 'partdown 2\npart "P" {\n  param d: length = 30 in 20..36 "Bore"\n}\n', 'p.faces.json': '{}', 'p.step': 'ISO' } }, cad as unknown as Aetheris);
+    expect(await workspace.execute('edit_file', { path: 'p.part', before: '= 30', after: '= 40' })).toMatchObject({ problems: [{ code: 'partdown-range', line: 3 }], note: expect.stringContaining('ShapeKit') });
+    expect(cad.language.analyze).not.toHaveBeenCalled();
+    for (const path of ['p.faces.json', 'p.step']) await expect(workspace.execute('edit_file', { path, before: '', after: 'x' })).rejects.toThrow('exported file');
+    await expect(workspace.execute('outline', { path: 'p.part' })).rejects.toThrow('read_file');
+  });
   it('measures only unique, verified holes of the current build without ray picks', async () => {
     const cad = compiler(), workspace = new AgentWorkspace(project(), cad as unknown as Aetheris);
     const feature = { id: 'hole:p.a', name: 'a', holePlacement: {}, holeMeasurement: { diameterMm: 6.123456 } };

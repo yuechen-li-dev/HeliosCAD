@@ -1,3 +1,4 @@
+import { isFaceNames, isPartdown } from '../partdown/partdown';
 import { executeAgentTool, type AgentGateway, type AgentWorkspace } from './agentWorkspace';
 import { isSampleError, type Sample, type SampleTool } from '../platform/claude';
 
@@ -85,12 +86,20 @@ export function readStatus(text: string): { done: boolean; body: string } {
   return { done, body: [...lines.slice(0, at), ...lines.slice(at + 1)].join('\n').trim() };
 }
 
+const partdownNote = `This project has Partdown parts (.part). ShapeKit builds them and you cannot run it.
+- Firmament uses such a part through Declare, from its exported STEP file and .faces.json. Edit Declare, Require and the assembly freely.
+- You may edit a .part when the person asks for a change to that part. Then say plainly that it is not built: they have to export it again with aetheris-partdown and add the new files.
+- A build that reports firmament-declare-source-changed or firmament-declare-param-stale after such an edit is expected. Do not work around it, and end with STATUS: done.`;
+
 function projectText(workspace: AgentWorkspace) {
-  const documents = Object.entries(workspace.project.documents);
+  const all = Object.entries(workspace.project.documents), exported = (path: string) => isFaceNames(path) || /\.ste?p$/i.test(path);
+  const note = all.some(([path]) => isPartdown(path)) ? partdownNote + '\n\n' : '';
+  const text = (body: string) => note + body;
+  const documents = all.filter(([path]) => !exported(path));
   const total = documents.reduce((n, [, source]) => n + source.length, 0);
-  const listing = documents.map(([path, source]) => `- ${path} (${source.length} characters)${path === workspace.project.root ? ' — root' : ''}`).join('\n');
-  if (total > inlineBudget) return `Documents (too large to show; use read_file):\n${listing}`;
-  return `Documents:\n${listing}\n\n` + documents.map(([path, source]) => `=== ${path} ===\n${source}`).join('\n\n');
+  const listing = all.map(([path, source]) => `- ${path} (${source.length} characters)${path === workspace.project.root ? ' — root' : ''}`).join('\n');
+  if (total > inlineBudget) return text(`Documents (too large to show; use read_file):\n${listing}`);
+  return text(`Documents:\n${listing}\n\n` + documents.map(([path, source]) => `=== ${path} ===\n${source}`).join('\n\n'));
 }
 
 /** What Claude is told the viewer can do about a failed call, in the viewer's terms. */

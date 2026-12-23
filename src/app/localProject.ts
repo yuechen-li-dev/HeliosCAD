@@ -1,11 +1,15 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { ProjectSnapshot } from './projectSnapshot';
+import { isFaceNames, isPartdown, partProject, partStem } from '../partdown/partdown';
 
 export const isStep = (name: string) => /\.(step|stp)$/i.test(name);
 export const localDocumentLimit = 32 * 1024 * 1024;
 export const localWorkspaceLimit = 64 * 1024 * 1024;
 export const localFileLimit = (name: string) => isStep(name) ? localWorkspaceLimit : localDocumentLimit;
-export const sourceFiles = (documents: Record<string, string>) => Object.keys(documents).filter(name => !isStep(name));
+export const sourceFiles = (documents: Record<string, string>) => Object.keys(documents).filter(name => !isStep(name) && !isFaceNames(name));
+const accepted = (name: string) => /\.(firmament|firmasm|step|stp)$/i.test(name) || isPartdown(name) || isFaceNames(name);
+/** For a file input. */
+export const designFiles = '.firmament,.firmasm,.step,.stp,.part,.part.txt,.txt,.json,.zip';
 const path = (name: string) => {
   if (!name || /[\\:#?"\x00-\x1f]/.test(name) || name.startsWith('/') || name.split('/').some(p => p === '..' || p === '')) throw new Error(`Invalid workspace path: ${name}`);
   return name;
@@ -50,7 +54,7 @@ export function unpackProject(bytes: Uint8Array): ProjectSnapshot {
   const manifest = JSON.parse(strFromU8(entries['helios-workspace.json'] ?? new Uint8Array()));
   if (manifest.schema !== 'helios/workspace/1') throw new Error('Unsupported Helios workspace.');
   const documents = Object.fromEntries(Object.entries(entries).filter(([name]) => name !== 'helios-workspace.json').map(([name, data]) => {
-    if (!/\.(firmament|firmasm|step|stp)$/i.test(name)) throw new Error(`Unsupported workspace file: ${name}`);
+    if (!accepted(name)) throw new Error(`Unsupported workspace file: ${name}`);
     return [path(name), strFromU8(data)];
   }));
   if (!/\.(firmament|firmasm)$/i.test(manifest.root) || !(manifest.root in documents)) throw new Error('Workspace root is missing.');
@@ -62,14 +66,26 @@ export function checkImportSize(files: File[]) {
     throw new Error('Local import supports STEP files and workspaces up to 64 MiB, with a 32 MiB limit for other individual files.');
 }
 
+/** Files chosen together, by name. */
+export async function readFiles(files: File[]): Promise<Record<string, string>> {
+  checkImportSize(files);
+  if (files.some(file => !accepted(file.name))) throw new Error('Open Firmament source, STEP, or a .helios.zip workspace.');
+  const entries = await Promise.all(files.map(async file => [path(file.name), await file.text()] as const));
+  if (new Set(entries.map(([name]) => name)).size !== entries.length) throw new Error('Choose unique project-relative names.');
+  return Object.fromEntries(entries);
+}
 /** The gallery and editor accept the same portable design files. */
 export async function readDesign(files: File[]): Promise<ProjectSnapshot> {
   checkImportSize(files);
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) return unpackProject(new Uint8Array(await files[0].arrayBuffer()));
-  if (files.some(file => !/\.(firmament|firmasm|step|stp)$/i.test(file.name))) throw new Error('Open Firmament source, STEP, or a .helios.zip workspace.');
-  const entries = await Promise.all(files.map(async file => [file.name, await file.text()] as const));
-  if (new Set(entries.map(([name]) => name)).size !== entries.length) throw new Error('Choose unique project-relative names.');
+  const documents = await readFiles(files), entries = Object.entries(documents);
   const root = entries.find(([name]) => /\.firmasm$/i.test(name)) ?? entries.find(([name]) => /\.firmament$/i.test(name));
+  if (!root) {
+    // A part another tool built, with the names of its faces, opens as an assembly that declares and shows it.
+    const steps = entries.filter(([name]) => isStep(name)).map(([name]) => name), part = entries.find(([name]) => isPartdown(name))?.[0];
+    if (steps.length === 1 && entries.every(([name]) => partStem(name) === partStem(steps[0]))) return partProject(steps[0], documents);
+    if (part && !steps.length) throw new Error(`${part} is source for ShapeKit, which Helios does not contain. Export it with aetheris-partdown, then open it together with ${partStem(part)}.step and ${partStem(part)}.faces.json.`);
+  }
   if (!root) throw new Error('Choose one STEP part, or a Firmament root with its STEP assets.');
-  return { root: root[0], documents: Object.fromEntries(entries) };
+  return { root: root[0], documents };
 }

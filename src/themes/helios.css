@@ -122,7 +122,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .tree-row { height: 28px; display: flex; align-items: center; gap: 5px; border-left: 2px solid transparent; cursor: default; white-space: nowrap; }.tree-row:hover { background: var(--panel-elevated); }.tree-row.selected { background: color-mix(in srgb, var(--selection) 15%, transparent); border-left-color: var(--selection); }.disclosure { width: 15px; padding: 0; background: transparent; color: var(--text-secondary); }.kind-icon { width: 17px; color: var(--text-secondary); text-align: center; }.kind-hole { color: var(--accent); }.tree-name { overflow: hidden; text-overflow: ellipsis; }.tree-kind { margin-left: auto; color: var(--text-secondary); font-size: var(--type-caption); padding-right: 8px; }
 .empty-state { padding: 24px 16px; color: var(--text-secondary); line-height: 1.6; text-align: center; }.empty-state.compact { padding: 11px 14px; text-align: left; }
 .editor-pane { display: grid; grid-template-rows: 34px minmax(0, 1fr); border-right: 1px solid var(--border); background: var(--viewport-bg); }
-.editor-pane > .source-host { min-height: 0; display: grid; }
+.editor-pane > .source-host { min-height: 0; display: flex; flex-direction: column; }
+.editor-pane > .source-host > .source-panel { flex: 1; }
 .editor-pane > .source-host[hidden] { display: none; }
 .editor-pane .source-panel { border-top: 0; min-height: 0; }
 .viewport-pane { overflow: hidden; background: var(--viewport-bg); }
