@@ -20,10 +20,10 @@ export function PartdownPanel({ file, source, documents, disabled, onChange, onA
   }, [file, source, documents]);
   const params = useMemo(() => outline(source).params, [source]);
   return <section className="partdown-panel" aria-label="Partdown part">
-    {build && <p role="status" data-state={build.state}>{text[build.state]}</p>}
+    {build && <p role="status" data-state={build.state}>{build.family && build.state === 'current' ? 'Every size in the project was exported from this source.' : text[build.state]}</p>}
     {build && build.state !== 'current' && <p>
-      ShapeKit builds this part, and Helios does not contain it. Ask Claude to run <code>aetheris-partdown export {file}</code> with its ShapeKit, then{' '}
-      <button type="button" disabled={disabled} onClick={onAdd}>add the two files</button> it writes.
+      ShapeKit builds this part, and Helios does not contain it. Ask Claude to run <code>aetheris-partdown {build.family ? 'build' : `export ${file}`}</code>{build.family && ' on the project'} with its ShapeKit, then{' '}
+      <button type="button" disabled={disabled} onClick={onAdd}>add the files</button> it writes.
     </p>}
     {params.length > 0 && <div className="partdown-params">{params.map(param => {
       const built = build?.faceNames?.parameters[param.name]?.value;

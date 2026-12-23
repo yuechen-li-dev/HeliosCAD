@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const parts = '../Aetheris/fixtures/Canonical/DeclaredParts/parts/';
 const file = (name: string, text = readFileSync(parts + name, 'utf8')) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
@@ -49,4 +49,19 @@ test('an exported part opens on its own, already declared', async ({ page }) => 
   await expect(page.locator('.viewport-caption')).toContainText('Compiled geometry', { timeout: 90_000 });
   await page.getByRole('tab', { name: 'Source' }).click();
   await expect(page.getByLabel('Firmament editor')).toContainText('Param bore_d');
+});
+
+test('the sizes of a part family are asked for, added and checked', async ({ page }) => {
+  test.setTimeout(180_000);
+  const root = '../Aetheris/fixtures/Canonical/DeclaredParts/', variants = parts + 'pedestal.variants/';
+  await page.goto('/local');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('banner').locator('input[type=file]').setInputFiles([
+    { name: 'family.firmasm', mimeType: 'text/plain', buffer: Buffer.from(readFileSync(root + 'pedestal-family.firmasm', 'utf8').replace('Step("parts/pedestal")', 'Step("pedestal")')) }, file('pedestal.part')]);
+  await expect(page.getByText(/Pedestal<bore: 34mm, wall: 7mm> is not built yet/).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByLabel('Add files to the project').setInputFiles(readdirSync(variants).map(name => ({ name, mimeType: 'text/plain', buffer: readFileSync(variants + name) })));
+  await expect(page.locator('.viewport-caption')).toContainText('Compiled geometry', { timeout: 60_000 });
+  await page.getByRole('tab', { name: 'Files' }).click();
+  await page.getByLabel('Project explorer').getByLabel('pedestal.part').click();
+  await expect(page.getByLabel('Partdown part').getByRole('status')).toContainText('Every size');
 });

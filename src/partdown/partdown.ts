@@ -163,13 +163,19 @@ export async function sourceSha256(text: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export type PartdownBuild = { state: 'current' | 'changed' | 'unbuilt'; step: string; names: string; faceNames: FaceNames | null };
+export type PartdownBuild = { state: 'current' | 'changed' | 'unbuilt'; family: boolean; step: string; names: string; faceNames: FaceNames | null };
 /** Whether the STEP and names files beside a part were built from the part as it is now. */
 export async function buildState(file: string, documents: Readonly<Record<string, string>>): Promise<PartdownBuild> {
   const stem = partStem(file), names = `${stem}.faces.json`, step = `${stem}.step`;
   const faceNames = readFaceNames(documents[names]);
-  if (!(step in documents) || !faceNames) return { state: 'unbuilt', step, names, faceNames };
-  return { state: faceNames.sourceSha256 === await sourceSha256(documents[file]) ? 'current' : 'changed', step, names, faceNames };
+  // A family has no STEP file of its own, only its members'.
+  const members = Object.keys(documents).filter(name => name.startsWith(`${stem}.variants/`) && isFaceNames(name)).map(name => readFaceNames(documents[name]));
+  if (!(step in documents) && members.length) {
+    const hash = await sourceSha256(documents[file]);
+    return { state: members.every(m => m?.sourceSha256 === hash) ? 'current' : 'changed', family: true, step, names, faceNames: null };
+  }
+  if (!(step in documents) || !faceNames) return { state: 'unbuilt', family: false, step, names, faceNames };
+  return { family: false, state: faceNames.sourceSha256 === await sourceSha256(documents[file]) ? 'current' : 'changed', step, names, faceNames };
 }
 
 const identifier = (name: string) => { const text = name.split('/').at(-1)!.replace(/\..*$/, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/^(?=\d)/, '_'); return text[0].toUpperCase() + text.slice(1); };
@@ -200,11 +206,14 @@ export function addFiles(root: string, documents: Readonly<Record<string, string
     const same = Object.keys(documents).filter(name => base(name) === file);
     if (same.length > 1) throw new Error(`The project has several files named ${file}: ${same.join(', ')}. Give the new one another name.`);
     const related = Object.keys(documents).find(name => partStem(name) !== name && base(partStem(name)) === partStem(file) && partStem(file) !== file);
-    const name = same[0] ?? (related ? folder(related) : folder(root)) + file;
+    // The members of a part family are named by their parameters and lie in a folder beside its source.
+    const member = /^[a-z_]\w*=-?[\d.]/.test(file), sources = member ? Object.keys({ ...documents, ...files }).filter(isPartdown) : [];
+    if (member && !same.length && sources.length !== 1) throw new Error(`Helios cannot tell which part ${file} belongs to. Open the project as a .helios.zip.`);
+    const name = same[0] ?? (member ? `${partStem(Object.keys(documents).find(n => base(n) === base(sources[0])) ?? folder(root) + sources[0])}.variants/` : related ? folder(related) : folder(root)) + file;
     (name in documents ? replaced : added).push(name);
     next[name] = text;
   }
-  if (/\.firmasm$/i.test(root)) for (const step of added.filter(name => /\.ste?p$/i.test(name))) {
+  if (/\.firmasm$/i.test(root)) for (const step of added.filter(name => /\.ste?p$/i.test(name) && !name.includes('.variants/'))) {
     const stem = partStem(step), locator = stem.startsWith(folder(root)) ? stem.slice(folder(root).length) : null;
     if (locator === null || next[root].includes(`"${locator}"`)) continue;
     const { name, text } = declaration(step, next, next[root], locator), eol = next[root].includes('\r\n') ? '\r\n' : '\n';

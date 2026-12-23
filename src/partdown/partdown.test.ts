@@ -56,6 +56,15 @@ describe('Partdown builds', () => {
     expect((await buildState('parts/pedestal.part', { ...documents, 'parts/pedestal.part': setParam(pedestal, 'bore_d', 32)! })).state).toBe('changed');
     expect((await buildState('parts/pedestal.part', { 'parts/pedestal.part': pedestal })).state).toBe('unbuilt');
   });
+  it('keeps the sizes of a family beside its source and knows when they are out of date', async () => {
+    const drive = { 'drive.firmasm': 'Assembly D {}', 'parts/pedestal.part': pedestal };
+    const next = addFiles('drive.firmasm', drive, { 'bore_d=24,boss_d=38.step': 'ISO', 'bore_d=24,boss_d=38.faces.json': await names(pedestal) });
+    expect(next.added).toEqual(['parts/pedestal.variants/bore_d=24,boss_d=38.step', 'parts/pedestal.variants/bore_d=24,boss_d=38.faces.json']);
+    expect(next.declared).toEqual([]);
+    expect(await buildState('parts/pedestal.part', next.documents)).toMatchObject({ state: 'current', family: true });
+    expect(await buildState('parts/pedestal.part', { ...next.documents, 'parts/pedestal.part': pedestal + ' ' })).toMatchObject({ state: 'changed', family: true });
+    expect(() => addFiles('drive.firmasm', { ...drive, 'other.part': '' }, { 'bore_d=24.step': '' })).toThrow('which part');
+  });
   it('declares a part with the values it was built with', async () => {
     const documents = { 'parts/bearing-pedestal.faces.json': await names(pedestal) };
     expect(declaration('parts/bearing-pedestal.step', documents)).toEqual({ name: 'Bearing_pedestal', text: 'Declare Bearing_pedestal {\n    from: Step("parts/bearing-pedestal")\n    Param bore_d: Length = 30mm\n}\n' });
