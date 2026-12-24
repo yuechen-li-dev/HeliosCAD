@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
-for (const [sample,stress,motion] of [['beam','3.5638','0.053931'],['plate','21.585','0.11538']] as const) {
-  test('FEA contours match native CLI · '+sample, async ({page},info)=>{
+for (const [sample,stress,motion] of [['beam','8.3034','0.062599'],['plate','21.585','0.11538']] as const) {
+  test('FEA contours show the solved peak and motion · '+sample, async ({page},info)=>{
     test.setTimeout(240_000);
     const errors:string[]=[];
     page.on('pageerror',e=>errors.push(e.message));

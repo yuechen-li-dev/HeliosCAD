@@ -10,7 +10,7 @@ function fixture(): FeaResult {
   return {
     analysis:'Pull', body:'Block', mode:'ProductionSolid', material:'Test',
     size:[20,10,2], grid:[2,1,1], openings:[], supports:[], loads:[], applied:[], reaction:[],
-    residualN:0, iterations:1, messages:[], displacement:displacement.reverse(),
+    residualN:0, iterations:1, messages:[], maximumDisplacement:0.6, study:null, peak:null, displacement:displacement.reverse(),
     stress:[[15,5,1,10],[5,5,1,30]]
   };
 }

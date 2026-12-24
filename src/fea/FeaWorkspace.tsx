@@ -71,7 +71,7 @@ export default function FeaWorkspace({ source, name, draft, onClose }:Props) {
   return <dialog ref={dialog} aria-label="FEA workspace" className="fea-shell" onCancel={e=>{ e.preventDefault(); onClose(); }}
     onKeyDown={e=>{ e.stopPropagation(); if ((e.ctrlKey||e.metaKey) && e.key==='Enter') { e.preventDefault(); void run(); } }}>
     <header><button onClick={onClose}>← Design</button><strong>FEA</strong> Linear elastic
-      <span role="status">{running ? 'Solving…' : result ? 'Solved · convergence unchecked' : issue ? 'Check study' : 'Setup'}</span>
+      <span role="status">{running ? 'Solving…' : result ? result.study ? result.study.status==='converged' ? 'Solved · peak converged' : 'Solved · peak unresolved' : 'Solved · convergence unchecked' : issue ? 'Check study' : 'Setup'}</span>
     </header>
     <aside>
       <label>Study<select value={study} disabled={running} onChange={e=>{select(e.target.value as Study);invalidate();}}>
@@ -84,12 +84,13 @@ export default function FeaWorkspace({ source, name, draft, onClose }:Props) {
         <p>{result.body} · {result.material}</p>
         <p>{result.size.map(fmt).join(' × ')} mm</p>
         <div className="fea-stats">
-          {!!result.stress.length && <div>Peak von Mises<strong>{peak(result.stress,s=>s[3])} MPa</strong></div>}
-          {!!result.displacement.length && <div>Max displacement<strong>{peak(result.displacement,d=>Math.hypot(...d.slice(3)))} mm</strong></div>}
+          {!!result.stress.length && <div>Peak von Mises<strong>{result.peak ? fmt(result.peak.mpa) : peak(result.stress,s=>s[3])} MPa</strong>{result.study?.error!=null && <small>estimated error {(100*result.study.error).toFixed(1)}%</small>}</div>}
+          {!!result.displacement.length && <div>Max displacement<strong>{fmt(result.maximumDisplacement)} mm</strong></div>}
         </div>
         <dl>
           <dt>Solver</dt><dd>{result.mode==='LayeredPlate' ? 'Layered · experimental' : 'Solid · cut cells'}</dd>
-          <dt>Base grid</dt><dd>{result.grid.join(' × ')}</dd>
+          {result.study && <><dt>Study</dt><dd>{result.study.cycles} grids, {result.study.unknowns.toLocaleString('en')} unknowns</dd></>}
+          <dt>{result.study ? 'Starting grid' : 'Base grid'}</dt><dd>{result.grid.join(' × ')}</dd>
           <dt>Iterations</dt><dd>{result.iterations}</dd>
           <dt>Supports</dt><dd>{result.supports.join(', ')}</dd>
           <dt>Loaded faces</dt><dd>{result.loads.join(', ') || '—'}</dd>
@@ -97,7 +98,10 @@ export default function FeaWorkspace({ source, name, draft, onClose }:Props) {
           <dt>Reaction XYZ</dt><dd>{vector(result.reaction)}</dd>
           <dt>Residual</dt><dd>{fmt(result.residualN)} N</dd>
         </dl>
-        <p>{result.mode==='LayeredPlate' ? 'Midplane motion and recovered face stress. Bore hoop stress is separate.' : 'Nodal motion and recovered cell stress.'} Single-grid screening. Refine before using local peaks.</p>
+        {result.study ? <>
+          {result.study.status!=='converged' && <p className="fea-warning">The peak is not settled. {result.study.stopReason} Run <code>aetheris fea</code> for a finer study.</p>}
+          {result.peak?.supportsMpa!=null && <p>Within {fmt(result.peak.clearance)} mm of a rigid restraint the stress reaches {fmt(result.peak.supportsMpa)} MPa. It has no finite value at the edge of a perfectly rigid support, so the peak leaves it out.</p>}
+        </> : <p>Midplane motion and recovered face stress. Bore hoop stress is separate. Single-grid screening. Refine before using local peaks.</p>}
         {result.messages.map(m=><p key={m} className="fea-warning">{m}</p>)}
       </section>}
       {issue && <p role="alert" className="fea-warning">{issue}</p>}
