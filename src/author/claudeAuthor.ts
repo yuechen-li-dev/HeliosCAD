@@ -89,6 +89,7 @@ export function readStatus(text: string): { done: boolean; body: string } {
 const partdownNote = `This project has Partdown parts (.part). ShapeKit builds them and you cannot run it.
 - Firmament uses such a part through Declare, from its exported STEP file and .faces.json. Edit Declare, Require and the assembly freely.
 - You may edit a .part when the person asks for a change to that part. Then say plainly that it is not built: they have to export it again with aetheris-partdown and add the new files.
+- Keep the version on the file's first line. In partdown 3 every size has its unit (40 mm, 15 deg), and a number without one is a count or a ratio. In partdown 2 a bare number is mm or degrees.
 - A build that reports firmament-declare-source-changed or firmament-declare-param-stale after such an edit is expected. Do not work around it, and end with STATUS: done.`;
 
 function projectText(workspace: AgentWorkspace) {

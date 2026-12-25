@@ -28,9 +28,9 @@ export function PartdownPanel({ file, source, documents, disabled, onChange, onA
     {params.length > 0 && <div className="partdown-params">{params.map(param => {
       const built = build?.faceNames?.parameters[param.name]?.value;
       return <label key={param.name} title={param.name}><span>{param.label || param.name}</span>
-        {param.value === null ? <output>{param.text}</output> : <Value key={`${param.name}:${param.text}`} text={param.text} min={param.min} max={param.max} disabled={disabled}
+        {param.value === null ? <output>{param.text}{param.unit && ` ${param.unit}`}</output> : <Value key={`${param.name}:${param.text}`} text={param.text} min={param.min} max={param.max} disabled={disabled}
           onCommit={value => { const next = setParam(source, param.name, value); if (next === null) return false; if (value !== param.value) onChange(next); return true; }} />}
-        <small>{param.min !== null && `${param.min} to ${param.max}`}{built !== undefined && param.value !== null && built !== param.value && ` · exported at ${built}`}</small>
+        <small>{param.min !== null ? `${param.min} to ${param.max}${param.unit && ` ${param.unit}`}` : param.unit}{built !== undefined && param.base !== null && built !== param.base && ` · exported at ${built}${param.unit && (param.kind === 'angle' ? ' deg' : ' mm')}`}</small>
       </label>;
     })}</div>}
   </section>;

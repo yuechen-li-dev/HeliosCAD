@@ -11,7 +11,8 @@ export const partStem = (name: string) => name.replace(/(\.part(\.txt)?|\.faces\
 export const isFaceNames = (name: string) => /\.faces\.json$/i.test(name);
 
 export interface PartdownName { name: string; kind: string; start: number }
-export interface PartdownParam extends PartdownName { text: string; value: number | null; min: number | null; max: number | null; label: string; valueStart: number }
+/** `value`, `min` and `max` are in the unit the part writes; `base` is the value in mm or degrees, as exported files record it. */
+export interface PartdownParam extends PartdownName { text: string; unit: string; value: number | null; base: number | null; min: number | null; max: number | null; label: string; valueStart: number }
 export interface PartdownOutline { title: string; params: PartdownParam[]; names: PartdownName[] }
 
 const directions = ['top', 'bottom', 'left', 'right', 'front', 'back'];
@@ -30,18 +31,34 @@ const builtIn = new Set(['size', 'world', 'ground']);
 function code(source: string) {
   return source.replace(/\/\/[^\r\n]*|"(?:[^"\\\r\n]|\\.)*"?/g, text => ' '.repeat(text.length));
 }
-const number = (text: string | undefined) => text !== undefined && /^-?\d+(?:\.\d+)?$/.test(text.trim()) ? Number(text) : null;
+const units: Record<string, [kind: string, scale: number]> = { mm: ['length', 1], cm: ['length', 10], m: ['length', 1000], inch: ['length', 25.4], in: ['length', 25.4], ft: ['length', 304.8],
+  deg: ['angle', 1], rad: ['angle', 180 / Math.PI] };
+const round = (value: number) => Number(value.toPrecision(12));
+/** A plain number with or without its unit: `30`, `30 mm`, `3/4 inch`, `1 1/8 inch`. Null for a formula. */
+function quantity(text: string | undefined) {
+  const match = /^(?:(-?\d+)[ \t]+(?=\d+\/))?(-?\d+(?:\.\d+)?)(?:\/(\d+))?(?:[ \t]*([A-Za-z]+))?$/.exec(text?.trim() ?? '');
+  if (!match) return null;
+  const [, whole, over, under, unit = ''] = match, part = Number(over) / Number(under ?? 1);
+  return { value: whole === undefined ? part : Number(whole) + (whole.startsWith('-') ? -part : part), unit };
+}
+/** Where a range begins. `in` is also a spelling of inch. */
+const range = String.raw`\bin\b(?=[ \t]+(?!in\b)\S)`;
+const paramLine = new RegExp(String.raw`^([ \t]*)param[ \t]+([a-z_]\w*)[ \t]*(?::[ \t]*(\w+)[ \t]*)?=([ \t]*)([^\r\n]*?)(?=[ \t]*(?:${range}|\r?$))(?:[ \t]*${range}[ \t]+([^\r\n]*?)\.\.([^\r\n]*?))?[ \t]*\r?$`, 'gm');
 
 export function outline(source: string): PartdownOutline {
   const text = code(source);
   const params: PartdownParam[] = [], names: PartdownName[] = [];
   const add = (match: RegExpMatchArray, name: string, kind: string) => names.push({ name, kind, start: match.index! + match[0].indexOf(name, match[1].length) });
-  for (const match of text.matchAll(/^([ \t]*)param[ \t]+([a-z_]\w*)[ \t]*:[ \t]*(\w+)[ \t]*=([ \t]*)([^\r\n]*?)(?=[ \t]*(?:\bin\b|\r?$))(?:[ \t]*\bin[ \t]+([^\r\n]*?)\.\.([^\r\n]*?))?[ \t]*\r?$/gm)) {
-    const [, indent, name, kind, gap, value, min, max] = match;
+  for (const match of text.matchAll(paramLine)) {
+    const [, indent, name, declared, gap, written, low, high] = match;
     const valueStart = match.index! + match[0].indexOf('=') + 1 + gap.length;
     const line = source.slice(match.index!, match.index! + match[0].length);
-    params.push({ name, kind, text: value, value: number(value), min: number(min), max: number(max), label: /"((?:[^"\\]|\\.)*)"/.exec(line)?.[1] ?? '',
-      start: match.index! + match[0].indexOf(name, indent.length + 5), valueStart });
+    const own = quantity(written), top = quantity(high), bottom = quantity(low), unit = own?.unit ?? '';
+    // A range may have another unit than the value, written once at its end.
+    const bound = (value: number, from: string) => from === unit ? value : units[from]?.[0] === units[unit]?.[0] && units[from] ? round(value * units[from][1] / units[unit][1]) : null;
+    params.push({ name, kind: declared ?? units[unit]?.[0] ?? '', text: written.slice(0, written.length - unit.length).trimEnd(), unit, value: own?.value ?? null,
+      base: own && round(own.value * (units[unit]?.[1] ?? 1)), min: bottom && bound(bottom.value, bottom.unit || top?.unit || ''), max: top && bound(top.value, top.unit),
+      label: /"((?:[^"\\]|\\.)*)"/.exec(line)?.[1] ?? '', start: match.index! + match[0].indexOf(name, indent.length + 5), valueStart });
   }
   for (const param of params) names.push({ name: param.name, kind: 'param', start: param.start });
   for (const match of text.matchAll(/^([ \t]*)(let|sketch|frame|use|datum|tolerance|joint|pose|fit|physics)[ \t]+([A-Za-z_]\w*)/gm))
@@ -59,8 +76,8 @@ export function analyze(source: string, file: string): Diagnostic[] {
     found.push({ severity: 'error', code, message, source: { source: file, start, length, line: before.split('\n').length, column: start - (before.lastIndexOf('\n') + 1) + 1 } } as Diagnostic);
   };
   const header = /^\s*partdown[ \t]+(\d+)\b/.exec(text);
-  if (!header) report('partdown-header', 'A Partdown file starts with "partdown 2".', 0, Math.min(1, source.length));
-  else if (header[1] !== '2') report('partdown-header', `Helios reads partdown 2, not partdown ${header[1]}.`, header.index, header[0].length);
+  if (!header) report('partdown-header', 'A Partdown file starts with "partdown 3".', 0, Math.min(1, source.length));
+  else if (header[1] !== '2' && header[1] !== '3') report('partdown-header', `Helios reads partdown 2 and 3, not partdown ${header[1]}.`, header.index, header[0].length);
 
   const open: { char: string; at: number }[] = [], pair: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
   for (let i = 0; i < text.length; i++) {
@@ -80,7 +97,7 @@ export function analyze(source: string, file: string): Diagnostic[] {
   const { params, names } = outline(source);
   for (const param of params)
     if (param.value !== null && (param.min !== null && param.value < param.min || param.max !== null && param.value > param.max))
-      report('partdown-range', `${param.name} is ${param.text}, outside its own range ${param.min}..${param.max}.`, param.valueStart, param.text.length);
+      report('partdown-range', `${param.name} is ${show(param)}, outside its own range ${param.min}..${param.max}${param.unit && ` ${param.unit}`}.`, param.valueStart, param.text.length);
   const defined = new Map<string, PartdownName>();
   // The shapes of two sketches may share a name; everything else has one meaning in the file.
   const shapes = sketchRanges(text);
@@ -129,10 +146,11 @@ export function complete(source: string, offset: number): PartdownSuggestion[] {
     .concat(keywords.map(label => ({ label, kind: 'keyword', detail: '' })));
 }
 
+const show = (param: PartdownParam) => param.text + (param.unit && ` ${param.unit}`);
 function describe(name: PartdownName, params: PartdownParam[]) {
   const param = params.find(p => p.name === name.name);
   if (!param) return name.kind;
-  return `${param.kind} = ${param.text}${param.min !== null ? ` in ${param.min}..${param.max}` : ''}${param.label ? ` · ${param.label}` : ''}`;
+  return `${param.kind && `${param.kind} = `}${show(param)}${param.min !== null ? ` in ${param.min}..${param.max}${param.unit && ` ${param.unit}`}` : ''}${param.label ? ` · ${param.label}` : ''}`;
 }
 /** The definition under an offset, for hover and go to definition. */
 export function lookup(source: string, offset: number): (PartdownName & { detail: string; from: number; to: number }) | null {
@@ -146,7 +164,7 @@ export function lookup(source: string, offset: number): (PartdownName & { detail
   return null;
 }
 
-/** The source with one parameter's plain number changed, or null when it is a formula or leaves its range. */
+/** The source with one parameter's plain number changed, in the unit it is written in, or null when it is a formula or leaves its range. */
 export function setParam(source: string, name: string, value: number): string | null {
   const param = outline(source).params.find(p => p.name === name);
   if (!param || param.value === null || !Number.isFinite(value) || param.min !== null && value < param.min || param.max !== null && value > param.max) return null;

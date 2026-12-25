@@ -30,6 +30,26 @@ describe('Partdown source', () => {
     expect(found.code).toBe(code);
     expect(source.slice(found.source!.start, found.source!.start + found.source!.length)).toBe(at);
   });
+  describe('version 3', () => {
+    const migrated = readFileSync('src/partdown/pedestal-v3.part', 'utf8'); // ShapeKit's own migration of the pedestal
+    const param = (line: string) => outline(`partdown 3\npart "A" {\n  param ${line}\n}\n`).params[0];
+    it('reads the migrated part like the original', () => {
+      expect(analyze(migrated, 'pedestal.part')).toEqual([]);
+      const plain = (source: string) => outline(source).params.map(({ name, kind, value, base, min, max, label }) => ({ name, kind, value, base, min, max, label }));
+      expect(plain(migrated)).toEqual(plain(pedestal));
+      expect(setParam(migrated, 'bore_d', 25.4)).toBe(migrated.replace('bore_d: length = 30 mm', 'bore_d: length = 25.4 mm'));
+      expect(lookup(migrated, migrated.indexOf('d: bore_d') + 5)!.detail).toBe('length = 30 mm in 20..36 mm · Bearing bore');
+    });
+    it('keeps to the unit the part is written in', () => {
+      expect(param('a = 3/4 inch in 12..30 mm "In"')).toMatchObject({ kind: 'length', text: '3/4', unit: 'inch', value: .75, base: 19.05, min: 0.472440944882, label: 'In' });
+      expect(param('a = 1 1/8 inch')).toMatchObject({ value: 1.125, base: 28.575, min: null });
+      expect(param('a = 1 in in 0.5..2 in')).toMatchObject({ unit: 'in', value: 1, min: .5, max: 2 });
+      expect(param('a = 15 deg in 0..30 deg')).toMatchObject({ kind: 'angle', value: 15, max: 30 });
+      expect(param('holes: count = 4 in 2..8')).toMatchObject({ kind: 'count', unit: '', value: 4, max: 8 });
+      expect(param('a = 2 * b in 1..3 mm')).toMatchObject({ text: '2 * b', value: null, max: null });
+      expect(param('a = 5 W')).toMatchObject({ unit: 'W', value: 5 });
+    });
+  });
   it('reports a name used above its own line', () =>
     expect(codes(pedestal.replace('  base = extrude(base_plan, thick)', '  early = chamfer(edges(boss.top), 1)\n  base = extrude(base_plan, thick)'))).toEqual(['partdown-order']));
   it('completes the faces of a feature, and names defined above', () => {
