@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { displayKind } from './displayKind';
+import { StepInspection } from './StepInspection';
 import type { ConstructProjection, Diagnostic, EditableProperty, FieldProjection, ModelSession, SelectionDescription, SemanticFieldSchema, SemanticSchema, SourceReference, UnitValue } from '@aetheris/cad';
 
 interface Props {
@@ -36,8 +37,8 @@ export function Inspector({ model, schema, projection, projectionCurrent = true,
     <div className="panel-heading"><span>Selection</span></div>
     <div className="inspector-scroll">
       {model?.mesh.importedAsset && <Section id="imported-asset" label="Imported geometry · read-only">
-        <dl className="identity-list"><dt>Asset</dt><dd>{model.mesh.importedAsset.path}</dd><dt>SHA-256 (UTF-8 text)</dt><dd className="identifier">{model.mesh.importedAsset.sha256}</dd><dt>Geometry</dt><dd>{model.mesh.importedAsset.qualification?.geometryStatus ?? 'Not assessed'}</dd></dl>
-        <p>Annotate datums, sizes and tolerances in the Label tab. Save workspace retains the original asset.</p>
+        <StepInspection asset={model.mesh.importedAsset} />
+        <p className="section-note">Use Label for datums and tolerances. Save workspace keeps the original STEP file.</p>
       </Section>}
       {annotationEditor}
       {entity ? <>

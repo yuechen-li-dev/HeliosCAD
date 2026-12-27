@@ -39,6 +39,12 @@ Use **Import STEP** with a supported single-part file. In **Label**, click a
 face to place a datum or a tolerance. Shift-click a second parallel face to
 add a distance. You can also add notes to the part.
 
+Check **Inspector → Imported geometry** before relying on a supplier model.
+It shows the CAD system and exporter named in the file, the declared accuracy,
+and any measured gaps. **Faces drawn** tells you how much of the model you
+can see. A complete view can still have open trims or mismatched endpoints.
+Expand the findings to see which edges need review.
+
 Export **STEP AP242** to carry supported PMI (dimensions, datums, and
 tolerances) with the geometry. Export annotated **GLB** for visible 3D
 callouts. **Save workspace** keeps the imported STEP file and the labels

@@ -373,6 +373,17 @@ button.viewport-renderer-note:hover { color: var(--text-primary); border-color: 
 .section-count { min-width: 16px; padding: 0 5px; border-radius:var(--radius-control); background: var(--control-bg); color: var(--text-secondary); font-size: var(--type-caption); letter-spacing: 0; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; }
 .inspector-section-body { padding-bottom: 8px; }
 .inspector-section-body > .identity-list { border-bottom: 0; padding-top: 2px; }
+.step-inspection .identity-list { grid-template-columns: auto minmax(0, 1fr); padding-top: 2px; border: 0; }
+.step-inspection dd { overflow-wrap: anywhere; white-space: normal; }
+.step-review { margin: 0 12px 10px; padding: 10px; border: 1px solid var(--border); line-height: 1.4; }
+.step-review.flagged { border-left: 3px solid var(--accent); }
+.step-review .identity-list { padding: 8px 0 0; gap: 4px 8px; }
+.step-review dd { text-align: right; }
+.step-review p { margin: 8px 0; }
+.step-findings { overflow-wrap: anywhere; }
+.step-findings summary { cursor: pointer; padding: 4px 0; }
+.step-findings ul { padding-left: 14px; margin: 0; max-height: 15rem; overflow: auto; }
+.step-findings li { margin-bottom: 6px; }
 .inspector-section-body > .inspector-actions { padding-top: 0; }
 .identity-list dd.note { white-space: normal; color: var(--text-secondary); line-height: 1.45; }
 .identity-list dd.identifier { overflow: visible; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; font: var(--type-caption)/1.5 var(--font-mono); }
