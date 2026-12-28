@@ -61,6 +61,10 @@ export class WebSdkCadRuntime implements CadRuntime {
   private model: ModelSession | null = null;
   info: RuntimeInfo | null = null;
 
+  async readDxf(...drawing: Parameters<Aetheris['readDxf']>) {
+    await this.initialize();
+    return this.cad!.readDxf(...drawing);
+  }
   async draftFea(source: string) {
     if (!this.cad) await this.initialize();
     return this.cad!.draftFea(source);

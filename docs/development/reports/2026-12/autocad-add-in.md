@@ -4,7 +4,8 @@ Built from Autodesk's published API only. Nobody has loaded it in AutoCAD yet.
 
 ## Shape
 
-- `src/autocad/Helios.Drafting`: a drawing in, a Firmament Template and its built part out. No AutoCAD types, runs anywhere.
+- `Aetheris.Kernel.Firmament/Drafting`: a drawing in, a Firmament Template and its built part out. No AutoCAD types, runs anywhere.
+  It began here as `Helios.Drafting` and moved when DXF import needed it too.
 - `src/autocad/Helios.AutoCAD`: copies entities into that drawing, keeps the recipe in the DWG, redraws, exports. It decides nothing.
 - `scripts/Build-AutoCAD.ps1`: builds the plug-in bundle.
 
@@ -38,14 +39,12 @@ circle's centre is halfway between its ends. AutoCAD's own constraints can move 
 A `Distance` between two faces may leave out its tolerance when the part has a `GeneralTolerance`. That is how most drawings work:
 the title block covers every size without its own limits.
 
-## Gaps it showed in Firmament's PMI
+## Gaps it showed in Firmament's PMI, now closed
 
-Hole to hole, inner edge to hole, corner radius and slot radius have no requirement form. A bolt pattern dimensioned hole to hole
-therefore sets the shape and is missing from the STEP requirements. The add-in lists each one.
+Hole to hole, inner edge to hole, corner radius and slot radius had no requirement form. `Location` and `Dimension` have them now,
+and the add-in writes them.
 
 ## Next
 
-1. The four PMI forms above.
-2. Blind holes, counterbores and countersinks from callouts.
-3. DXF into Helios with the same library, for AutoCAD LT users.
-4. A side view for the thickness, then three views to one part.
+1. Blind holes, counterbores and countersinks from callouts.
+2. A side view for the thickness, then three views to one part.

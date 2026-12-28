@@ -3,13 +3,14 @@ import type { ProjectSnapshot } from './projectSnapshot';
 import { isFaceNames, isPartdown, partProject, partStem } from '../partdown/partdown';
 
 export const isStep = (name: string) => /\.(step|stp)$/i.test(name);
+export const isDxf = (name: string) => /\.dxf$/i.test(name);
 export const localDocumentLimit = 32 * 1024 * 1024;
 export const localWorkspaceLimit = 64 * 1024 * 1024;
 export const localFileLimit = (name: string) => isStep(name) ? localWorkspaceLimit : localDocumentLimit;
-export const sourceFiles = (documents: Record<string, string>) => Object.keys(documents).filter(name => !isStep(name) && !isFaceNames(name));
-const accepted = (name: string) => /\.(firmament|firmasm|step|stp)$/i.test(name) || isPartdown(name) || isFaceNames(name);
+export const sourceFiles = (documents: Record<string, string>) => Object.keys(documents).filter(name => !isStep(name) && !isDxf(name) && !isFaceNames(name));
+const accepted = (name: string) => /\.(firmament|firmasm|step|stp|dxf)$/i.test(name) || isPartdown(name) || isFaceNames(name);
 /** For a file input. */
-export const designFiles = '.firmament,.firmasm,.step,.stp,.part,.part.txt,.txt,.json,.zip';
+export const designFiles = '.firmament,.firmasm,.step,.stp,.dxf,.part,.part.txt,.txt,.json,.zip';
 const path = (name: string) => {
   if (!name || /[\\:#?"\x00-\x1f]/.test(name) || name.startsWith('/') || name.split('/').some(p => p === '..' || p === '')) throw new Error(`Invalid workspace path: ${name}`);
   return name;
@@ -35,6 +36,12 @@ export function importedProject(name: string, text: string, textSha256?: string,
   const pin = isAetherisCanonicalStep(text) && !options?.pinCanonical ? '' : textSha256 ? ` textSha256: "${textSha256}"` : '';
   if (!pin && !isAetherisCanonicalStep(text)) throw new Error('A STEP part from another system needs its text hash.');
   return { root, documents: { [asset]: text, [root]: `Model ${model || 'Imported'} {\n    units: mm\n    InlineStep part { path: "${asset}"${pin} }\n}\n` } };
+}
+/** An outline drawn elsewhere, read by the compiler from the file kept in the project. */
+export function drawnProject(name: string, text: string, thickness: number, options: { layer?: string; units?: 'mm' | 'inch' } = {}): ProjectSnapshot {
+  const asset = path(name), model = name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/^[^A-Za-z_]/, '_') || 'Drawn';
+  const root = `${model}.firmament`, fields = [`file: "${asset}"`, options.layer && `layer: "${options.layer}"`, options.units && `units: ${options.units}`].filter(Boolean).join('; ');
+  return { root, documents: { [asset]: text, [root]: `Model ${model} {\n    units: mm\n    Profile Outline = Dxf { ${fields} }\n    Extrude Plate { profile: Outline; from: 0mm; to: ${thickness}mm }\n}\n` } };
 }
 /** A portable local workspace retains STEP text verbatim alongside its source layer. */
 export function packProject(project: ProjectSnapshot): Uint8Array {
@@ -87,6 +94,7 @@ export async function readDesign(files: File[]): Promise<ProjectSnapshot> {
     if (steps.length === 1 && entries.every(([name]) => partStem(name) === partStem(steps[0]))) return partProject(steps[0], documents);
     if (part && !steps.length) throw new Error(`${part} is source for ShapeKit, which Helios does not contain. Export it with aetheris-partdown, then open it together with ${partStem(part)}.step and ${partStem(part)}.faces.json.`);
   }
+  if (!root && entries.every(([name]) => isDxf(name))) throw new Error('Open one DXF at a time, in the editor.');
   if (!root) throw new Error('Choose one STEP part, or a Firmament root with its STEP assets.');
   return { root: root[0], documents };
 }

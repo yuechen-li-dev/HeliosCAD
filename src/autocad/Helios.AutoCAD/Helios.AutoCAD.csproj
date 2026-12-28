@@ -11,7 +11,7 @@
     <PackageReference Include="AutoCAD.NET" Version="$(AutoCadVersion)" ExcludeAssets="runtime" />
     <PackageReference Include="AutoCAD.NET.Core" Version="$(AutoCadVersion)" ExcludeAssets="runtime" />
     <PackageReference Include="AutoCAD.NET.Model" Version="$(AutoCadVersion)" ExcludeAssets="runtime" />
-    <ProjectReference Include="../Helios.Drafting/Helios.Drafting.csproj" />
+    <ProjectReference Include="$(AetherisRoot)/Aetheris.Kernel.Firmament/Aetheris.Kernel.Firmament.csproj" />
     <None Include="PackageContents.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

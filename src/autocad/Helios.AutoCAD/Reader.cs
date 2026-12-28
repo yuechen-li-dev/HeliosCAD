@@ -1,12 +1,10 @@
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
-using Helios.Drafting;
-using Drawing = Helios.Drafting.Drawing;
-using Frame = Helios.Drafting.Frame;
+using Aetheris.Kernel.Firmament.Drafting;
 
 namespace Helios.AutoCAD;
 
-/// <summary>Copies AutoCAD objects into a <see cref="Drawing"/>. It decides nothing about the part; it only says what it could not copy.</summary>
+/// <summary>Copies AutoCAD objects into a <see cref="Sheet"/>. It decides nothing about the part; it only says what it could not copy.</summary>
 internal static class Reader
 {
     public static double? Millimetres(UnitsValue units) => units switch
@@ -15,65 +13,49 @@ internal static class Reader
         UnitsValue.Inches => 25.4, UnitsValue.Feet => 304.8, UnitsValue.Mils => 0.0254, UnitsValue.Microns => 0.001, _ => null,
     };
 
-    public static Drawing Read(Transaction tr, IEnumerable<ObjectId> ids, double millimetres)
+    public static Sheet Read(Transaction tr, IEnumerable<ObjectId> ids, double millimetres)
     {
-        var strokes = new List<Stroke>(); var rings = new List<Ring>(); var sizes = new List<Size>(); var frames = new List<Frame>(); var noted = new List<Finding>();
-        var tips = new Dictionary<ObjectId, P2>(); var signs = new List<FeatureControlFrame>(); var passed = new SortedDictionary<string, List<string>>();
+        var sheet = new SheetBuilder();
         // Handles never change, so hole numbers stay with their holes whatever order the objects were picked in.
         var entities = ids.Where(id => !id.IsNull && !id.IsErased).OrderBy(id => id.Handle.Value).Select(id => tr.GetObject(id, OpenMode.ForRead)).OfType<Entity>().ToArray();
         foreach (var entity in entities)
         {
             var id = entity.Handle.ToString();
-            void Refuse(string what) => noted.Add(new(FindingKind.Refused, $"{what} cannot be read as part of an outline yet.", id));
-            if (entity is Line or Arc or Circle or Polyline or Polyline2d or Ellipse or Spline && Linetype(tr, entity) is { } type && !type.Equals("Continuous", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!passed.TryGetValue(type, out var list)) passed.Add(type, list = []);
-                list.Add(id); continue;
-            }
+            if (entity is Line or Arc or Circle or Polyline or Polyline2d or Ellipse or Spline && !sheet.Solid(Linetype(tr, entity), id)) continue;
             switch (entity)
             {
-                case Line l when Math.Abs(l.EndPoint.Z - l.StartPoint.Z) * millimetres <= 1e-4: strokes.Add(new(id, At(l.StartPoint), At(l.EndPoint))); break;
-                case Arc a when Level(a.Normal): strokes.Add(Copy(a, id)); break;
-                case Circle c when Level(c.Normal): rings.Add(new(id, At(c.Center), c.Radius)); break;
+                case Line l when Math.Abs(l.EndPoint.Z - l.StartPoint.Z) * millimetres <= 1e-4: sheet.Add(new Stroke(id, At(l.StartPoint), At(l.EndPoint))); break;
+                case Arc a when Level(a.Normal): sheet.Add(Copy(a, id)); break;
+                case Circle c when Level(c.Normal): sheet.Add(new Ring(id, At(c.Center), c.Radius)); break;
                 case Polyline p when Level(p.Normal):
-                    for (var i = 0; i < p.NumberOfVertices - (p.Closed ? 0 : 1); i++)
-                    {
-                        var (from, to) = (At(p.GetPoint3dAt(i)), At(p.GetPoint3dAt((i + 1) % p.NumberOfVertices)));
-                        // Polylines often repeat their first point at the end; that adds no edge.
-                        if ((to - from).Length * millimetres > 1e-4) strokes.Add(new(id, from, to, Turn(p.GetBulgeAt(i), p.Normal)));
-                    }
-                    break;
+                    sheet.AddRun(id, [.. Enumerable.Range(0, p.NumberOfVertices).Select(i => (At(p.GetPoint3dAt(i)), Turn(p.GetBulgeAt(i), p.Normal)))], p.Closed, millimetres); break;
                 case Polyline2d heavy when Level(heavy.Normal):
                     using (var pieces = new DBObjectCollection())
                     {
                         heavy.Explode(pieces);
                         foreach (DBObject piece in pieces)
                             using (piece)
-                                if (piece is Line l) strokes.Add(new(id, At(l.StartPoint), At(l.EndPoint))); else if (piece is Arc a) strokes.Add(Copy(a, id));
+                                if (piece is Line l) sheet.Add(new Stroke(id, At(l.StartPoint), At(l.EndPoint))); else if (piece is Arc a) sheet.Add(Copy(a, id));
                     }
                     break;
-                case RotatedDimension d: sizes.Add(Copy(d, id, SizeKind.Linear, At(d.XLine1Point), At(d.XLine2Point), d.Rotation)); break;
+                case RotatedDimension d: sheet.Add(Copy(d, id, SizeKind.Linear, At(d.XLine1Point), At(d.XLine2Point), d.Rotation)); break;
                 case AlignedDimension d:
                     var run = At(d.XLine2Point) - At(d.XLine1Point);
-                    sizes.Add(Copy(d, id, SizeKind.Linear, At(d.XLine1Point), At(d.XLine2Point), Math.Atan2(run.Y, run.X))); break;
-                case DiametricDimension d: sizes.Add(Copy(d, id, SizeKind.Diameter, (At(d.ChordPoint) + At(d.FarChordPoint)) * 0.5, At(d.ChordPoint), 0)); break;
-                case RadialDimension d: sizes.Add(Copy(d, id, SizeKind.Radius, At(d.Center), At(d.ChordPoint), 0)); break;
-                case RadialDimensionLarge d: sizes.Add(Copy(d, id, SizeKind.Radius, At(d.Center), At(d.ChordPoint), 0)); break;
-                case Dimension: noted.Add(new(FindingKind.LeftOut, $"A {Plain(entity)} is not used. Only linear, diameter and radius dimensions are read so far.", id)); break;
-                case FeatureControlFrame f: signs.Add(f); break;
-                case Leader { NumVertices: > 0 } l when !l.Annotation.IsNull: tips[l.Annotation] = At(l.FirstVertex); break;
-                case BlockReference: noted.Add(new(FindingKind.LeftOut, "A block is not read. Explode it if it belongs to the part.", id)); break;
-                case MLeader: noted.Add(new(FindingKind.LeftOut, "A multileader is not read. A tolerance frame needs a plain leader (QLEADER) so far.", id)); break;
+                    sheet.Add(Copy(d, id, SizeKind.Linear, At(d.XLine1Point), At(d.XLine2Point), Math.Atan2(run.Y, run.X))); break;
+                case DiametricDimension d: sheet.Add(Copy(d, id, SizeKind.Diameter, (At(d.ChordPoint) + At(d.FarChordPoint)) * 0.5, At(d.ChordPoint), 0)); break;
+                case RadialDimension d: sheet.Add(Copy(d, id, SizeKind.Radius, At(d.Center), At(d.ChordPoint), 0)); break;
+                case RadialDimensionLarge d: sheet.Add(Copy(d, id, SizeKind.Radius, At(d.Center), At(d.ChordPoint), 0)); break;
+                case Dimension: sheet.OtherDimension(Plain(entity), id); break;
+                case FeatureControlFrame f: sheet.AddFrame(id, f.Text); break;
+                case Leader { NumVertices: > 0 } l when !l.Annotation.IsNull: sheet.AddLeader(l.Annotation.Handle.ToString(), At(l.FirstVertex)); break;
+                case BlockReference: sheet.Block(id); break;
+                case MLeader: sheet.PassOver("A multileader is not read. A tolerance frame needs a plain leader (QLEADER) so far.", id); break;
                 case Leader or Xline or Ray or DBText or MText or Hatch or Table or DBPoint or Viewport or Wipeout: break; // nothing about the outline
-                case Curve or Mline or Region or Solid3d: Refuse($"A {(Tilted(entity) ? "tilted " : "")}{Plain(entity)}"); break;
-                default: noted.Add(new(FindingKind.LeftOut, $"A {Plain(entity)} is not read.", id)); break;
+                case Curve or Mline or Region or Solid3d: sheet.Unread($"A {(Tilted(entity) ? "tilted " : "")}{Plain(entity)}", id); break;
+                default: sheet.PassOver($"A {Plain(entity)} is not read.", id); break;
             }
         }
-        foreach (var f in signs) frames.Add(new(f.Handle.ToString(), f.Text, tips.TryGetValue(f.ObjectId, out var tip) ? tip : null));
-        foreach (var (type, list) in passed)
-            if (!type.StartsWith("CENTER", StringComparison.OrdinalIgnoreCase))
-                noted.Add(new(FindingKind.LeftOut, $"{list.Count} {type} {(list.Count == 1 ? "object is" : "objects are")} not part of the outline. If they show a hidden feature, the part does not have it.", [.. list]));
-        return new(strokes, rings, sizes, frames, millimetres, noted);
+        return sheet.Build(millimetres);
     }
 
     private static P2 At(Point3d p) => new(p.X, p.Y);

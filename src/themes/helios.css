@@ -683,3 +683,10 @@ button.viewport-renderer-note:hover { color: var(--text-primary); border-color: 
 .cam-help button { color: inherit; background: var(--control-bg); border: 1px solid var(--border-strong); padding: 7px 12px; cursor: pointer; }
 .cam-help button:last-child { margin-left: auto; }
 .cam-help a, .cam-help button:hover { color: var(--gold-ink); }
+.dxf-import form { flex-direction: column; gap: 12px; margin: 14px 0 0; }
+.dxf-import fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dxf-import legend { color: var(--text-secondary); padding: 0 0 6px; }
+.dxf-import form > label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.dxf-import input:not([type=radio]), .dxf-import select { width: 170px; box-sizing: border-box; color: inherit; background: var(--control-bg); border: 1px solid var(--border-strong); padding: 6px 8px; }
+.dxf-import ul { margin: 0; padding-left: 18px; color: var(--error, #d66); }
+.dxf-actions { display: flex; gap: 8px; }

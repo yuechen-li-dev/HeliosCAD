@@ -2,7 +2,7 @@ using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.GraphicsInterface;
-using Helios.Drafting;
+using Aetheris.Kernel.Firmament.Drafting;
 using Polyline = Autodesk.AutoCAD.DatabaseServices.Polyline;
 
 namespace Helios.AutoCAD;
@@ -16,7 +16,7 @@ internal sealed class LivePart : IDisposable
     private readonly List<Polyline> _picture = [];
     private string _said = "";
     public Recipe Recipe { get; }
-    public Part? Part { get; private set; }
+    public DraftedPart? Part { get; private set; }
     public bool Changed { get; set; }
 
     public LivePart(Document doc, Recipe recipe)
@@ -31,7 +31,7 @@ internal sealed class LivePart : IDisposable
     {
         Changed = false;
         using var tr = _doc.Database.TransactionManager.StartOpenCloseTransaction();
-        Part = Part.Build(Reader.Read(tr, Recipe.Objects, Recipe.Millimetres), Recipe.Part);
+        Part = DraftedPart.Build(Reader.Read(tr, Recipe.Objects, Recipe.Millimetres), Recipe.Part);
         if (Part.Built) Draw(tr);
         else foreach (var line in _picture) { line.ColorIndex = Red; TransientManager.CurrentTransientManager.UpdateTransient(line, []); }
         tr.Commit();

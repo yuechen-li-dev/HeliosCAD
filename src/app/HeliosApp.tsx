@@ -53,7 +53,7 @@ import type { ExportFormat, PmiOffsets } from '@aetheris/cad';
 import { drawingCoverage, drawingSummary } from '../sdk/drawingCoverage';
 import { ExportPicker } from './ExportPicker';
 import { useLocalDraft } from './useLocalDraft';
-import { checkImportSize, designFiles, importedProject, isStep, readDesign, readFiles, packProject, sourceFiles, stepTextSha256 } from './localProject';
+import { checkImportSize, designFiles, importedProject, isDxf, isStep, readDesign, readFiles, packProject, sourceFiles, stepTextSha256 } from './localProject';
 import { registerRecoverableSource } from './crashRecovery';
 import { LabelPanel, type LabelOffer } from '../label/LabelPanel';
 import { actionOperations, labelActions } from '../label/actions';
@@ -71,6 +71,7 @@ import { navigate } from '../navigation';
 import { AreaIcon, WorkspaceTitle, type DesignArea } from './Workspaces';
 import { generatedSetup, presetFor, type Preset } from '../cam/presets';
 import { saveFile } from '../platform/saveFile';
+import { DxfImport } from './DxfImport';
 import { artifactBuild, buildStamp, claudeEdition, partdownTools } from '../platform/target';
 import { addFiles, isPartdown } from '../partdown/partdown';
 import { PartdownPanel } from '../partdown/PartdownPanel';
@@ -136,6 +137,8 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const [feaRevision, setFeaRevision] = useState<number>();
   const [standaloneStudy,setStandaloneStudy] = useState(false);
   const outlineStudy = useCallback((text:string, revision:string) => runtime.outline(text, 'study.firmament', revision), [runtime]);
+  const [drawing, setDrawing] = useState<{ name: string; text: string } | null>(null);
+  const readDxf = useCallback((...args: Parameters<typeof runtime.readDxf>) => runtime.readDxf(...args), [runtime]);
   const draftFea = useCallback((text: string) => runtime.draftFea(text), [runtime]);
   const [quality, setQuality] = useState<ReturnType<typeof snapshot> | null>(null);
   const camHelp = useRef<HTMLDialogElement>(null);
@@ -173,7 +176,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const stepImport = useRef<AbortController | null>(null);
   const [importingStep, setImportingStep] = useState(false);
   useEffect(() => () => stepImport.current?.abort(), []);
-  const projectDocuments = useRef<Record<string,string>>(Object.fromEntries(Object.entries(initialWorkspace?.documents ?? {}).map(([name, text]) => [name, isStep(name) ? text : editorSource(text)])));
+  const projectDocuments = useRef<Record<string,string>>(Object.fromEntries(Object.entries(initialWorkspace?.documents ?? {}).map(([name, text]) => [name, isStep(name) || isDxf(name) ? text : editorSource(text)])));
   const projectRoot = useRef<string | null>(initialWorkspace?.root ?? null);
   const savedSources = useRef<Record<string,string>>({ ...projectDocuments.current, [initialName]: initialSource });
   const [projectFileNames, setProjectFileNames] = useState<string[]>(sourceFiles(initialWorkspace?.documents ?? {}));
@@ -1230,6 +1233,20 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
     const name = kind === 'assembly' ? 'shared-block-assembly.firmament' : kind === 'new' ? 'untitled.firmament' : 'editable-bracket.firmament';
     newDocument(value, name);
   };
+  const openDrawing = async (next: { root: string; documents: Record<string, string> }, findings: readonly string[]) => {
+    setDrawing(null);
+    try {
+      if (project && Object.keys(next.documents).length > 1) throw new Error('Cloud projects store one source document. Open the outline from the local workspace, or use it as a dimensioned part.');
+      if (!await draft.leave(true)) return;
+      projectDocuments.current = next.documents; projectRoot.current = next.root;
+      setProjectFileNames(sourceFiles(next.documents)); setWorkspaceTitle(stripExtension(next.root)); setUtilityTab({ kind: 'inspector' });
+      await open(next.documents[next.root], next.root);
+      if (!findings.length) return;
+      for (const finding of findings) pushOutput(finding);
+      setDiagnostics(items => [...items, ...findings.map(message => ({ severity: 'warning' as const, code: 'DRAWING', message }))]);
+      shellLayout.setBottomOpen(true);
+    } catch (error) { setDiagnostics([toDiagnostic(error, 'HELIOS-OPEN')]); }
+  };
   const switchFile = (name: string) => {
     if (!canLeaveGraphFields()) return;
     if (busy === 'Checking label') return;
@@ -1253,6 +1270,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
       setDirtyFiles(dirty => new Set([...dirty, ...sourceFiles(next.documents).filter(name => next.added.includes(name) || next.replaced.includes(name))]));
       for (const [verb, names] of [['Added', next.added], ['Replaced', next.replaced]] as const) if (names.length) pushOutput(`${verb} ${names.join(', ')}.`);
       if (next.declared.length) pushOutput(`Declared ${next.declared.join(', ')} in ${root}. Name the faces you need there, then place it with <Part Name = ${next.declared[0]}>.`);
+      else if (next.added.some(isDxf)) pushOutput(`Use the drawing in a part with Profile Outline = Dxf { file: "${next.added.find(isDxf)!.split('/').pop()}" }.`);
       else if (next.added.some(isStep)) pushOutput(`${root} is a part. Use the STEP file from a .firmasm assembly with Declare, or from here with InlineStep.`);
       await submitBuild(next.documents[root], root);
     } catch (error) { setDiagnostics([toDiagnostic(error, 'HELIOS-ADD')]); }
@@ -1470,6 +1488,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         let importController: AbortController | undefined;
         try {
           checkImportSize(files);
+          if (files.length === 1 && isDxf(files[0].name)) { setDrawing({ name: files[0].name, text: await files[0].text() }); return; }
           let next;
           let importWarnings: readonly string[] = [];
           if (files.length === 1 && isStep(files[0].name)) {
@@ -1663,6 +1682,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
     </main>
     <WorkspaceStatus busy={importingStep ? 'Reading STEP solids' : busy ?? (workerFailed ? 'Worker failed' : null)} elapsed={elapsedSeconds} runtimeName={runtimeName} model={model} sourceRevision={sourceRevision} displayRevision={displayRevision} diagnostics={shownDiagnostics} timing={lastTiming} theme={theme} viewMode={viewMode} onRestart={() => { void buildClient.restart().then(() => submitBuild(source, sourceName)).catch(error => setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER-RESTART')])); }} />
     {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
+    {drawing && <DxfImport file={drawing} read={readDxf} onClose={() => setDrawing(null)} onOpen={(next, findings) => void openDrawing(next, findings)} />}
     <dialog className={linkedJob?'cam-help':'cam-help cam-plan'} ref={camHelp} aria-labelledby="cam-help-title"
       onClose={()=>setShowSetup(false)} onKeyDown={e=>e.stopPropagation()}>
       <header>{!linkedJob&&<button onClick={()=>camHelp.current?.close()}>← Design</button>}
