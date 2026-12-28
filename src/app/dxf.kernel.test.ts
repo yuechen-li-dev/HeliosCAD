@@ -12,7 +12,7 @@ it('reads a drawing in the browser runtime, as a part and as an outline', async 
   expect(part.source).toContain('Location Hole1ToHole2 { origin: Hole1 to: Hole2 along: X dimension: hole1ToHole2 }');
 
   const project = drawnProject('bearing-plate.dxf', text, 14, { layer: 'CUT' });
-  const build = await cad.compile(project.documents[project.root], { sourceName: project.root, projectRoot: project.root, projectDocuments: project.documents });
+  const build = await cad.compile(project.documents[project.root], { sourceName: project.root, projectDocuments: project.documents });
   expect(build.diagnostics).toEqual([]);
   const at = build.model!.mesh.definitions[0].positions, high = [0, 1, 2].map(axis => Math.max(...Array.from(at).filter((_, i) => i % 3 === axis)));
   // Its own zero is kept: the plate was drawn from (100, 50).
