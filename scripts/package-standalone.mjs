@@ -15,9 +15,10 @@ const bundle = join(output, `Helios-${rid}`);
 // switching the user's active Leviathan branch. The revision/cleanliness gate
 // below applies equally to the default checkout and an explicit source root.
 const leviathan = resolve(process.env.HELIOS_LEVIATHAN_SOURCE ?? resolve(root, '../Leviathan'));
+const dominatus = resolve(process.env.HELIOS_DOMINATUS_SOURCE ?? resolve(root, '../Dominatus'));
 const sources = {};
 const pins = JSON.parse(await readFile(join(root, 'standalone-sources.json')));
-for (const [name, directory] of Object.entries({ helios: root, leviathan, aetheris: resolve(root, '../Aetheris'), dominatus: resolve(root, '../Dominatus') })) {
+for (const [name, directory] of Object.entries({ helios: root, leviathan, aetheris: resolve(root, '../Aetheris'), dominatus })) {
   const revision = run('git', ['-c', 'core.longpaths=true', 'rev-parse', 'HEAD'], directory, true).trim();
   const dirty = run('git', ['-c', 'core.longpaths=true', 'status', '--porcelain'], directory, true).trim();
   if (name !== 'helios' && revision !== pins[name]) throw Error(`${name} differs from standalone-sources.json. Use the pinned source revision or update and requalify the pin.`);
@@ -32,7 +33,7 @@ if (frontend.helios !== sources.helios.revision || frontend.aetheris !== sources
 const aot = await readdir(join(root, 'dist/aetheris-runtime-aot/_framework'));
 if (!aot.some(file => file.startsWith('dotnet.native.') && file.endsWith('.wasm'))) throw Error('Build the production frontend before packaging.');
 await mkdir(bundle, { recursive: true });
-run('dotnet', ['publish', 'src/Leviathan.Server', '-c', 'Release', '-r', rid, '--self-contained', 'true', '-p:PublishSingleFile=false', '-p:DebugType=None', '-p:DebugSymbols=false', `-p:DominatusSourceRoot=${resolve(root, '../Dominatus')}`, '-m:1', '-nr:false', '-p:UseSharedCompilation=false', '-o', bundle], leviathan);
+run('dotnet', ['publish', 'src/Leviathan.Server', '-c', 'Release', '-r', rid, '--self-contained', 'true', '-p:PublishSingleFile=false', '-p:DebugType=None', '-p:DebugSymbols=false', `-p:DominatusSourceRoot=${dominatus}`, '-m:1', '-nr:false', '-p:UseSharedCompilation=false', '-o', bundle], leviathan);
 // One isolated worker shares the geometry verifier. Neither proprietary host is redistributed.
 const supported = rid.startsWith('win-') ? ['fusion','solidworks'] : rid.startsWith('osx-') ? ['fusion'] : [];
 const connectors = [...new Set((process.env.HELIOS_CONNECTORS ?? supported.join(',')).split(',').map(s=>s.trim()).filter(Boolean))];
