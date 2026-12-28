@@ -1,5 +1,20 @@
 # Review a milling job in CAM
 
+## Review contour jaws for a supplier STEP
+
+Choose **Contour jaws** on the start page, or **CAM → Review contour jaws** after importing a STEP. Use one solid with a constant XY gripping section and vertical straight or circular walls. Start from the supplier file. Export edited geometry to a fresh STEP first.
+
+1. Choose **Try rounded plate**, then **Generate & verify**. The example shop uses a rectangular billet and Production tooling. **Grip** marks nominal contacts in gold. Inspect both seats, wall thickness and relief.
+2. In **Jaw machining**, check the preloaded spacer and mounted pair. **Play path** shows recorded cutter motion over stage geometry. Drag to orbit. The animation is illustrative. The stock checks use cutter sweeps separately.
+3. In **OP10**, check the bonded support assumptions. **Flip & OP20** shows the intermediate part seated after a 180° turn about X. Check the new origin and locator. Inspect the physical workholding independently.
+4. Open **Inspection**. Without semantic requirements, reachable probes only establish nominal access. If a supplier feature prevents an inspection plan, arrange a separate inspection setup. The machining fixture is not an inspection nest.
+5. Choose **Try R3.5 revision** or **Compare revision** and supply a revised STEP. **Verify revision** rebuilds the original mounted hardware, checks the new profiles and reports Keep, Recut or Replace. Further comparisons use the original pair. Choose **Start fresh on this STEP** to leave comparison mode.
+6. **Quote this job** carries both feed times into Quotes. Supply the cost of the prepared jaw blanks. Preforms require a per-piece price. Add mounting, inspection, handling and outstanding work separately. Save the estimate before returning to CAM.
+
+For a part with a sharp inside hook, try **Preform · SmallBore · Ø3 stop** if the supplied outline, drill inventory and locator suit it. Confirm the supplier can deliver the preform. This example expects predrilled hardware and compatible receivers. Check any edge breaks separately.
+
+**Download review ZIP** keeps jaw machining in `mounted/`, part operations in `turn/` and inspection evidence in `inspection/`. Check `README.txt` and `manifest.json` first. Incomplete jobs and revision comparisons omit controller programs. A recut uses the full pass for budgeting. A comparison does not issue a recutting program. Neither the software checks nor a matching revision establish physical machine readiness.
+
 ## Generate a setup for your own part
 
 Open a local Firmament part, build it and choose **CAM → Generate setup**. Helios reads the current geometry. Check the blank dimensions, proposed tools and drill exits in **Setup**. **Height Z** measures from the bottom of the part, even when that plane lies below zero. Change a part dimension and rebuild to generate a fresh setup.

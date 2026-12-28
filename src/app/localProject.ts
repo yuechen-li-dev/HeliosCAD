@@ -27,11 +27,12 @@ export async function stepTextSha256(text: string): Promise<string> {
  * system is pinned by its text hash, which is how Firmament admits a part it did not write; an Aetheris export
  * needs no pin.
  */
-export function importedProject(name: string, text: string, textSha256?: string): ProjectSnapshot {
+export function importedProject(name: string, text: string, textSha256?: string, options?: { pinCanonical: boolean }): ProjectSnapshot {
   const asset = path(name);
   const model = name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/^[^A-Za-z_]/, '_');
   const root = `${model || 'Imported'}.firmament`;
-  const pin = isAetherisCanonicalStep(text) ? '' : textSha256 ? ` textSha256: "${textSha256}"` : '';
+  // Manufacturing requires an explicit source pin even on native exports.
+  const pin = isAetherisCanonicalStep(text) && !options?.pinCanonical ? '' : textSha256 ? ` textSha256: "${textSha256}"` : '';
   if (!pin && !isAetherisCanonicalStep(text)) throw new Error('A STEP part from another system needs its text hash.');
   return { root, documents: { [asset]: text, [root]: `Model ${model || 'Imported'} {\n    units: mm\n    InlineStep part { path: "${asset}"${pin} }\n}\n` } };
 }

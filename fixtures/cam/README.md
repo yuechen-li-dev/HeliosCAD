@@ -35,3 +35,10 @@ Two additional FreeCAD solids exercise the one-setup workflow. Neither carries d
 - **[Profile.step](Profile.step)** has the same base with R4 outside corners. Choose **Bonded pad** to clear the outside strip. The inspection trial checks access to the top land and outer walls.
 
 The access trial tests nominal geometry. Check drawing intent, clamping and process capability separately.
+
+## Contour jaws
+
+Choose **Contour jaws → Try rounded plate → Generate & verify**. The reference is [Profile.step](Profile.step).
+**Try R3.5 revision** loads [Profile-Recut.step](Profile-Recut.step), a synthetic Aetheris revision with a central Ø6 bore and R3.5 corners.
+Choose **Verify revision**. Both shoulders need a nominal 5.793 mm³ recut. Review the evidence before pricing reuse.
+The example does not include supplier files.

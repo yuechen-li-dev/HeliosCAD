@@ -83,11 +83,10 @@ export async function runPlate(worker:Aetheris, project:ProjectSnapshot, opts:Se
   if(names.length!==1 || names[0].includes('/')) throw Error('Import one STEP plate at a time, without subfolders.');
   const file=names[0], step=project.documents[file], assets={[file]:step};
   const part=await stepTextSha256(step);
-  let source=project.documents[project.root];
+  const draft=project.documents[project.root];
   const original=importedProject(file,step,part);
-  // Canonical exports open in Design without a text pin. Add one only to the generated import wrapper.
-  if(source.trim()===original.documents[original.root].trim() && !source.includes('textSha256:'))
-    source=source.replace('InlineStep part {', 'InlineStep part { textSha256: "'+part+'"');
+  const source=draft.trim()===original.documents[original.root].trim()
+    ? importedProject(file,step,part,{pinCanonical:true}).documents[original.root] : draft;
   const shopText=library(opts);
   const probe={ballDiameter:number(opts.ball),stemDiameter:number(opts.stem),reach:number(opts.reach),topOnly:opts.topOnly};
   const proposal=await worker.proposeCnc(source,assets,{useVise:!opts.bonded,flip:opts.flip,shopSource:shopText,shopProfile:opts.shopProfile||undefined});

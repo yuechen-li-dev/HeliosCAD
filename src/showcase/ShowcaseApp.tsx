@@ -13,10 +13,12 @@ import { artifactBuild } from '../platform/target';
 
 const storage = new Checkpoints();
 const Quotes = lazy(() => import('../quote/QuoteWorkspace'));
+const ContourWorkspace = lazy(() => import('../cam/ContourWorkspace'));
 const Editor = lazy(() => import('../app/HeliosApp').then(module => ({ default: module.HeliosApp })));
 export function ShowcaseApp() {
   const [theme, setTheme] = useTheme();
   const [quoting, setQuoting] = useState(false);
+  const [fixtures,setFixtures]=useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceProject | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -89,6 +91,7 @@ export function ShowcaseApp() {
   }, [workspace]);
   if (workspace) return <Suspense fallback={<div className="app-loading"><span className="spinner" />Opening your engineering workspace…</div>}><Editor initialWorkspace={workspace} chooseBase={chooseBase} onShowcase={() => setWorkspace(null)} /></Suspense>;
   if (quoting) return <Suspense fallback={<div className="app-loading">Opening quotes…</div>}><Quotes close={() => setQuoting(false)} /></Suspense>;
+  if (fixtures) return <Suspense fallback={<div className="app-loading">Opening CAM…</div>}><ContourWorkspace close={()=>setFixtures(false)}/></Suspense>;
   return <div className="welcome-shell">
     <header className="welcome-header"><a className="welcome-brand" href={routeHref('/')} aria-label="Aetheris Helios home"><KnotLogo /><span>Aetheris Helios</span></a><nav><a href={routeHref('/learn')}>Learn</a>{!artifactBuild && <><a href={routeHref('/discover')}>Explore</a><a href={routeHref('/projects')}>My projects</a></>}<button className="theme-toggle" aria-label={theme === 'bronze-age' ? 'Use light theme' : 'Use dark theme'} onClick={() => setTheme(theme === 'bronze-age' ? 'apollonia' : 'bronze-age')}>{theme === 'bronze-age' ? 'Light' : 'Dark'}</button>{!artifactBuild && <LocalHostControl />}</nav></header>
     <main className="welcome-main"><section className="welcome-hero" aria-label="Create a model"><div className="welcome-lockup"><KnotLogo hero /><h1 className="welcome-wordmark"><span className="welcome-family">Aetheris</span> Helios</h1></div><HeroStatements /><div className="hero-actions"><button className="primary-button" disabled={!!opening} onClick={() => create('part')}>New part <span aria-hidden="true">↗</span></button><button className="primary-button secondary-button" disabled={!!opening} onClick={() => create('assembly')}>New assembly <span aria-hidden="true">↗</span></button>
@@ -99,6 +102,7 @@ export function ShowcaseApp() {
           const file=input.current!; file.accept='.step,.stp'; file.multiple=false; file.click();
         }}>Import STEP…</button>
         <button className="primary-button secondary-button" disabled={!!opening} onClick={() => setQuoting(true)}>Quote parts <span aria-hidden="true">↗</span></button>
+        <button className="primary-button secondary-button" disabled={!!opening} onClick={()=>setFixtures(true)}>Contour jaws <span aria-hidden="true">↗</span></button>
         <input ref={input} hidden type="file" multiple accept=".firmament,.firmasm,.zip,.step,.stp" onChange={event => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = '';

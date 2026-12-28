@@ -1,0 +1,54 @@
+.fixture { margin:0; padding:0; border:0; width:100vw; height:100dvh; max-width:none; max-height:none; background:var(--app-bg); color:var(--text-primary); font:14px/1.5 var(--font-family); font-variant-numeric:tabular-nums }
+.fixture[open] {display:flex; flex-direction:column}
+.fixture>.rfq {width:100%}
+.fixture>header,.fixture-main nav,.contour-transport {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.fixture>header {min-height:54px; padding:8px 18px; border-bottom:1px solid var(--border-strong);background:var(--topbar)}
+.fixture>header b {margin-right:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:40vw;color:var(--text-secondary)}
+.fixture :is(.fixture-body,header) :is(button,select,input:not([type=checkbox]),textarea) {font:inherit; color:inherit; background:var(--app-bg);border:1px solid var(--border-strong); padding:7px 11px; min-width:0}
+.fixture :is(.fixture-body,header) button {cursor:pointer}
+.fixture button:disabled {opacity:.46;cursor:default}
+.fixture button:enabled:hover {border-color:var(--accent)}
+.fixture .fixture-body button.fixture-primary {background:var(--accent);color:var(--app-bg);font-weight:650}
+.fixture-body {display:grid;grid-template-columns:262px minmax(0,1fr);min-height:0;flex:1}
+.fixture-body>aside {display:flex;flex-direction:column;overflow:auto;padding:18px;background:var(--panel-bg);border-right:1px solid var(--border)}
+.fixture-body fieldset {margin:0;padding:0;border:0;min-width:0}
+.fixture-body fieldset label,.fixture-actions,.fixture-editor {display:grid;gap:7px}
+.fixture-body fieldset label {margin:12px 0;color:var(--text-secondary);font-size:13px}
+.fixture-body fieldset button {margin:0 4px 6px 0;font-size:12px}
+.fixture-actions {margin-top:auto;padding-top:18px}
+.fixture-body p {color:var(--text-secondary);margin:8px 0 14px;overflow-wrap:anywhere}
+.fixture-body small {font:11px/1.6 var(--font-mono);color:var(--gold-ink);overflow-wrap:anywhere}
+.fixture-body h2,.fixture-body h3 {margin:4px 0 10px;line-height:1.25}
+.fixture-main,.contour-scene {display:flex;flex-direction:column;min-height:0;min-width:0}
+.fixture-main {overflow:auto}
+.fixture-main nav {padding:12px 16px 0;gap:6px;border-bottom:1px solid var(--border)}
+.fixture .fixture-body .fixture-main nav button {border:none;border-bottom:3px solid transparent;padding:8px 12px}
+.fixture .fixture-body .fixture-main nav button[aria-pressed=true] {border-color:var(--gold-ink);font-weight:650}
+.fixture-status {padding:12px 20px;color:var(--gold-ink)}
+.fixture-review {display:grid;grid-template-columns:minmax(0,1fr) 265px;min-height:380px;flex:1;overflow:hidden}
+.fixture-review img,.fixture-editor iframe {width:100%;height:100%;min-height:0;object-fit:contain;border:none}
+.fixture-review img {background:#f8f9fa}
+.fixture-editor {grid-template-rows:auto minmax(0,1fr);min-height:300px;flex:1}
+.fixture-editor button {justify-self:start}
+.fixture .fixture-editor textarea {font:13px/1.5 var(--font-mono);resize:none}
+.fixture-details,.fixture-revision {padding:20px;overflow:auto;overflow-wrap:anywhere}
+.fixture-details {border-left:1px solid var(--border);background:var(--panel-bg)}
+.fixture-body section {border-top:1px solid var(--border);padding:14px 0 4px;overflow-wrap:anywhere}
+.fixture-body .fixture-warning {margin:0;padding:10px 18px;border-left:3px solid var(--gold-ink);background:var(--panel-elevated);color:var(--text-primary)}
+.fixture-intro {margin:auto;max-width:560px;padding:24px}
+.fixture-intro h1 {font-size:32px;line-height:1.15;letter-spacing:-.03em;margin:8px 0 14px}
+.fixture-intro button {margin:4px 8px 4px 0}
+.contour-canvas {flex:1;min-height:0;background:#17232c;overflow:hidden}
+.contour-transport {padding:10px 16px;gap:12px}
+.contour-transport input[type=range] {flex:1;accent-color:var(--gold-ink)}
+.contour-scene>p {font-size:12px;padding:0 16px}
+@media(max-width:1050px) {
+ .fixture-review {display:flex;flex-direction:column;overflow:auto}
+ .fixture-review>img,.contour-scene,.fixture-review>.fixture-editor {flex:none;height:440px}
+ .fixture-details {flex:none}
+}
+@media(max-width:690px) {
+ .fixture-body {display:block;overflow:auto}
+ .fixture-body>aside {display:block}
+ .fixture-review {min-height:550px}
+}

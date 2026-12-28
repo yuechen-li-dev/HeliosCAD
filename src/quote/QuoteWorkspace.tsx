@@ -61,8 +61,8 @@ function Decision({result}:{result:QuoteDecision}) {
   </section>;
 }
 
-export default function QuoteWorkspace({close}:{close:()=>void}) {
-  const [batch,setBatch]=useState(blank);
+export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:Batch}) {
+  const [batch,setBatch]=useState(initial??blank);
   const [index,select]=useState(0);
   const [mode,setMode]=useState<Mode>(modes[0]);
   const [paste,setPaste]=useState<string|null>(null);
@@ -122,7 +122,7 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
   return <main className="rfq" onDragOver={e=>e.preventDefault()} onDrop={e=>{
     e.preventDefault();if(!draft)void add(Array.from(e.dataTransfer.files));
   }}>
-    <header><button disabled={!!busy} onClick={()=>{if(clear())close()}}>← Helios</button>
+    <header><button disabled={!!busy} onClick={()=>{if(clear())close()}}>{initial?'← CAM':'← Helios'}</button>
       <strong>Quotes</strong><input aria-label="Customer and RFQ reference" placeholder="Customer / RFQ reference" value={batch.reference} disabled={!!busy}
         onChange={e=>setBatch({...batch,reference:e.target.value})}/>
       <span className="rfq-grow"/><button disabled={!count||!!busy} onClick={()=>{if(clear()){setBatch(blank);setReview(undefined);select(0);setError('')}}}>Reset</button>
@@ -234,9 +234,16 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
           </>}
           {compare && <button className="rfq-primary" onClick={compareRoutes}>Compare with {policy.profile||'shop policy'}</button>}
         </div>}
-        {(making||compare) && !line.issue && (line.fixture || line.needsFixture || line.input.jawBlanksUsd ? <section className="rfq-plan">
+        {plan?.contour && <div className="rfq-plan">
+          <strong>Reviewed contour setup · {plan.revision.slice(0,10)}</strong>
+          <p>{plan.contour.preform?'Enter preform cost per piece. ':''}Include mounting, inspection and outstanding work in Extra.</p>
+          {plan.contour.pending.map(p=><small key={p}>{p}</small>)}
+          {!line.fixture && <>{field('jawBlanksUsd','New jaw blanks · $ per pair')}
+            <small>Includes {plan.contour.jawMinutes.toFixed(2)} min jaw feed once per lot.</small></>}
+        </div>}
+        {(making||compare) && !line.issue && (line.fixture || line.needsFixture || line.input.jawBlanksUsd&&!plan?.contour ? <section className="rfq-plan">
           <div className="rfq-summary"><strong>Jaws · {line.fixture?.decision??'Review required'}</strong>
-            <button onClick={detachFixture}>Remove review</button></div>
+            {!plan?.contour && <button onClick={detachFixture}>Remove review</button>}</div>
           {line.fixture && <>
             <small>{line.fixture.profile} · {line.fixture.mount} · imported shop review</small>
             <p>{line.fixture.reason}</p>
@@ -249,7 +256,7 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
               <strong>{usd(Math.round(100*line.jaws.saved))} saved before margin</strong>
             </>}
           </>}
-        </section> : line.evidence && <small>Reusing jaws? Add the shop’s reuse.json with the revised STEP.</small>)}
+        </section> : line.evidence && !plan?.contour && <small>Reusing jaws? Add the shop’s reuse.json with the revised STEP.</small>)}
         {making && line.evidence?.error && <details><summary>CAM unavailable · review reason</summary><p>{line.evidence.error}</p></details>}
         {making && line.evidence?.geometryError && <p className="rfq-error">Geometry unavailable · {line.evidence.geometryError}</p>}
         {making && shape && <div className="rfq-plan">

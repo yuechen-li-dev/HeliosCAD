@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Aetheris, type ModelSession } from '@aetheris/cad';
 import type { ThemeName } from '../app/types';
 import type { ProjectSnapshot } from '../app/projectSnapshot';
@@ -8,6 +8,8 @@ import { Viewport } from '../viewport/Viewport';
 import { library, ready, reviewZip, runPlate, settings, type Baseline, type Review, type Settings } from './plateReview';
 import './cam.css';
 import './plate.css';
+
+const ContourWorkspace=lazy(()=>import('./ContourWorkspace'));
 
 interface Props {
   model:ModelSession; theme:ThemeName; snapshot:()=>ProjectSnapshot; open:boolean;
@@ -112,6 +114,7 @@ export default function PlateCam({model,theme,snapshot,open,previous,initial,clo
   const input=useRef<HTMLInputElement>(null);
   const active=useRef<{worker?:Aetheris}|null>(null);
   const [opts,setOpts]=useState(initial??settings);
+  const [contour,showContour]=useState(false);
   const [result,setResult]=useState<Review>();
   const [fixture,setFixture]=useState<string>();
   const [page,setPage]=useState('Part');
@@ -184,6 +187,8 @@ export default function PlateCam({model,theme,snapshot,open,previous,initial,clo
     <aside>
       <div className="plate-scroll">
         {previous && <p className="plate-revision">Comparing with {previous.file} · {previous.revision.slice(0,8)}{!result?'\nRegenerate before exporting.':''}</p>}
+        <button disabled={busy} onClick={()=>showContour(true)}>Review contour jaws…</button>
+        {contour&&file&&<Suspense fallback={<p>Loading…</p>}><ContourWorkspace initial={{file,text:snapshot().documents[file],source:snapshot().documents[snapshot().root]}} close={()=>showContour(false)}/></Suspense>}
         <small>01 / Machining</small><h2>Shop &amp; workholding</h2>
         <fieldset disabled={busy}>
           {opts.shopSource===undefined?<><select aria-label="Shop profile" value={opts.shopProfile} onChange={e=>change('shopProfile',e.target.value)}>

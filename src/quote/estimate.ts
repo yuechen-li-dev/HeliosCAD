@@ -19,7 +19,7 @@ export type Line = typeof emptyLine;
 export type Evidence = {
   product?:Product;
   file:string; sha256:string; error?:string; restoreHolding?:string; shape?:Shape; geometryError?:string;
-  plan?:{stockMm:number[]; feedMinutes:number; setups:number; tools:string[]; revision:string; holding:string};
+  plan?:{stockMm:number[]; feedMinutes:number; setups:number; tools:string[]; revision:string; holding:string;contour?:{jawMinutes:number;preform:boolean;pending:string[]}};
 };
 export type Item = {input:Line; source:string; evidence?:Evidence; document?:string; issue?:string; fixture?:FixtureReview; needsFixture?:boolean};
 export const defaultPolicy={profile:'Economy',library};
@@ -71,11 +71,15 @@ export function price({input:i,evidence,issue,fixture,needsFixture}:Item,r:Rates
     problems.push('Check shop rates. Hourly cost must be positive and margin must be below 100%.');
 
   const blanks=numeric(i.jawBlanksUsd);
+  const contour=plan?.contour;
+  if(contour?.preform&&!i.blankUsd)problems.push('Enter the supplier price per preform. The rectangular envelope contains air.');
+  if(contour && !aluminum)problems.push('The reviewed setup uses 6061-T6. Review the process before changing material.');
   const usingFixture=!external && fixture && fixture.stepSha256===evidence?.sha256 && (evidence.plan || evidence.shape);
-  if(!external && (fixture || needsFixture || i.jawBlanksUsd) && !usingFixture)
+  if(!external && (fixture || needsFixture || i.jawBlanksUsd && !contour) && !usingFixture)
     problems.push('Attach the revised STEP and its matching reuse.json before pricing the jaws.');
-  if(usingFixture && !positive(blanks)) problems.push('Enter the new jaw blank pair cost in USD.');
-  const jaws=usingFixture && positive(blanks) && positive(hourly)?fixtureCost(fixture,blanks,hourly):undefined;
+  if((usingFixture||contour) && !positive(blanks)) problems.push('Enter the new jaw blank pair cost in USD.');
+  const jaws=usingFixture && positive(blanks) && positive(hourly)?fixtureCost(fixture,blanks,hourly):
+    contour && positive(blanks) && positive(hourly)?fixtureCost({decision:'Replace',newFeedMinutes:contour.jawMinutes},blanks,hourly):undefined;
   if(jaws && !Number.isSafeInteger(Math.round(jaws.replacement*100))) problems.push('Check fixture price and feed time.');
 
   function scenario(level:Scenario) {
@@ -129,7 +133,7 @@ function offers(item:Item,rates:Rates):QuoteLot {
     const directUsd=cost?Object.values(cost.costUsd).reduce((a,b)=>a+b,0):null;
     const makeMinutes=id==='Make' && cost?
       cost.setups*numeric(rates.setupMinutes)+(cost.minutes+numeric(rates.handlingMinutes))*cost.quantity+
-        (item.fixture && item.fixture.decision!=='Keep'?item.fixture.newFeedMinutes:0):undefined;
+        (item.fixture?(item.fixture.decision==='Keep'?0:item.fixture.newFeedMinutes):item.evidence?.plan?.contour?.jawMinutes??0):undefined;
     if(!i.quantity||!i.material.trim()) problems.push('Specify quantity and material to compare equivalent offers.');
     return {directUsd,days:days(lead),reference,makeMinutes,geometry:!!range,problem:problems.join(' ')};
   }

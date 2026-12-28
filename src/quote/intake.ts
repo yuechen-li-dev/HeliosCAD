@@ -89,7 +89,7 @@ export function request(text:string,source:string):Batch {
       const ev=row.evidence as Evidence|undefined;
       return {input:fields(row.input,emptyLine),source:String(row.source??source),
         needsFixture:row.fixture || row.needsFixture ? true : undefined,
-        document:row.document?String(row.document):undefined,issue:row.issue?String(row.issue):undefined,
+        document:row.document?String(row.document):undefined,issue:ev?.plan?.contour?'Reopen the contour job in CAM and quote again to restore mounted setup evidence.':row.issue?String(row.issue):undefined,
         evidence:ev?{file:String(ev.file),sha256:String(ev.sha256),restoreHolding:String(ev.restoreHolding??ev.plan?.holding??''),
           error:'Reattach the original STEP to recalculate CAM or supply manual costs.'}:undefined};
     })};

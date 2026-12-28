@@ -1,0 +1,33 @@
+import {expect,it} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {strFromU8,unzipSync} from 'fflate';
+import {kernel} from '../test/kernel';
+import {contourQuote,contourZip,defaults,runContour} from './contourReview';
+import {estimate} from '../quote/estimate';
+
+it('reviews the mounted and transferred stock, locks the job and rebuilds prior jaws on comparison',async()=>{
+  const worker=await kernel();
+  const part={file:'Profile.step',text:readFileSync('fixtures/cam/Profile.step','utf8')};
+  const job=await runContour(worker,part,defaults,undefined,()=>{});
+  expect(job.displayError).toBe('');
+  expect(job.meshes['mounted/FixedJaw'].indices.length).toBeGreaterThan(0);
+  expect(job.turn.verification.transfer.remainingVolume).toBeCloseTo(51821.12,1);
+  expect(job.setups.map(s=>s.program.events.length)).toEqual([515,95,27]);
+  const quote=contourQuote(job);
+  expect(estimate(quote).totalCents).toBeNull();
+  quote.items[0].input.jawBlanksUsd='60';
+  expect(estimate(quote).lines[0].jaws?.selected).toBeCloseTo(87.06,2);
+  const revision={file:'Profile-Recut.step',text:readFileSync('fixtures/cam/Profile-Recut.step','utf8')};
+  const review=await runContour(worker,revision,defaults,job,()=>{});
+  expect(review.reuse?.decision).toBe('Recut');
+  expect(review.inspectionError).toBe('');
+  expect(review.nest?.report.allReachable).toBe(true);
+  expect(review.changes.map(j=>j.recutVolumeMm3)).toEqual([expect.closeTo(5.793,3),expect.closeTo(5.793,3)]);
+  const revised=contourQuote(review);
+  revised.items[0].input.jawBlanksUsd='60';
+  expect(estimate(revised).lines[0].jaws?.saved).toBeCloseTo(60,2);
+  const files=unzipSync(new Uint8Array(await (await contourZip(review)).arrayBuffer()));
+  expect(Object.keys(files).some(n=>n.endsWith('.ngc'))).toBe(false);
+  expect(JSON.parse(strFromU8(files['reuse.json'])).review.decision).toBe('Recut');
+  await expect(runContour(worker,part,{...defaults,mount:'Changed'},job,()=>{})).rejects.toThrow(/original shop/);
+},150000);

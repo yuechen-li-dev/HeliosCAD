@@ -26,7 +26,7 @@ export function readFixture(text:string):FixtureReview {
 
 // One pair per independent lot. Keep and recut avoid buying blanks. The
 // current recut plan traverses the complete path so it saves no feed time.
-export function fixtureCost(review:FixtureReview,blanks:number,hourly:number) {
+export function fixtureCost(review:Pick<FixtureReview,'decision'|'newFeedMinutes'>,blanks:number,hourly:number) {
   const feed=review.newFeedMinutes*hourly/60;
   const replacement=blanks+feed;
   const selected=review.decision==='Keep'?0:review.decision==='Recut'?feed:replacement;
