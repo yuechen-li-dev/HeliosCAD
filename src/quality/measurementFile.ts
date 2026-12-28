@@ -10,7 +10,7 @@ export const headers={
   capability:['Measurement']
 };
 
-function delimited(text:string,sep:string) {
+export function delimited(text:string,sep:string,maxColumns=4) {
   const rows:string[][]=[];
   let row:string[]=[], field='', quoted=false, closed=false;
   for(let i=0;i<text.length;i++){
@@ -21,7 +21,7 @@ function delimited(text:string,sep:string) {
       else {quoted=false;closed=true;}
     } else if(c===sep || c==='\n' || c==='\r'){
       row.push(field);field='';closed=false;
-      if(row.length>4 || rows.length>10000) throw new Error('Too many rows or columns. Use the template.');
+      if(row.length>maxColumns || rows.length>10000) throw new Error('Too many rows or columns. Use the template.');
       if(c!==sep){
         if(c==='\r' && text[i+1]==='\n') i++;
         rows.push(row);row=[];

@@ -1,0 +1,51 @@
+.rfq { height:100%; overflow:auto; background:var(--app-bg); color:var(--text-primary); font-size:14px; line-height:1.5; font-variant-numeric:tabular-nums }
+.rfq :is(button,select,input,textarea) { background:var(--app-bg); color:inherit; font:inherit; border:1px solid var(--border-strong); padding:8px 12px; min-width:0 }
+.rfq button:hover:enabled { border-color:var(--accent) }
+.rfq .rfq-primary { background:var(--accent); color:var(--app-bg); border-color:var(--accent); font-weight:650 }
+.rfq header,.rfq-tools,.rfq-summary,.rfq-cost,.rfq-paste { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.rfq header { background:var(--panel-bg); border-bottom:1px solid var(--border); padding:12px 3vw }
+.rfq header strong { padding:0 14px; font-size:17px }
+.rfq header input { width:min(26vw,340px) }
+.rfq-grow { flex:1 }
+.rfq fieldset { width:94%; max-width:1380px; margin:auto; padding:28px 0; min-width:0; border:none }
+.rfq-tools { align-items:flex-end; margin-bottom:22px }
+.rfq h1,.rfq h2,.rfq h3 { margin:0; letter-spacing:-.03em }
+.rfq h1 { font-size:30px; line-height:1.2 }
+.rfq h3 { margin:18px 0 6px }
+.rfq-caps { color:var(--accent); text-transform:uppercase; font:600 11px var(--font-mono); letter-spacing:.08em }
+.rfq p,.rfq small { display:block; color:var(--text-secondary); font-size:13px; overflow-wrap:anywhere }
+.rfq .rfq-error { color:var(--error); max-height:150px; overflow:auto }
+.rfq label { font-size:12px; color:var(--text-secondary); display:grid; gap:5px; min-width:0 }
+.rfq label :is(input,select) { width:100%; color:var(--text-primary); font-size:14px }
+.rfq-rate,.rfq aside { background:var(--panel-bg); border:1px solid var(--border); padding:20px }
+.rfq-rate { display:grid; grid-template-columns:1.3fr repeat(6,1fr); gap:14px; align-items:center; margin-bottom:24px }
+.rfq-grid { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(355px,1fr); align-items:start; gap:26px }
+.rfq-grid>* { min-width:0; overflow-wrap:anywhere }
+.rfq-fields { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+.rfq-drop { text-align:center; padding:66px 20px; border:1px dashed var(--border-strong) }
+.rfq-drop p { max-width:410px; margin:14px auto }
+.rfq-drop h2 { margin-top:12px; font-size:25px }
+.rfq-summary,.rfq-cost { justify-content:space-between }
+.rfq-summary b { font-size:25px }
+.rfq-list { margin-top:20px; overflow:auto; max-height:55vh }
+.rfq .rfq-row { display:grid; width:100%; min-width:560px; grid-template-columns:2fr .65fr 1fr 1fr 1.1fr; gap:10px; padding:14px; text-align:right; border:1px solid transparent; border-bottom-color:var(--border); align-items:center }
+.rfq-row span:first-child { text-align:left; font-weight:600 }
+.rfq-row small { font-weight:400 }
+.rfq .rfq-row[aria-pressed=true],.rfq-plan { background:var(--panel-elevated); border-left:3px solid var(--accent) }
+.rfq-plan { padding:12px; margin-bottom:14px }
+.rfq-cost { text-transform:capitalize; padding:4px 0; border-bottom:1px solid var(--border); margin-bottom:6px }
+.rfq details { margin:18px 0 }
+.rfq summary { cursor:pointer }
+.rfq-factors .rfq-fields { grid-template-columns:repeat(auto-fit,minmax(124px,1fr)); padding:12px 0 }
+.rfq .rfq-row b small { font-size:11px }
+.rfq-plan details { margin:8px 0 0 }
+.rfq-plan .rfq-cost { text-transform:none }
+.rfq-plan small { margin-top:5px }
+.rfq pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:25vh; background:var(--app-bg); padding:12px; font:13px/1.6 var(--font-mono) }
+.rfq dialog { width:min(600px,94vw); background:var(--panel-bg); color:inherit; border:1px solid var(--border-strong); padding:25px }
+.rfq dialog pre { max-height:55vh }
+.rfq dialog::backdrop { background:#0009 }
+.rfq-paste { margin:16px 0 }
+.rfq-paste textarea { flex:1 }
+@media(max-width:990px) { .rfq-grid { grid-template-columns:1fr } .rfq-rate { grid-template-columns:repeat(3,1fr) } }
+@media(max-width:580px) { .rfq-rate { grid-template-columns:repeat(2,1fr) } .rfq-tools>div:first-child { width:100% } }

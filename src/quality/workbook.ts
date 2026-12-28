@@ -2,7 +2,7 @@ import { unzipSync } from 'fflate';
 
 // Values-only OOXML subset. Resolve the single sheet through its relationship,
 // preserve empty addresses and reject formulas even if a cached value exists.
-export function workbook(bytes:Uint8Array):string[][] {
+export function workbook(bytes:Uint8Array, layout:'measurement'|'rfq'='measurement'):string[][] {
   let total=0;
   const names=new Set<string>();
   const files=unzipSync(bytes,{filter(entry){
@@ -46,12 +46,14 @@ export function workbook(bytes:Uint8Array):string[][] {
   const styles=xf?all(xf,'xf').map(x=>Number(x.getAttribute('numFmtId'))):[0];
   const rows:string[][]=[];
   for(const row of all(doc,'row')){
-    if(Number(row.getAttribute('r'))!==rows.length+1 || rows.length>10000)
+    const position=Number(row.getAttribute('r'));
+    if(layout==='rfq' && position<=10001) while(rows.length+1<position) rows.push([]);
+    if(position!==rows.length+1 || rows.length>10000)
       throw new Error('Start at A1 and remove gaps between worksheet rows.');
     const line:string[]=[];
     for(const cell of all(row,'c')){
       const ref=cell.getAttribute('r')??'';
-      const address=/^([A-D])([1-9]\d*)$/.exec(ref);
+      const address=(layout==='rfq'?/^([A-Z])([1-9]\d*)$/:/^([A-D])([1-9]\d*)$/).exec(ref);
       if(!address || Number(address[2])!==rows.length+1) throw new Error('Unexpected Excel cell '+ref+'. Use the template columns only.');
       const index=address[1].charCodeAt(0)-65;
       if(index<line.length) throw new Error('Duplicate or unordered cell '+ref);

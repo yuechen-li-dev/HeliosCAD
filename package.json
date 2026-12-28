@@ -40,7 +40,8 @@
     "monaco-editor": "^0.56.0",
     "react": "latest",
     "react-dom": "latest",
-    "three": "0.183.2"
+    "three": "0.183.2",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
