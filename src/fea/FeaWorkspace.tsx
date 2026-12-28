@@ -4,18 +4,21 @@ import solid from '../../../Aetheris/fixtures/Canonical/FEA/cantilever.firmament
 import plate from '../../../Aetheris/fixtures/Canonical/FEA/layered-plate.firmament?raw';
 import { saveFile } from '../platform/saveFile';
 import { ContourView, fmt } from './ContourView';
+import { StudyFields, type StudyOutline } from './StudyFields';
+import { WorkspaceTitle } from '../app/Workspaces';
 import './fea.css';
 
 type Study = 'current' | 'beam' | 'plate';
-type Props = { source:string; name:string; draft:(source:string)=>ReturnType<Aetheris['draftFea']>; onClose:()=>void };
+type Props = { open:boolean; standalone:boolean; reference:React.ReactNode; outline:StudyOutline; source:string; name:string; draft:(source:string)=>ReturnType<Aetheris['draftFea']>; onClose:()=>void };
 const message = (e: unknown) => e instanceof Error ? e.message : 'Could not run the study. Check the source and try again.';
 
-export default function FeaWorkspace({ source, name, draft, onClose }:Props) {
+export default function FeaWorkspace({ open, standalone, reference, outline, source, name, draft, onClose }:Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const active = useRef<{ worker?:Aetheris } | null>(null);
   const [study,select] = useState<Study>('current');
-  const [texts,setTexts] = useState({current:'',beam:solid,plate});
-  const [preparing,setPreparing] = useState(true);
+  const [texts,setTexts] = useState({current:standalone?source:'',beam:solid,plate});
+  const [saved,setSaved] = useState(texts);
+  const [preparing,setPreparing] = useState(!standalone);
   const [generated,setGenerated] = useState(false);
   const [draftError,setDraftError] = useState('');
   const [failure,setFailure] = useState('');
@@ -23,11 +26,21 @@ export default function FeaWorkspace({ source, name, draft, onClose }:Props) {
   const [running,setRunning] = useState(false);
   const [showInput,setShowInput] = useState(true);
   const text = texts[study];
+  const label = study==='current'?name:study==='beam'?'Cantilever':'Perforated plate';
+  function update(text:string) {
+    invalidate();
+    setTexts(old=>({...old,[study]:text}));
+  }
   useEffect(()=>{
+    if(!open)return;
     const node=dialog.current!;
     node.showModal();
+    return ()=>node.close();
+  },[open]);
+  useEffect(()=>{
+
     let live=true;
-    draft(source).then(data=>{
+    if(!standalone)draft(source).then(data=>{
       if (!live) return;
       setGenerated(data.generated);
       setTexts(old=>({...old,current:data.source}));
@@ -36,9 +49,9 @@ export default function FeaWorkspace({ source, name, draft, onClose }:Props) {
       live=false;
       active.current?.worker?.terminate();
       active.current=null;
-      node.close();
+
     };
-  },[source,draft]);
+  },[source,draft,standalone]);
 
   function invalidate() {
     setResult(undefined); setFailure(''); setShowInput(true);
@@ -68,16 +81,30 @@ export default function FeaWorkspace({ source, name, draft, onClose }:Props) {
   const issue = failure || (study==='current' ? draftError : '');
   const peak = (rows:number[][], read:(row:number[])=>number) => fmt(rows.reduce((v,row)=>Math.max(v,read(row)),0));
   const vector = (values:number[]) => values.map(n=>fmt(Math.abs(n)<1e-8 ? 0 : n)).join(', ')+' N';
-  return <dialog ref={dialog} aria-label="FEA workspace" className="fea-shell" onCancel={e=>{ e.preventDefault(); onClose(); }}
+  if(!open)return null;
+  async function save() {
+    try {
+      await saveFile(new Blob([text],{type:'text/plain'}),label.replace(/[^\w.-]/g,'_')+'-study.firmament');
+      setSaved(old=>({...old,[study]:text}));
+    } catch(e) { setFailure(message(e)); }
+  }
+  function close() {
+    if(standalone && (Object.keys(texts) as Study[]).some(k=>texts[k]!==saved[k])
+      && !window.confirm('Leave FEA and discard unsaved study changes?'))return;
+    cancel();onClose();
+  }
+  return <dialog ref={dialog} aria-label="FEA workspace" className="fea-shell" onCancel={e=>{ e.preventDefault(); close(); }}
     onKeyDown={e=>{ e.stopPropagation(); if ((e.ctrlKey||e.metaKey) && e.key==='Enter') { e.preventDefault(); void run(); } }}>
-    <header><button onClick={onClose}>← Design</button><strong>FEA</strong> Linear elastic
+    <header><button onClick={close}>{standalone?'← Home':'← Design'}</button><WorkspaceTitle area="FEA" mode="Linear static" part={label}/>
       <span role="status">{running ? 'Solving…' : result ? result.study ? result.study.status==='converged' ? 'Solved · peak converged' : 'Solved · peak unresolved' : 'Solved · convergence unchecked' : issue ? 'Check study' : 'Setup'}</span>
     </header>
     <aside>
       <label>Study<select value={study} disabled={running} onChange={e=>{select(e.target.value as Study);invalidate();}}>
         <option value="current">Current · {name}</option>
-        <option value="beam">Cantilever · solid</option>
-        <option value="plate">Perforated plate · layered</option>
+        <optgroup label="Examples">
+          <option value="beam">Cantilever · solid</option>
+          <option value="plate">Perforated plate · layered</option>
+        </optgroup>
       </select></label>
       {result && <section>
         <h2>{result.analysis}</h2>
@@ -106,28 +133,30 @@ export default function FeaWorkspace({ source, name, draft, onClose }:Props) {
       </section>}
       {issue && <p role="alert" className="fea-warning">{issue}</p>}
       {study==='current' && preparing && <p>Reading design…</p>}
-      {(study!=='current' || (!preparing && !draftError)) && <>
-        {result && <button aria-expanded={showInput} onClick={()=>setShowInput(!showInput)}>{showInput ? 'Hide source' : 'Edit study'}</button>}
-        {showInput && <>
-          <p>{study==='current' ? generated ? 'Proposed cantilever · 6061-T6 aluminum, fixed −X, −10 N in Z at +X. Review the assumptions below.' : 'Using the declared analysis.' : study==='plate' ? 'A36 steel · 1.6 N upward at the free end. Experimental layered solver.' : '6061-T6 aluminum · 100 N transverse tip load.'}</p>
-          <textarea aria-label="Study source" spellCheck={false} disabled={running} value={text}
-            onChange={e=>{ invalidate(); setTexts({...texts,[study]:e.target.value}); }}/>
-        </>}
+      {result&&<button aria-expanded={showInput} onClick={()=>setShowInput(!showInput)}>{showInput?'Show results':'Edit study'}</button>}
+      {showInput&&!(study==='current'&&draftError)&&!(study==='current'&&preparing)&&<>
+        {study==='current'&&generated&&<p className="fea-warning">Proposed load case. Check the material, fixed region and force before solving.</p>}
+        <StudyFields key={study} text={text} outline={outline} disabled={running} update={update}/>
       </>}
       <footer>
         {running ? <button onClick={cancel}>Cancel solve</button> :
           <button className="fea-run" disabled={!text.trim()} onClick={run}>Run analysis</button>}
-        <button disabled={running || !text} onClick={()=>void saveFile(new Blob([text],{type:'text/plain'}),'study.firmament').catch(e=>setFailure(message(e)))}>Save study</button>
-        <small>Separate working copy. Save edits before leaving FEA.</small>
+        <button disabled={running || !text} onClick={()=>void save()}>Save study</button>
+        <small>{standalone?'Save a working copy before leaving FEA.':'Study edits stay separate from Design. Save a copy before changing the model or leaving the project.'}</small>
       </footer>
     </aside>
-    <main>{result ? <ContourView job={result}/> : <div className="fea-start">
-      <small>LINEAR STATIC &nbsp; / &nbsp; N · mm · MPa</small>
-      <h1>{running ? 'Solving the load case…' : 'Explore stress and displacement'}</h1>
-      {running ? <><progress/><p>Running locally in a worker. You can cancel this solve.</p></> :
-        <><p>Use a box or rectangular plate with through openings. Review the material, restraints and force before solving. Choose a sample to try a different model.</p>
-        <button onClick={()=>{ select('beam'); invalidate(); }}>Solid cantilever</button>
-        <button onClick={()=>{ select('plate'); invalidate(); }}>Perforated plate</button></>}
-    </div>}</main>
+    <main>{result&&!showInput?<ContourView job={result}/>:
+      running?<div className="fea-start"><h1>Solving {label}…</h1><progress/><p>Running locally. You can cancel this solve.</p></div>:
+      study==='current'&&(preparing||draftError)?<div className="fea-start">
+        <h1>{preparing?'Reading design…':'This design needs a study'}</h1>
+        {!preparing&&<p>Start with one box or a rectangular plate with through openings. Open a self-contained Firmament analysis from Home or select an example under Study.</p>}
+      </div>:<section className="study-editor">
+        {study==='current'&&reference&&<section className="study-reference">
+          {reference}<span>Design reference · study edits appear after solving</span>
+        </section>}
+        <div><h2>Study source</h2><span>N · mm · MPa</span></div>
+        <textarea aria-label="Study source" spellCheck={false} value={text} onChange={e=>update(e.target.value)}/>
+        <small>Fields and source edit the same working copy. Run analysis to refresh the contours. Ctrl + Enter</small>
+      </section>}</main>
   </dialog>;
 }

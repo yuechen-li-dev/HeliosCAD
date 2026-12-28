@@ -56,7 +56,7 @@ test('the bearing mount keeps distinct seat dimensions through edits, Undo and A
   await expect(page.locator('.workspace-identity small')).toContainText('showcase-bearing-mount.firmament');
   await expect(page.locator('.workspace-identity strong')).toHaveText('BearingMount');
   await cam.click();
-  await expect(page.getByRole('dialog', { name: /No machining job/ })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /Plan machining for this part/ })).toBeVisible();
   await expect(workspace).toHaveCount(0);
 });
 

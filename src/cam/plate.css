@@ -3,6 +3,8 @@
 .plate-shell aside{border-right:1px solid var(--border);background:var(--panel-bg)}
 .plate-shell header b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:30vw}
 .plate-scroll{flex:1;overflow:auto;padding:22px 18px}
+.plate-route { border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:16px }
+.plate-route button { width:100% }
 .plate-shell small{font:600 11px var(--font-mono);color:var(--gold-ink);letter-spacing:.07em;text-transform:uppercase}
 .plate-shell fieldset{margin:0;padding:0;border:0;min-width:0}
 .plate-shell fieldset label{display:flex;gap:8px;align-items:center;margin:10px 0}

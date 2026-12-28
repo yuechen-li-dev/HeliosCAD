@@ -3,7 +3,9 @@
 .fixture>.rfq {width:100%}
 .fixture>header,.fixture-main nav,.contour-transport {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
 .fixture>header {min-height:54px; padding:8px 18px; border-bottom:1px solid var(--border-strong);background:var(--topbar)}
-.fixture>header b {margin-right:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:40vw;color:var(--text-secondary)}
+.fixture>header .area-title {margin-right:auto}
+.fixture-presets {margin:14px 0}
+.fixture-presets summary {cursor:pointer;color:var(--gold-ink)}
 .fixture :is(.fixture-body,header) :is(button,select,input:not([type=checkbox]),textarea) {font:inherit; color:inherit; background:var(--app-bg);border:1px solid var(--border-strong); padding:7px 11px; min-width:0}
 .fixture :is(.fixture-body,header) button {cursor:pointer}
 .fixture button:disabled {opacity:.46;cursor:default}

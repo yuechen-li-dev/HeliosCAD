@@ -13,10 +13,7 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .welcome-header nav a { color: inherit; text-decoration: none; }
 .welcome-header nav a:hover { text-decoration: underline; text-underline-offset: 5px; }
 .theme-toggle { padding: 8px 0; background: transparent; color: inherit; }
-.primary-button { min-height: 48px; min-width: 180px; padding: 12px 22px; background: var(--catalog-ink); color: var(--catalog-bg); border: 2px solid var(--catalog-rule); font-weight: 600; }
-.primary-button span { margin-left: 24px; }
-:root[data-theme="bronze-age"] .welcome-hero .primary-button { background: var(--accent); color: #0c100e; }
-.primary-button:hover { background: var(--accent-hover); color: var(--panel-elevated); }
+
 .welcome-main { width: 100%; margin: 0 auto; padding: 0 24px 32px; container-type: inline-size; }
 .welcome-hero { padding: 40px 0 40px; text-align: center; }
 .welcome-wordmark { font-size: clamp(52px, 7vw, 112px); font-weight: 500; letter-spacing: -.055em; line-height: 1.1; margin: 0 0 8px; }
@@ -29,10 +26,7 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 .hero-statements[data-paused="true"] .hero-statement-track, .hero-statements:hover .hero-statement-track, .hero-statements:focus-within .hero-statement-track { animation-play-state: paused; }
 @keyframes hero-roll-up { 0%, 29% { transform: translateY(0); } 33%, 62% { transform: translateY(-32px); } 66%, 95% { transform: translateY(-64px); } 100% { transform: translateY(-96px); } }
 @media (prefers-reduced-motion: reduce) { .hero-statement-track { animation: none; }.hero-statement-control { display: none; } }
-.hero-actions { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; }
-.hero-actions .primary-button { min-height: 60px; min-width: 210px; border-width: 3px; font-size: 17px; }
-.hero-actions .secondary-button, :root[data-theme="bronze-age"] .welcome-hero .secondary-button { background: transparent; color: var(--catalog-ink); }
-.hero-actions .secondary-button:hover { background: var(--catalog-ink); color: var(--catalog-bg); }
+
 .gallery-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .gallery-heading h2 { font-size: 23px; font-weight: 600; letter-spacing: -.04em; margin: 0; }
 .gallery-heading input { width: 225px; padding: 10px 0; border: 0; border-bottom: 2px solid var(--catalog-rule); background: transparent; font-size: 13px; }
@@ -131,7 +125,7 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
 @media (min-width: 1500px) { .showcase-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1350px) { .toolbar { display: none; }.workspace-tabs { margin-left: auto; }.workspace-identity { max-width: 150px; padding: 0 12px; }.brand { min-width: 110px; }.top-actions { padding: 0 6px; }.workspace-tabs button { padding: 0 8px; }.statusbar .status-revisions { display: none; } }
 @media (max-width: 1050px) { .workspace-identity { display: none; }.showcase-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.welcome-main { padding: 28px; }.workflow-strip { gap: 12px; }.workflow-strip small { display: none; }.dock-tabs button { padding-inline: 8px; }.statusbar .status-runtime { display: none; } }
-@media (max-width: 760px) { .welcome-header { padding: 0 18px; }.welcome-header nav { gap: 12px; font-size: 11px; }.preview-label { display: none; }.welcome-main { padding: 28px 18px; }.welcome-intro { display: block; }.primary-button { margin-top: 18px; }.workflow-strip { flex-wrap: wrap; gap: 10px; font-size: var(--type-caption); }.gallery-heading { display: block; }.gallery-heading input { box-sizing: border-box; width: 100%; margin-top: 18px; }.showcase-grid { grid-template-columns: 1fr; }.welcome-footer { display: block; padding: 18px; line-height: 1.8; }.welcome-footer span { display: block; }.helios-app::after { content: 'Helios is designed for a desktop workspace. Use a wider window to edit and inspect geometry.'; position: fixed; bottom: 26px; left: 0; right: 0; z-index: 20; padding: 14px; background: var(--panel-elevated); border-top: 1px solid var(--accent); font-size: var(--type-ui); }.workspace-tabs button { font-size: var(--type-caption); padding-inline: 6px; }.top-actions select { display: none; }.utility-dock { display: none; }.workspace { grid-template-columns: minmax(0, 1fr); }.brand { min-width: 84px; padding: 0 8px; }.brand small { display: none; }}
+@media (max-width: 760px) { .welcome-header { padding: 0 18px; }.welcome-header nav { gap: 12px; font-size: 11px; }.preview-label { display: none; }.welcome-main { padding: 28px 18px; }.welcome-intro { display: block; }.workflow-strip { flex-wrap: wrap; gap: 10px; font-size: var(--type-caption); }.gallery-heading { display: block; }.gallery-heading input { box-sizing: border-box; width: 100%; margin-top: 18px; }.showcase-grid { grid-template-columns: 1fr; }.welcome-footer { display: block; padding: 18px; line-height: 1.8; }.welcome-footer span { display: block; }.helios-app::after { content: 'Helios is designed for a desktop workspace. Use a wider window to edit and inspect geometry.'; position: fixed; bottom: 26px; left: 0; right: 0; z-index: 20; padding: 14px; background: var(--panel-elevated); border-top: 1px solid var(--accent); font-size: var(--type-ui); }.workspace-tabs button { font-size: var(--type-caption); padding-inline: 6px; }.top-actions select { display: none; }.utility-dock { display: none; }.workspace { grid-template-columns: minmax(0, 1fr); }.brand { min-width: 84px; padding: 0 8px; }.brand small { display: none; }}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 /* Welcome proportions stay independent of the compact dialog/dock gallery. */
@@ -150,19 +144,17 @@ button, a { transition: background-color 100ms, border-color 100ms, color 100ms;
   .welcome-hero { padding: 44px 0 52px; }
   .welcome-header { padding-inline: 18px; }
   .welcome-header nav { gap: 18px; }
-  .primary-button { min-width: 150px; }
+
 }
 @media (max-width: 760px) {
   .welcome-header { gap: 12px; min-height: 66px; padding: 10px 12px; }
   .welcome-brand { font-size: 20px; }
   .welcome-header nav { gap: 12px; font-size: 12px; }
   .welcome-header nav a[href="/projects"] { display: none; }
-  .welcome-header .primary-button { min-width: 0; min-height: 42px; margin-top: 0; padding: 10px 12px; }
-  .primary-button span { margin-left: 8px; }
+
   .welcome-main { padding-inline: 12px; }
   .welcome-hero { padding: 40px 0 44px; }
-  .hero-actions { gap: 12px; }
-  .hero-actions .primary-button { min-width: 0; padding: 14px 18px; font-size: 15px; margin-top: 0; }
+
   .welcome-main .showcase-grid { grid-template-columns: 1fr; gap: 16px; }
   .welcome-main .gallery-heading { display: flex; }
   .welcome-main .gallery-heading input { width: 175px; margin-top: 0; }

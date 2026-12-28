@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { DesignReference } from './DesignReference';
 import type { ConstructProjection, Diagnostic, EdgeFinishKind, EdgeFinishRange, EditableProperty, FieldProjection, LanguageOutline, ModelSession, LanguageEditOperation, LanguageField, MotionPose, OutlineField, OutlineNode, PaletteItem, SelectionDescription, SemanticSchema, UnitValue } from '@aetheris/cad';
 import { prepareStepImport, WebSdkCadRuntime } from '../sdk/CadRuntime';
 import { AetherisWorkerClient, type BuildResult } from '../sdk/AetherisWorkerClient';
@@ -67,6 +68,7 @@ import { isHoleTool } from '../graph/holeAuthoring';
 import { TutorialPanel } from '../learn/TutorialPanel';
 import type { PlacementActions, PlacementGuide } from '../viewport/featurePlacement';
 import { navigate } from '../navigation';
+import { AreaIcon, WorkspaceTitle, type DesignArea } from './Workspaces';
 import { generatedSetup, presetFor, type Preset } from '../cam/presets';
 import { saveFile } from '../platform/saveFile';
 import { artifactBuild, buildStamp, claudeEdition, partdownTools } from '../platform/target';
@@ -86,7 +88,7 @@ type UtilityTab = { kind: 'files' } | { kind: 'inspector' } | { kind: 'examples'
 const IMPORTED_PART_NOTE = 'Pick a face to finish its outer rim, or an edge to finish that edge. Use the Label tab for datums, sizes, tolerances and notes.';
 const IMPORTED_FINISH_RUNTIME_NOTE = 'This Aetheris runtime needs an update to finish imported edges or rims. Use the Label tab for datums, sizes, tolerances and notes.';
 
-export function HeliosApp({ project, initialWorkspace, chooseBase = false, onShowcase, onSave, onPublish, onBack, onSignOut }: { project?: Project; initialWorkspace?: WorkspaceProject; chooseBase?: boolean; onShowcase?: () => void; onSave?: (source: string) => Promise<void>; onPublish?: (payload: { expectedRevisionId: string; title: string; description: string; category: string; tags: string[]; previewPngBase64: string }) => Promise<void>; onBack?: () => void; onSignOut?: () => void } = {}) {
+export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', chooseBase = false, onShowcase, onSave, onPublish, onBack, onSignOut }: { project?: Project; initialWorkspace?: WorkspaceProject; initialArea?: DesignArea; chooseBase?: boolean; onShowcase?: () => void; onSave?: (source: string) => Promise<void>; onPublish?: (payload: { expectedRevisionId: string; title: string; description: string; category: string; tags: string[]; previewPngBase64: string }) => Promise<void>; onBack?: () => void; onSignOut?: () => void } = {}) {
   const [learnPage, setLearnPage] = useState<string | null>(null);
   const [runtime] = useState(() => new WebSdkCadRuntime());
   const [buildClient] = useState(() => new AetherisWorkerClient(runtime));
@@ -129,10 +131,15 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const sourceRevisionRef = useRef(0);
   const [displayRevision, setDisplayRevision] = useState<number | null>(null);
   const [camPreset, setCamPreset] = useState(() => presetFor(initialWorkspace?.exampleId));
+  const pendingArea = useRef(initialArea);
   const [fea, setFea] = useState(false);
+  const [feaRevision, setFeaRevision] = useState<number>();
+  const [standaloneStudy,setStandaloneStudy] = useState(false);
+  const outlineStudy = useCallback((text:string, revision:string) => runtime.outline(text, 'study.firmament', revision), [runtime]);
   const draftFea = useCallback((text: string) => runtime.draftFea(text), [runtime]);
   const [quality, setQuality] = useState<ReturnType<typeof snapshot> | null>(null);
   const camHelp = useRef<HTMLDialogElement>(null);
+  const [showSetup,setShowSetup]=useState(false);
   const [generating, setGenerating] = useState(false);
   const [camError, setCamError] = useState('');
   const [plateSession,setPlateSession] = useState<PlateSession>();
@@ -351,6 +358,16 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     let current = true;
     void runtime.restart().then(async () => {
       if (!current) return;
+      // A declared analysis belongs to the FEA compiler. Only plain parts need a CAD build.
+      if (pendingArea.current==='FEA' && onShowcase) {
+        const study = await runtime.draftFea(source).catch(()=>null);
+        if (!current) return;
+        if (study && !study.generated) {
+          setStandaloneStudy(true);
+          setBusy(null);
+          return;
+        }
+      }
       await submitBuild(source, sourceName, sourceRevisionRef.current);
       const schema = await runtime.schema(); if (current) setSemanticSchema(schema);
     }).catch(error => { if (current) { setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER')]); setBusy(null); } });
@@ -1311,6 +1328,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   }
   function openSetupDialog() {
     setCamError('');
+    setShowSetup(true);
     camHelp.current?.showModal();
   }
   async function replacePlate(file:File, previous:PlateSession['previous'], initial:PlateSession['initial']) {
@@ -1353,13 +1371,24 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const feaAction: PaletteCommand = {
     id: 'fea', label: 'FEA', detail: 'Solve linear elastic stress and displacement',
     unavailable: documentControlsHint ?? (busy || buildStarted !== null || importingStep ? 'Wait for the current build.' : null),
-    run: () => { setExportOpen(false); setFea(true); },
+    run: () => { setExportOpen(false); setFeaRevision(sourceRevision); setFea(true); },
   };
   const qualityAction: PaletteCommand = {
     id: 'quality', label: 'Quality', detail: 'First article inspection, readings, evidence, crossed Gage R&R and process capability',
     unavailable: camAction.unavailable,
     run: () => { setExportOpen(false); setQuality(snapshot()); },
   };
+  // Consume a home-page request only once, after the initial build has settled.
+  const launchArea = useEffectEvent((area:DesignArea) => {
+    const command = area === 'CAM' ? camAction : area === 'FEA' ? feaAction : qualityAction;
+    if (!command.unavailable) command.run();
+  });
+  useEffect(() => {
+    if (pendingArea.current === 'Design' || busy || buildStarted !== null) return;
+    const area = pendingArea.current;
+    pendingArea.current = 'Design';
+    launchArea(area);
+  }, [busy, buildStarted]);
   const paletteCommands: PaletteCommand[] = [
     camAction, feaAction, qualityAction,
     { id: 'learn', label: 'Learn Firmament', detail: 'Tutorials and full language reference · F1', run: () => setLearnPage('helios/learning.md') },
@@ -1421,9 +1450,11 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
           : <button disabled={documentControlsBlocked || !!busy} title={documentControlsHint ?? 'Open a STEP part or assembly'} onClick={() => fileInput.current?.click()}>Import STEP</button>}
         <button disabled={pendingGraphFields} title="Download source, or a portable workspace with all imported assets · Ctrl+S" onClick={() => onSave ? void save() : downloadSource()}>{!onSave && Object.keys(projectDocuments.current).length > 1 ? 'Save workspace' : 'Save source'}</button>
         <button className="build-action" disabled={buildStarted !== null || !!busy || documentControlsBlocked} title={documentControlsHint ?? 'Build project · Ctrl+Enter'} onClick={() => void rebuildSource()}>{buildStarted !== null ? `Building · ${elapsedSeconds.toFixed(1)} s` : 'Build'}</button>
-        <button disabled={!!camAction.unavailable} title={camAction.unavailable ?? camAction.detail} onClick={camAction.run}>CAM</button>
-        <button disabled={!!feaAction.unavailable} title={feaAction.unavailable ?? feaAction.detail} onClick={feaAction.run}>FEA</button>
-        <button disabled={!!qualityAction.unavailable} title={qualityAction.unavailable ?? qualityAction.detail} onClick={qualityAction.run}>Quality</button>
+        <div className="area-tools" role="group" aria-label="Part workspaces">
+          {([['CAM',camAction],['FEA',feaAction],['Quality',qualityAction]] as const).map(([area,command])=>
+            <button key={area} disabled={!!command.unavailable} title={command.unavailable ?? command.detail}
+              onClick={command.run}><AreaIcon area={area}/>{area}</button>)}
+        </div>
         <ExportPicker formats={model?.exportFormats ?? []} disabled={!model || !!busy || buildStarted !== null || documentControlsBlocked} open={exportOpen} onOpen={setExportOpen} onExport={exportSelected}
           notice={drawingNotice?.revision === sourceRevision ? drawingNotice : null} onDismiss={() => setDrawingNotice(null)} />
       </nav>
@@ -1632,27 +1663,36 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     </main>
     <WorkspaceStatus busy={importingStep ? 'Reading STEP solids' : busy ?? (workerFailed ? 'Worker failed' : null)} elapsed={elapsedSeconds} runtimeName={runtimeName} model={model} sourceRevision={sourceRevision} displayRevision={displayRevision} diagnostics={shownDiagnostics} timing={lastTiming} theme={theme} viewMode={viewMode} onRestart={() => { void buildClient.restart().then(() => submitBuild(source, sourceName)).catch(error => setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER-RESTART')])); }} />
     {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
-    <dialog className="cam-help" ref={camHelp} aria-labelledby="cam-help-title" onKeyDown={e => e.stopPropagation()}>
-      <h2 id="cam-help-title">{linkedJob ? 'Generate a new setup' : 'No machining job is linked to this part'}</h2>
-      {linkedJob && <p>This replaces the active setup and its results. Reopen the example to restore its original machining plan.</p>}
-      {model?.mesh.importedAsset ? <p>Imported STEP geometry has no Compose operations. Use a Firmament part to generate a milling setup.</p> : <>
-        <p>Generate a +Z milling setup for a self-contained Compose part with a rectangular base. Review the proposed stock, tools and support before verifying.</p>
-        <button type="button" disabled={generating} onClick={generateSetup}>
-          {generating ? 'Reading part geometry…' : 'Generate setup'}</button>
-        {camError && <p role="alert">{camError}</p>}
-      </>}
-      {linkedJob ? <form method="dialog"><button>Cancel</button></form> : <>
-        <p>Or inspect this part in Design.</p>
-        <form method="dialog">
-          <button onClick={() => setEditorMode('label')}>Inspect PMI</button>
-          <button onClick={() => { if (!measuring) commands.find(c => c.id === 'measure')?.run(); }}>Measure</button>
-          <button>Close</button>
-        </form>
-        {!artifactBuild && <a href="/?example=bearing-mount" target="_blank" rel="noopener">Open Bearing mount ↗</a>}
-      </>}
+    <dialog className={linkedJob?'cam-help':'cam-help cam-plan'} ref={camHelp} aria-labelledby="cam-help-title"
+      onClose={()=>setShowSetup(false)} onKeyDown={e=>e.stopPropagation()}>
+      <header>{!linkedJob&&<button onClick={()=>camHelp.current?.close()}>← Design</button>}
+        <WorkspaceTitle area="CAM" mode="Milling setup" part={partName}/></header>
+      <section>
+        <h2 id="cam-help-title">{linkedJob?'Generate a new setup':'Plan machining for this part'}</h2>
+        {linkedJob&&<p>Generating a new setup replaces the active machining plan and its results.</p>}
+        {model?.mesh.importedAsset?<p>Open a single STEP plate as its own design to prepare workholding. Assemblies require separate setups.</p>:<>
+          <p>Generate a +Z milling setup for a self-contained Compose part with a rectangular base.</p>
+          {!linkedJob&&<ol>
+            <li>Derive stock and tools from the geometry.</li>
+            <li>Review support, feeds and machine limits.</li>
+            <li>Verify toolpaths and stock before exporting.</li>
+          </ol>}
+          <button type="button" disabled={generating} onClick={generateSetup}>
+            {generating?'Reading part geometry…':'Generate setup'}</button>
+          {camError&&<p role="alert">{camError}</p>}
+        </>}
+        <form method="dialog">{linkedJob?<button>Cancel</button>:<>
+          <button onClick={()=>setEditorMode('label')}>Inspect PMI</button>
+          <button onClick={()=>{if(!measuring)commands.find(c=>c.id==='measure')?.run()}}>Measure</button>
+        </>}</form>
+      </section>
+      {!linkedJob&&showSetup&&model&&<DesignReference model={model} theme={theme}/>}
     </dialog>
-    {fea && <Suspense fallback={<div className="app-loading" role="status">Opening FEA…</div>}>
-      <FeaWorkspace source={source} name={partName || sourceName} draft={draftFea} onClose={()=>setFea(false)}/>
+    {feaRevision===sourceRevision && <Suspense fallback={<div className="app-loading" role="status">Opening FEA…</div>}>
+      <FeaWorkspace key={sourceRevision} open={fea} source={source} name={partName || sourceName} draft={draftFea}
+        outline={outlineStudy} standalone={standaloneStudy}
+        reference={gate.modelCurrent&&model?<DesignReference model={model} theme={theme}/>:null}
+        onClose={()=>standaloneStudy&&onShowcase?onShowcase():setFea(false)}/>
     </Suspense>}
     {quality && model && <Suspense fallback={<div role="status" className="app-loading">Opening Quality…</div>}>
       <QualityWorkspace capability={study => runtime.capabilityStudy(study)} analyze={study => runtime.crossedGage(study)} model={model} theme={theme} part={partName} project={quality}

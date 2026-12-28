@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from '../app/Workspaces';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CharacteristicPlan, ModelSession } from '@aetheris/cad';
 import type { ThemeName } from '../app/types';
@@ -194,7 +195,7 @@ function Inspection({ model, theme, project, part, onClose, onLabel, plan, analy
   const history = article?.readings.filter(r=>r.key===key) ?? [];
   const site = active && (active.target || active.item.name);
   return <>
-    <header>{back}<strong>Quality</strong><span>{part} · First article</span>
+    <header>{back}<WorkspaceTitle area="Quality" mode="First article" part={part}/>
       {tools}
       <small title={data.baseline}>Revision {data.baseline.slice(0,10)}</small>
       <span className="q-space" />

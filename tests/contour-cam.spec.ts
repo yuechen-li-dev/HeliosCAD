@@ -20,8 +20,9 @@ test('mounted plate revision drops old programs and carries its recut decision i
   }
 
   await page.goto('/');
+  await button('CAM').click();
   await button('Contour jaws').click();
-  await button('Try rounded plate').click();
+  await button('Example · Rounded plate').click();
   await button('Generate & verify').click();
   const original = await review();
   expect(Object.keys(original).filter(path => path.endsWith('.ngc')).sort())

@@ -1,6 +1,8 @@
 # Stress and displacement in Helios
 
-Choose **FEA** in Design. For a first run, select **Perforated plate**, then **Run analysis**. The isolated worker uses the Aetheris linear elastic solver. You can cancel it while it runs.
+From Home, choose **FEA → Open study or part** to load a self-contained Firmament file. A file with a declared analysis opens directly in FEA and returns to Home. From Design, choose **FEA** to use the current part. To try an example, select **Perforated plate**, then **Run analysis**. You can cancel the solve while it runs.
+
+The setup panel comes from the compiler’s outline. Edit the material, restrained axes, force vector or solver settings directly. The source updates with each change. The reference view shows the Design model. Solve the working copy to see the study geometry and contours. Return to FEA on the same design revision to resume your study. Save the study before editing the design or closing the project.
 
 ## Read a contour
 

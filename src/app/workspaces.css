@@ -1,0 +1,43 @@
+.area-icon { flex:none; vertical-align:middle }
+.design-reference { background:var(--viewport-bg); min-height:0; min-width:0; overflow:hidden }
+.design-reference>.viewport-shell { height:100%; width:100% }
+.start-workspaces { max-width:1000px; margin:26px auto 0; text-align:left; border:1px solid var(--border-strong); background:var(--panel-bg); color:var(--text-primary) }
+.start-workspaces nav { display:flex; border-bottom:1px solid var(--border); background:var(--app-bg) }
+.start-workspaces button { background:transparent; color:inherit; font:inherit; font-weight:550 }
+.start-workspaces nav button { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; padding:16px 8px; gap:9px; font-size:15px; border:0; border-right:1px solid var(--border); color:var(--text-secondary); white-space:nowrap }
+.start-workspaces nav button:last-child { border:0 }
+.start-workspaces nav button[aria-pressed=true] { background:var(--panel-bg); box-shadow:inset 0 3px var(--gold); color:var(--text-primary) }
+.start-workspaces nav button[aria-pressed=true] svg,.start-workspaces button:hover { color:var(--gold-ink) }
+.start-options { display:flex; justify-content:space-between; align-items:center; gap:18px; padding:24px 26px }
+.start-options h2 { font-size:20px; font-weight:600; margin:0; letter-spacing:-.03em }
+.start-options p { color:var(--text-secondary); font-size:14px; margin:6px 0 0; line-height:1.45; max-width:460px }
+.start-options fieldset { display:flex; gap:8px; flex-wrap:wrap; margin:0; padding:0; border:0; flex:none; min-width:0; max-width:100% }
+.start-options button { padding:12px 16px; border:1px solid var(--border-strong); font-size:14px }
+.start-options button:hover { border-color:var(--gold) }
+.start-options button:first-child { color:var(--accent-contrast); background:var(--accent); border-color:var(--accent) }
+.start-options button:first-child:hover { background:var(--accent-hover) }
+.start-examples { display:flex; gap:18px; align-items:baseline; padding:14px 26px; border-top:1px solid var(--border); color:var(--text-secondary); font-size:14px; flex-wrap:wrap }
+.start-examples button { padding:2px 0; color:var(--gold-ink); border:0; border-bottom:1px solid currentColor }
+.area-title { display:flex; align-items:center; gap:12px; min-width:0; white-space:nowrap }
+.area-title strong { display:inline-flex; align-items:center; gap:7px; font-size:15px; padding-left:12px; border-left:1px solid var(--border-strong) }
+.area-title svg { color:var(--gold-ink) }
+.area-title b { font-weight:500; color:var(--text-secondary); overflow:hidden; max-width:28vw; text-overflow:ellipsis }
+.area-title b::before { content:'/'; padding-right:12px; color:var(--border-strong) }
+.workspace-tabs .area-tools { display:flex; align-items:center; margin-inline:4px; padding-inline:6px; border-inline:1px solid var(--border-strong); gap:2px }
+.workspace-tabs .area-tools button { display:flex; align-items:center; gap:6px; padding-inline:8px }
+.workspace-tabs .area-tools svg { width:15px; color:var(--gold-ink) }
+@media(max-width:1460px) { .area-tools svg { display:none } }
+@media(max-width:940px) {
+  .start-options { flex-direction:column; align-items:flex-start; padding:18px }
+  .start-options p { max-width:none }
+  .start-examples { padding:12px 18px }
+  .area-title>span { display:none }
+}
+@media(max-width:600px) {
+  .start-workspaces nav button { flex-direction:column; font-size:12px; padding:12px 0 }
+  .start-workspaces nav button:last-child { flex:1.35 }
+  .start-options fieldset { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .start-options button { padding:12px 4px; font-size:13px }
+  .start-examples { gap:12px; font-size:12px }
+  .area-title b { display:none }
+}

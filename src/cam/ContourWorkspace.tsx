@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import { WorkspaceTitle } from '../app/Workspaces';
 import {Aetheris} from '@aetheris/cad';
 import {isStep} from '../app/localProject';
 import example from '../../fixtures/cam/Profile.step?raw';
@@ -144,8 +145,8 @@ export default function ContourWorkspace({initial,close}:{initial?:Part;close:()
   return createPortal(<dialog ref={dialog} className="fixture" aria-label="Contour manufacturing review"
     onKeyDown={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy&&!quoting)close()}}>
     {quoting&&job?<QuoteWorkspace initial={contourQuote(job)} close={()=>quote(false)}/>:<>
-      <header><button disabled={busy} onClick={close}>← Back</button><strong>CAM / Contour jaws</strong>
-        <b>{part?.file??'New job'}</b>
+      <header><button disabled={busy} onClick={close}>{initial?'← Plate milling':'← Home'}</button>
+        <WorkspaceTitle area="CAM" mode="Contour jaws" part={part?.file??'New job'}/>
         <button disabled={busy} onClick={()=>openFile(false)}>{part?'New STEP…':'Open STEP…'}</button>
         <button disabled={busy||(!job&&!prior)} onClick={()=>openFile(true)}>Compare revision…</button>
         {demo&&<button disabled={busy} onClick={()=>{revision.current=true;void load(new File([exampleRevision],'Profile-Recut.step'))}}>Try R3.5 revision</button>}
@@ -166,8 +167,11 @@ export default function ContourWorkspace({initial,close}:{initial?:Part;close:()
             <label>Locator Ø · mm<input placeholder="None" inputMode="decimal" value={settings.stop} onChange={e=>configure({...settings,stop:e.target.value})}/></label>
             <button onClick={()=>{editShop(!shopOpen);showNest(false)}}>{shopOpen?'Close editor':'Edit shop'}</button>
             <button onClick={()=>{configure(defaults);invalidate();editShop(false)}}>Reset</button>
-            <p>For hooks with a sharp inside corner, supply the outer profile first. Confirm locator size and drill inventory.</p>
-            <button onClick={()=>{configure({...settings,stock:'preform',profile:'SmallBore',stop:'3'});invalidate()}}>Preform · SmallBore · Ø3 stop</button>
+            <details className="fixture-presets">
+              <summary>Preform &amp; locator preset</summary>
+              <p>For sharp inside corners, supply a profiled blank. Check the locator size and drill inventory.</p>
+              <button onClick={()=>{configure({...settings,stock:'preform',profile:'SmallBore',stop:'3'});invalidate()}}>Preform · SmallBore · Ø3 stop</button>
+            </details>
           </fieldset>
           {prior&&<section><b>Installed reference</b><p>{prior.part.file}</p>
             <button disabled={busy} onClick={()=>{install(undefined);invalidate()}}>Start fresh on this STEP</button></section>}
@@ -209,7 +213,7 @@ export default function ContourWorkspace({initial,close}:{initial?:Part;close:()
             <h1>{busy?'Checking the job…':part?prior?'Verify the revised part':'Review the setup':'Start with a STEP'}</h1>
             <p>{busy?status:part?'Generate the jaw pair, check the mounted cuts, transfer OP10 stock and try the inspection nest.':'Choose a single solid with a constant gripping band. Files stay on this device.'}</p>
             {!busy&&!part&&<button className="fixture-primary" onClick={()=>openFile(false)}>Choose part…</button>}
-            {!busy&&!part&&<button onClick={()=>{configure(defaults);setPart({file:'Profile.step',text:example})}}>Try rounded plate</button>}
+            {!busy&&!part&&<button onClick={()=>{configure(defaults);setPart({file:'Profile.step',text:example})}}>Example · Rounded plate</button>}
             {!busy&&error&&<p>Check the stock type, shop tooling and locator above. For straight-sided drilled stock use Design → CAM → plate setup.</p>}
           </div>}
         </div>

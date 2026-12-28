@@ -665,7 +665,19 @@ button.viewport-renderer-note:hover { color: var(--text-primary); border-color: 
 
 .cam-help { width: min(430px, 92vw); background: var(--panel-bg); color: var(--text-primary); border: 1px solid var(--border-strong); padding: 22px; line-height: 1.55; }
 .cam-help::backdrop { background: rgba(0,0,0,.42); }
-.cam-help h2 { font-size: 16px; margin: 0; }
+.cam-help h2 { font-size:20px; margin:18px 0 0; letter-spacing:-.03em }
+.cam-help header { display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--border); padding-bottom:14px; grid-column:1/-1 }
+.cam-help:not(.cam-plan) .area-title strong { border:0; padding:0 }
+.cam-help section>button[type=button] { background:var(--accent); color:var(--accent-contrast); font-weight:600; padding:10px 14px }
+.cam-plan[open] { margin:0; border:0; width:100%; height:100dvh; max-width:none; max-height:none; padding:0; display:grid; grid-template:54px minmax(0,1fr) / 310px minmax(0,1fr); overflow:hidden }
+.cam-plan header { background:var(--topbar); padding:0 16px }
+.cam-plan section { padding:0 20px; overflow:auto; border-right:1px solid var(--border) }
+.cam-plan ol { padding-left:18px; line-height:1.6; margin-block:24px }
+.cam-plan li { padding:5px }
+.cam-plan section>button { width:100% }
+.cam-help [role=alert] { border-left:3px solid var(--gold); padding-left:12px; white-space:pre-line }
+.cam-help section form { margin-top:16px }
+@media(max-width:700px) { .cam-plan[open] { grid-template:52px 36dvh minmax(0,1fr)/1fr } .cam-plan section { grid-row:3 } }
 .cam-help p { margin: 12px 0; color: var(--text-secondary); }
 .cam-help form { display: flex; gap: 8px; margin-bottom: 16px; }
 .cam-help button { color: inherit; background: var(--control-bg); border: 1px solid var(--border-strong); padding: 7px 12px; cursor: pointer; }

@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { WorkspaceTitle } from '../app/Workspaces';
 import { Aetheris, type ModelSession } from '@aetheris/cad';
 import type { ThemeName } from '../app/types';
 import { Viewport } from '../viewport/Viewport';
@@ -238,7 +239,7 @@ export default function CamWorkspace({ preset, snapshot, analyze, source, model,
       if ((e.ctrlKey || e.metaKey) && e.key === 's') e.preventDefault();
     }}>
     <header>
-      <button onClick={close}>← Design</button><strong>CAM</strong><span>{preset.title}</span>
+      <button onClick={close}>← Design</button><WorkspaceTitle area="CAM" mode="+Z milling" part={preset.title}/>
       <div className="cam-state" role="status">{running ? 'Checking job · ' + elapsed + ' s' : job?.canPost ? 'Replay verified' :
         job || error ? 'Setup needs attention' : 'Setup unchecked'}</div>
       {job && <button className="cam-primary" onClick={() => setPanel('Package')}>{job.canPost ? 'Export…' : 'Save review…'}</button>}
@@ -326,7 +327,7 @@ export default function CamWorkspace({ preset, snapshot, analyze, source, model,
       </> : <div className="cam-intro">
         {part}
         <section><small>+Z milling &nbsp; / &nbsp; G54 &nbsp; / &nbsp; mm</small>
-          <h2>{running ? 'Verifying' : 'Prepare'} {preset.id === 'generated' ? preset.title : 'the ' + preset.title.toLowerCase()}{running && '…'}</h2>
+          <h2>{running ? 'Verifying the machining plan…' : 'Review the setup'}</h2>
           {running ? <><progress aria-label="Checking machining plan" /><p>Checking operations, comparing stock with the final STEP and replaying the controller program. You can cancel at any time.</p></> :
             <p>Check the stock and machine limits, then verify the job. Review the toolpaths, inspect each pass and download the locked package.</p>}
         </section>

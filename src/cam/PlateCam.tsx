@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { WorkspaceTitle } from '../app/Workspaces';
 import { Aetheris, type ModelSession } from '@aetheris/cad';
 import type { ThemeName } from '../app/types';
 import type { ProjectSnapshot } from '../app/projectSnapshot';
@@ -177,7 +178,7 @@ export default function PlateCam({model,theme,snapshot,open,previous,initial,clo
   if(!open)return null;
   return <dialog className="cam-shell plate-shell" aria-label="CAM workspace" ref={dialog}
     onCancel={e=>{e.preventDefault();if(!busy)close()}} onKeyDown={e=>e.stopPropagation()}>
-    <header><button disabled={busy} onClick={close}>← Design</button><strong>CAM</strong><b>{file}</b>
+    <header><button disabled={busy} onClick={close}>← Design</button><WorkspaceTitle area="CAM" mode="Plate milling" part={file}/>
       <button disabled={busy} onClick={()=>input.current?.click()}>Replace STEP…</button>
       <input ref={input} aria-label="Replacement STEP" type="file" hidden accept=".stp,.step" onChange={e=>{
         const f=e.target.files?.[0];e.target.value='';if(f)void swap(f);
@@ -187,7 +188,10 @@ export default function PlateCam({model,theme,snapshot,open,previous,initial,clo
     <aside>
       <div className="plate-scroll">
         {previous && <p className="plate-revision">Comparing with {previous.file} · {previous.revision.slice(0,8)}{!result?'\nRegenerate before exporting.':''}</p>}
-        <button disabled={busy} onClick={()=>showContour(true)}>Review contour jaws…</button>
+        <section className="plate-route"><small>Workholding</small>
+          <p>For a profiled grip, fit a pair of soft jaws and check the flip.</p>
+          <button disabled={busy} onClick={()=>showContour(true)}>Contour jaws</button>
+        </section>
         {contour&&file&&<Suspense fallback={<p>Loading…</p>}><ContourWorkspace initial={{file,text:snapshot().documents[file],source:snapshot().documents[snapshot().root]}} close={()=>showContour(false)}/></Suspense>}
         <small>01 / Machining</small><h2>Shop &amp; workholding</h2>
         <fieldset disabled={busy}>
