@@ -141,7 +141,7 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
       <section className="rfq-tools">
         <div><div className="rfq-caps">Estimating / USD</div><h1>Batch estimate</h1></div>
         <span className="rfq-grow"/>
-        <label>Setup for new STEP files<select value={mode} onChange={e=>setMode(e.target.value as Mode)}>{modes.map(m=><option key={m}>{m}</option>)}</select></label>
+        <label>{exchange.formats?'Setup for new CAD files':'Setup for new STEP files'}<select value={mode} onChange={e=>setMode(e.target.value as Mode)}>{modes.map(m=><option key={m}>{m}</option>)}</select></label>
         <button onClick={()=>{setBatch({...batch,items:[...batch.items,{input:emptyLine,source:'Manual'}]});select(count)}}>+ Line</button>
         <button onClick={()=>setPaste(paste===null?'':null)}>Paste rows</button>
         <input type="file" ref={input} hidden multiple accept={'.step,.stp,.xlsx,.csv,.tsv,.txt,.pdf,.json'+exchange.accept}

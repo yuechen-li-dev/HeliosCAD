@@ -39,6 +39,7 @@ export async function translate(files:File[], enabled:Provider[], show:(message:
       let response=await send('start',body);
       if('id' in response) {
         const job=response;
+        show(message+' · Ready for the Fusion script');
         do {
           if(!await waitForFusion(job)) {
             await send(job.id+'/cancel').catch(()=>{});
