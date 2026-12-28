@@ -77,6 +77,9 @@ const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ defau
 const FeaWorkspace = lazy(() => import('../fea/FeaWorkspace'));
 const QualityWorkspace = lazy(() => import('../quality/QualityWorkspace'));
 const CamWorkspace = lazy(() => import('../cam/CamWorkspace'));
+const PlateCam = lazy(() => import('../cam/PlateCam'));
+type PlateSession = { revision:number; open:boolean; previous?:import('../cam/plateReview').Baseline;
+  initial?:import('../cam/plateReview').Settings };
 
 type UtilityTab = { kind: 'files' } | { kind: 'inspector' } | { kind: 'examples' } | { kind: 'llm' } | { kind: 'version-control' } | { kind: 'tutorial' };
 
@@ -132,6 +135,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const camHelp = useRef<HTMLDialogElement>(null);
   const [generating, setGenerating] = useState(false);
   const [camError, setCamError] = useState('');
+  const [plateSession,setPlateSession] = useState<PlateSession>();
   const [cam, setCam] = useState<{
     preset: Preset; revision: number; sourceName: string; open: boolean; settings?: import('../cam/camProject').Settings;
   } | null>(null);
@@ -329,6 +333,7 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
   const open = useCallback(async (nextSource: string, nextName: string, exampleId?: string) => {
     setQuality(null);
     setCam(null);
+    setPlateSession(undefined);
     setCamPreset(presetFor(exampleId));
     nextSource = editorSource(nextSource);
     if (nextSource !== source || nextName !== sourceName) editSource(nextSource, nextName);
@@ -1308,13 +1313,36 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     setCamError('');
     camHelp.current?.showModal();
   }
+  async function replacePlate(file:File, previous:PlateSession['previous'], initial:PlateSession['initial']) {
+    checkImportSize([file]);
+    if (!isStep(file.name) || project) throw Error('Choose one local .step or .stp plate.');
+    const text=await file.text();
+    const next=importedProject(file.name,text,await stepTextSha256(text));
+    const stepPath=Object.keys(projectDocuments.current).find(isStep);
+    if(stepPath){
+      const step=projectDocuments.current[stepPath];
+      const original=importedProject(stepPath,step,await stepTextSha256(step));
+      if (original.documents[original.root].trim()!==source.trim() &&
+          !window.confirm('Start a new design from this STEP? Save any edits first. Existing PMI and edits will not transfer.')) return;
+    }
+    if (sourceRevisionRef.current!==sourceRevision || !await draft.leave(true)) return;
+    projectDocuments.current=next.documents;
+    projectRoot.current=next.root;
+    setProjectFileNames(sourceFiles(next.documents));
+    setWorkspaceTitle(stripExtension(next.root));
+    setUtilityTab({kind:'inspector'});
+    await open(next.documents[next.root],next.root);
+    setPlateSession({revision:sourceRevisionRef.current,open:true,previous,initial});
+  }
   const camAction: PaletteCommand = {
     id: 'cam', label: 'CAM',
-    detail: linkedJob ? 'Prepare and verify the ' + camPreset.title.toLowerCase() + ' CNC job' : model?.mesh.importedAsset ? 'Inspect imported geometry' : 'Generate a +Z milling setup from this part',
+    detail: linkedJob ? 'Prepare and verify the ' + camPreset.title.toLowerCase() + ' CNC job' : model?.mesh.importedAsset ? 'Generate vise jaws and an inspection nest for a drilled STEP plate' : 'Generate a +Z milling setup from this part',
     unavailable: documentControlsHint ?? (!gate.modelCurrent || busy || buildStarted !== null || importingStep ? 'Finish building the current part first.' : null),
     run: () => {
       setExportOpen(false);
-      if (cam?.revision === sourceRevision && cam.sourceName === sourceName) {
+      if (model?.mesh.importedAsset && Object.keys(projectDocuments.current).filter(isStep).length===1) {
+        setPlateSession(plateSession?.revision===sourceRevision ? {...plateSession,open:true} : {revision:sourceRevision,open:true});
+      } else if (cam?.revision === sourceRevision && cam.sourceName === sourceName) {
         setCam({ ...cam, open: true });
       } else if (linkedJob) {
         setCam({ preset: camPreset, revision: sourceRevision, sourceName, open: true,
@@ -1629,6 +1657,11 @@ export function HeliosApp({ project, initialWorkspace, chooseBase = false, onSho
     {quality && model && <Suspense fallback={<div role="status" className="app-loading">Opening Quality…</div>}>
       <QualityWorkspace capability={study => runtime.capabilityStudy(study)} analyze={study => runtime.crossedGage(study)} model={model} theme={theme} part={partName} project={quality}
         onClose={() => setQuality(null)} onLabel={() => { setQuality(null); setEditorMode('label'); }} />
+    </Suspense>}
+    {plateSession && plateSession.revision===sourceRevision && gate.modelCurrent && model && <Suspense fallback={<div role="status" className="app-loading">Opening CAM…</div>}>
+      <PlateCam key={sourceRevision} model={model} theme={theme} snapshot={snapshot} open={plateSession.open}
+        previous={plateSession.previous} initial={plateSession.initial} replace={replacePlate}
+        close={()=>setPlateSession({...plateSession,open:false})}/>
     </Suspense>}
     {cam && model && cam.revision === sourceRevision && cam.sourceName === sourceName && <Suspense fallback={<div role="status" className="app-loading">Opening CAM…</div>}>
       <CamWorkspace preset={cam.preset} snapshot={snapshot} analyze={study=>runtime.capabilityStudy(study)}

@@ -1,0 +1,29 @@
+.plate-shell{grid-template-columns:302px minmax(0,1fr)}
+.plate-shell aside,.plate-main{min-height:0;display:flex;flex-direction:column;min-width:0}
+.plate-shell aside{border-right:1px solid var(--border);background:var(--panel-bg)}
+.plate-shell header b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:30vw}
+.plate-scroll{flex:1;overflow:auto;padding:22px 18px}
+.plate-shell small{font:600 11px var(--font-mono);color:var(--gold-ink);letter-spacing:.07em;text-transform:uppercase}
+.plate-shell fieldset{margin:0;padding:0;border:0;min-width:0}
+.plate-shell fieldset label{display:flex;gap:8px;align-items:center;margin:10px 0}
+.plate-shell fieldset input:not([type=checkbox]),.plate-shell select,.plate-main textarea{background:var(--app-bg);color:inherit;border:1px solid var(--border-strong);padding:7px;font:inherit}
+.plate-shell fieldset input:not([type=checkbox]){width:76px;margin-left:auto;font-variant-numeric:tabular-nums}
+.plate-shell fieldset input[type=checkbox]{width:16px;height:16px;flex:none;margin:0;accent-color:var(--gold-ink)}
+.plate-shell select,.plate-shell footer button{width:100%}
+.plate-shell footer{padding:12px 18px 16px;border-top:1px solid var(--border);display:grid;gap:8px}
+.plate-shell hr{margin:22px 0;border:0;border-top:1px solid var(--border)}
+.plate-main nav{display:flex;align-items:center;gap:6px;padding:8px 14px;background:var(--panel-bg);border-bottom:1px solid var(--border)}
+.plate-main nav button{border-color:transparent}
+.plate-main nav button[aria-pressed=true]{color:var(--gold-ink);border-bottom-color:var(--gold)}
+.plate-main nav code{margin-left:auto;color:var(--text-secondary)}
+.plate-main iframe,.plate-main textarea{width:100%;border:none;flex:1;min-height:0}
+.plate-main textarea{font:14px/1.6 var(--font-mono);resize:none;padding:24px}
+.plate-shell .plate-error,.plate-shell .plate-revision,.plate-delta{white-space:pre-line;background:color-mix(in srgb,var(--gold) 10%,var(--panel-bg));border-left:3px solid var(--gold);padding:12px 16px;margin:0 0 20px;overflow-wrap:anywhere}
+.plate-shell .plate-error{border-color:#e77344;margin:0;max-height:30%;overflow:auto}
+.plate-error button{margin-left:10px}
+.plate-intro,.plate-summary{padding:22px clamp(18px,3vw,46px);overflow:auto}
+.plate-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px;margin:22px 0}
+.plate-jaws{padding:16px;background:var(--panel-bg);border:1px solid var(--border)}
+.plate-jaws h3{margin:0}
+.plate-jaws svg{display:block;margin:auto;width:100%;max-height:300px}
+@media(max-width:1000px){.plate-main nav code{display:none}.plate-main nav{flex-wrap:wrap}.plate-shell{grid-template-columns:252px minmax(0,1fr)}}

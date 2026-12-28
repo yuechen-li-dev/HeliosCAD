@@ -53,6 +53,13 @@ together so you can reopen them. [Label guide](docs/public/label.md) ·
 
 ![A STEP part in Helios with a datum, a diameter tolerance, and the corresponding faces highlighted](docs/images/step-pmi-workspace.png)
 
+## Try a two-setup machining review
+
+Open [Plate A](fixtures/cam/Plate-A.step) with **Import STEP**, then choose
+**CAM → Generate & verify**. Review the jaws and inspection nest, replace
+the part and see which hole forces a change to the supports.
+[Walk through the four revisions](fixtures/cam/README.md).
+
 ## Inspect a first article
 
 Open **Bearing mount** or add labels to an imported part. Choose **Quality**,

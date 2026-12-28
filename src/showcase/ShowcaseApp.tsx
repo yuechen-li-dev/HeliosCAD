@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { readDesign } from '../app/localProject';
+import { checkImportSize, importedProject, isStep, readDesign, stepTextSha256 } from '../app/localProject';
 import { Checkpoints, type Checkpoint } from '../version-control/checkpoints';
 import { ExampleGallery } from './ExampleGallery';
 import { loadShowcase, type WorkspaceProject } from './catalog';
@@ -34,7 +34,18 @@ export function ShowcaseApp() {
     if (!files.length || opening) return;
     setOpening('local'); setError('');
     try {
-      const design = await readDesign(files);
+      checkImportSize(files);
+      let design;
+      if (files.length===1 && isStep(files[0].name)) {
+        const {prepareStepImport}=await import('../sdk/CadRuntime');
+        const file=files[0];
+        const assembly=await prepareStepImport(file,new AbortController().signal);
+        if (assembly) design=assembly;
+        else {
+          const text=await file.text();
+          design=importedProject(file.name,text,await stepTextSha256(text));
+        }
+      } else design=await readDesign(files);
       setChooseBase(false);
       setWorkspace({ ...design, title: design.root.replace(/\.[^.]+$/, '') });
     } catch (error) { setError(error instanceof Error ? error.message : 'Could not open that design.'); }
@@ -78,9 +89,13 @@ export function ShowcaseApp() {
   return <div className="welcome-shell">
     <header className="welcome-header"><a className="welcome-brand" href={routeHref('/')} aria-label="Aetheris Helios home"><KnotLogo /><span>Aetheris Helios</span></a><nav><a href={routeHref('/learn')}>Learn</a>{!artifactBuild && <><a href={routeHref('/discover')}>Explore</a><a href={routeHref('/projects')}>My projects</a></>}<button className="theme-toggle" aria-label={theme === 'bronze-age' ? 'Use light theme' : 'Use dark theme'} onClick={() => setTheme(theme === 'bronze-age' ? 'apollonia' : 'bronze-age')}>{theme === 'bronze-age' ? 'Light' : 'Dark'}</button>{!artifactBuild && <LocalHostControl />}</nav></header>
     <main className="welcome-main"><section className="welcome-hero" aria-label="Create a model"><div className="welcome-lockup"><KnotLogo hero /><h1 className="welcome-wordmark"><span className="welcome-family">Aetheris</span> Helios</h1></div><HeroStatements /><div className="hero-actions"><button className="primary-button" disabled={!!opening} onClick={() => create('part')}>New part <span aria-hidden="true">↗</span></button><button className="primary-button secondary-button" disabled={!!opening} onClick={() => create('assembly')}>New assembly <span aria-hidden="true">↗</span></button>
-        <button className="primary-button secondary-button" disabled={!!opening} onClick={() => input.current?.click()}
-          title="Choose .firmament, .firmasm or .helios.zip">Open design…</button>
-        <input ref={input} hidden type="file" multiple accept=".firmament,.firmasm,.zip" onChange={event => {
+        <button className="primary-button secondary-button" disabled={!!opening} onClick={() => {
+          const file=input.current!; file.accept='.firmament,.firmasm,.zip,.step,.stp'; file.multiple=true; file.click();
+        }} title="Choose .firmament, .firmasm, .step or .helios.zip">Open design…</button>
+        <button className="primary-button secondary-button" disabled={!!opening} onClick={() => {
+          const file=input.current!; file.accept='.step,.stp'; file.multiple=false; file.click();
+        }}>Import STEP…</button>
+        <input ref={input} hidden type="file" multiple accept=".firmament,.firmasm,.zip,.step,.stp" onChange={event => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = '';
           void openDesign(files);

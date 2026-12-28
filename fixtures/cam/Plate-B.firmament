@@ -1,0 +1,19 @@
+// Example drawing intent for the plain through hole only. Open with Plate-B.step.
+Model Plate_B {
+    units: mm
+    InlineStep part {
+        path: "Plate-B.step"
+        textSha256: "f865343930a63181ae93941518ed641e0dc36954dc38cc470b16e8539d70af5b"
+        geometryOnly: true
+    }
+    Recognize part {
+        Region Fixing { kind: HoleShaft stepFaceEntities: ["#256"] }
+    }
+    Pmi {
+        Datum A { target: part.face("#169") }
+        Datum B { target: part.face("#17") }
+        Datum C { target: part.face("#57") }
+        HoleDiameter Size { target: part.region("Fixing") value: 6mm tolerance: PlusMinus(0.1mm, 0mm) }
+        Position Location { target: part.region("Fixing") tolerance: 0.2mm zone: Cylindrical datumRefs: [A, B, C] }
+    }
+}

@@ -48,16 +48,15 @@ test('the bearing mount keeps distinct seat dimensions through edits, Undo and A
   await page.keyboard.press('ControlOrMeta+Shift+P');
   await page.getByLabel('Search commands').fill('CAM');
   await page.keyboard.press('Enter');
-  const unlinked = page.getByRole('dialog', { name: /No machining job/ });
-  await expect(unlinked.getByRole('link')).toHaveAttribute('href', '/?example=bearing-mount');
-  await unlinked.getByRole('button', { name: 'Inspect PMI' }).click();
+  await expect(workspace.getByRole('button', { name: 'Generate & verify' })).toBeVisible();
+  await workspace.getByRole('button', { name: '← Design' }).click();
   await expect(fromStep).toBeVisible();
   await file.setInputFiles({ name: 'showcase-bearing-mount.firmament', mimeType: 'text/plain',
     buffer: Buffer.from('Model BearingMount { units: mm Box stock { Size: [50mm, 40mm, 8mm] } }') });
   await expect(page.locator('.workspace-identity small')).toContainText('showcase-bearing-mount.firmament');
   await expect(page.locator('.workspace-identity strong')).toHaveText('BearingMount');
   await cam.click();
-  await expect(unlinked).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /No machining job/ })).toBeVisible();
   await expect(workspace).toHaveCount(0);
 });
 
