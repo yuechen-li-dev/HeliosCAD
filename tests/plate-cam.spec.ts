@@ -90,3 +90,65 @@ test('STEP with drawing intent checks the named PMI instead of a geometry trial'
   await expect(cam).toContainText('Nominal checks passed');
   await expect(cam.getByRole('button',{name:/Download review/})).toBeEnabled();
 });
+
+for (const [file,setup] of [['Plate-B','flip'],['Mixed','single'],['Profile','bonded']]) {
+  test('Shop planning from '+file+' STEP',async ({page},info)=>{
+    test.setTimeout(300_000);
+    await page.goto('/');
+    const picker=page.waitForEvent('filechooser');
+    await page.getByRole('button',{name:/Import STEP/}).click();
+    await (await picker).setFiles('fixtures/cam/'+file+'.step');
+    await expect(page.locator('.workspace-identity small')).toContainText(file.replace('-','_'));
+    await page.getByRole('button',{name:'CAM',exact:true}).click({timeout:90000});
+    const cam=page.getByRole('dialog',{name:'CAM workspace'});
+    await cam.getByLabel('Machining setups').selectOption(setup);
+    const download=cam.getByRole('button',{name:/Download review/});
+    const counts:number[]=[];
+    for (const shop of setup==='flip'?['Production','Prototype']:['Production']){
+      await cam.getByLabel('Shop profile').selectOption(shop);
+      await expect(download).toBeDisabled();
+      await cam.getByRole('button',{name:/generate & verify/i}).click();
+      await expect(cam.locator('.cam-state')).toHaveText(/access only|Needs review/,{timeout:120000});
+      expect(await cam.getByRole('alert').allTextContents()).toEqual([]);
+      await expect(download).toBeEnabled();
+      await expect(cam).toContainText(shop+' · ');
+      if(file==='Mixed'){
+        for(const kind of ['Slot','Boss','Flat-bottom bore','Pocket']) await expect(cam).toContainText(kind);
+        await expect(cam.locator('.plate-jaws svg path')).toHaveCount(4);
+      }
+      if(file==='Profile'){
+        await expect(cam).toContainText('Bonded support checked');
+        await expect(cam.getByRole('img',{name:'Profile and bonded pad'})).toBeVisible();
+      }
+      await page.screenshot({path:info.outputPath(shop+'.png')});
+      const wait=page.waitForEvent('download');
+      await download.click();
+      const entries=unzipSync(await readFile(await (await wait).path()));
+      const job=JSON.parse(strFromU8(entries['job.json']));
+      expect(job.verification.verified).toBe(true);
+      if(file==='Mixed'){
+        expect(job.removal.stepVolume).toBeCloseTo(46554.451302,3);
+        const bore=job.removal.recoveredPlate.sections.find((s:{kind:string})=>s.kind==='BlindHole');
+        expect([bore.from,bore.to,bore.radius]).toEqual([7,12,5]);
+        expect(job.removal.recoveredPlate.cuts).toHaveLength(0);
+      }
+      expect(job.setups[0].machine.name).toBe(shop==='Production'?'ReviewMill':'BenchMill');
+      expect(JSON.parse(strFromU8(entries['revision.json'])).options.shopProfile).toBe(shop);
+      counts.push(job.controller.events);
+    }
+    if (setup==='flip') {
+      expect(counts[1]).toBeGreaterThan(counts[0]);
+      await cam.getByRole('button',{name:'Edit shop source'}).click();
+      const source=cam.getByLabel('Firmament shop source');
+      const original=await source.inputValue();
+      await source.fill(original+'\nConcept Struct LocalMill = Prototype with { clearance: 8mm }\n');
+      await cam.getByLabel('Shop instance').fill('LocalMill');
+      await expect(download).toBeDisabled();
+      await cam.getByRole('button',{name:/generate & verify/i}).click();
+      await expect(cam.locator('.cam-state')).toHaveText(/access only|Needs review/,{timeout:120000});
+      expect(await cam.getByRole('alert').allTextContents()).toEqual([]);
+      await expect(cam).toContainText('LocalMill · BenchMill');
+      await expect(download).toBeEnabled();
+    }
+  });
+}

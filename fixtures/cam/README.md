@@ -1,6 +1,6 @@
 # From a STEP plate to a fixture review
 
-The four examples are synthetic FreeCAD solids in millimetres. Each has a 68 × 40 × 11 body, a plain through hole, a counterbore and a countersink. Only the plain hole moves. The STEP files contain no drawing requirements.
+The four Plate examples are synthetic FreeCAD solids in millimetres. Each has a 68 × 40 × 11 body, a plain through hole, a counterbore and a countersink. Only the plain hole moves. The STEP files contain no drawing requirements.
 
 ## Walkthrough
 
@@ -24,3 +24,14 @@ For a drawing-driven run, use **Open design** and select [Plate-B.firmament](Pla
 Extract the ZIP. Start with `review.html` and `inspection/review.html`. The two programs belong to distinct setups. The `jaws` and `inspection` folders contain editable Firmament sources and STEP solids. The jaw sources specify their local axes. Use `job.json` for installed positions, `replay.json` for controller evidence and `revision.json` for input identities, review scope and individual file hashes.
 
 This example assumes a pre-sized XY blank, 6061-T6, ReviewMill and the example vise. Use an axis-aligned rectangular STEP plate centred in XY with through holes and optional isolated +Z recesses. The flip requires an identifiable off-centre recessed hole. Choose one setup if the underside is already finished. Nominal checks leave preload, physical jaw condition, machine limits, work offsets, probe indexing and measurement uncertainty for separate review.
+
+## Shop and feature comparisons
+
+Open **Plate-B.step**, keep both setups and choose **Production**. Generate and download the review. Switch to **Prototype**. The prior export is now disabled. Regenerate to compare pass counts and programmed feed minutes for the same geometry. In **Edit shop source**, add `Concept Struct LocalMill = Prototype with { clearance: 8mm }`, enter `LocalMill` under **Shop instance** and regenerate. The review ZIP includes the complete module in `inputs/shop.firmament`. Shop edits are local to the open review.
+
+Two additional FreeCAD solids exercise the one-setup workflow. Neither carries drawing requirements.
+
+- **[Mixed.step](Mixed.step)** uses an 80 × 50 × 12 mm base, a Ø16 × 6 mm boss, a 20 × 16 mm R4 pocket, a 28 × 10 mm slot and a Ø10 flat-bottom bore. Select **Production** and **One setup**. Both recesses are 4 mm deep. Check that the bore stops 5 mm below the deck, leaving 7 mm of floor.
+- **[Profile.step](Profile.step)** has the same base with R4 outside corners. Choose **Bonded pad** to clear the outside strip. The inspection trial checks access to the top land and outer walls.
+
+The access trial tests nominal geometry. Check drawing intent, clamping and process capability separately.
