@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Aetheris } from '@aetheris/cad';
-import { emptyLine, estimate, price, reply, sampleRates, usd, type Batch, type Line } from './estimate';
+import { Aetheris, type QuoteDecision } from '@aetheris/cad';
+import { comparing, defaultPolicy, emptyLine, judge, estimate, price, reply, sampleRates, usd, type Batch, type Line } from './estimate';
 import { ingest, modes, type Mode } from './intake';
 import './quote.css';
 
@@ -18,6 +18,7 @@ const driverLabels:Record<string,string>={
   turning:'Turn blank',secondary:'Secondary work',threading:'Thread allowance',toothCutting:'Tooth cutting',
   roughing:'Stock removal',facing:'Outer planes',inset:'Other planes',round:'Cylinders & cones',complex:'Form surfaces',detail:'Face detail',
 };
+const examples=['Economy','Busy','Rush','Planning','Restricted'];
 const blank:Batch={reference:'',rates:sampleRates,items:[]};
 function save(name:string,text:string) {
   const a=document.createElement('a');
@@ -25,6 +26,39 @@ function save(name:string,text:string) {
   a.href=URL.createObjectURL(new Blob([text],{type:name.endsWith('.json')?'application/json':'text/plain'}));
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+function Decision({result}:{result:QuoteDecision}) {
+  const winner=result.winner?.id;
+  const chosen=result.candidates.find(c=>c.id===winner);
+  const runner=result.candidates.find(c=>c.id===result.runnerUp);
+  const difference=chosen&&runner?runner.scores[0].result.rawValue-chosen.scores[0].result.rawValue:0;
+  function delta(rule:string) {
+    const value=(c:typeof chosen)=>c?.rules.find(r=>r.id===rule)?.result.measured??0;
+    return value(chosen)-value(runner);
+  }
+  const cents=Math.round(100*delta('lot')),days=delta('delivery');
+  const ordered=[...result.candidates].sort((a,b)=>Number(b.id===winner)-Number(a.id===winner)||
+    Number(b.id===result.runnerUp)-Number(a.id===result.runnerUp));
+  return <section className="rfq-decision" aria-label="Sourcing decision">
+    <strong>{winner?'Recommend '+winner:'No eligible route'}</strong>
+    <small>{result.policyVersion} · {result.tieBroken?'Equal scores, selected by name':
+      runner?usd(Math.round(difference*100))+' lower evaluated cost than '+runner.id:
+        winner?'Only eligible route':'Check the offers and shop limits'}</small>
+    {runner && <p>Compared with {runner.id}, {winner} costs {cents===0?'the same':usd(Math.abs(cents))+(cents>0?' more':' less')}
+      {' '}and arrives {days===0?'at the same time':Math.abs(days)+(Math.abs(days)===1?' day':' days')+(days>0?' later':' sooner')}.</p>}
+    {ordered.map(c=>{
+      const cost=c.rules.find(r=>r.id==='lot')?.result;
+      const score=c.scores[0]?.result;
+      return <div key={c.id} className="rfq-choice" data-winner={winner===c.id}>
+        <div className="rfq-summary"><strong>{c.id}{!c.admissible?' · ineligible':''}</strong><span>{cost?.passed?usd(Math.round(cost.measured*100))+' direct':''}</span></div>
+        {score && <small>{score.evidence} <b>{usd(Math.round(score.rawValue*100))} evaluated</b></small>}
+        {c.rules.filter(r=>!r.result.passed || (c.id==='Make' && (r.id==='shop'||r.id==='lot')))
+          .map(r=><small className={r.result.passed?'':'rfq-error'} key={r.id}>{r.result.evidence}</small>)}
+      </div>;
+    })}
+    <small>Lowest eligible evaluated cost wins. Time preference is excluded from the sale price.</small>
+  </section>;
 }
 
 export default function QuoteWorkspace({close}:{close:()=>void}) {
@@ -37,7 +71,17 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
   const [draft,setDraft]=useState(false);
   const input=useRef<HTMLInputElement>(null);
   const worker=useRef<Aetheris|null>(null);
-  const report=estimate(batch);
+  const [review,setReview]=useState<Awaited<ReturnType<typeof judge>>>();
+  const policy=batch.policy??defaultPolicy;
+  const report=estimate(batch,review);
+  async function compareRoutes() {
+    setError('');progress('Comparing routes…');
+    try {
+      worker.current=await Aetheris.create({worker:true});
+      setReview(await judge(batch,worker.current));
+    } catch(e){setReview(undefined);setError(e instanceof Error?e.message:String(e))}
+    finally {worker.current?.terminate();worker.current=null;progress('')}
+  }
   const count=batch.items.length;
   const line=report.lines[index], plan=line?.evidence?.plan;
   const shape=line?.evidence?.shape,range=line?.range;
@@ -56,11 +100,15 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
     } catch(e){setError(e instanceof Error?e.message:String(e))}
     finally {worker.current?.terminate();worker.current=null;progress('')}
   }
-  const buying=line?.basis==='Buy';
-  const make=buying?price({...line,input:{...line.input,route:'auto'}},batch.rates):undefined;
+  const compare=line&&comparing(line);
+  const buying=line?.basis==='Buy',sub=line?.basis==='Subcontract';
+  const making=!buying&&!sub;
+  const make=buying&&!compare?price({...line,input:{...line.input,route:'auto'}},batch.rates):undefined;
   function edit(key:keyof Line,value:string){
     const items=batch.items.slice();
-    items[index]={...items[index],input:{...line.input,[key]:value}};
+    // External quotes cover a particular specification and break quantity.
+    const reset=['part','quantity','material'].includes(key)?{subcontractRef:'',supplierRef:''}:{};
+    items[index]={...items[index],input:{...line.input,...reset,[key]:value}};
     setBatch({...batch,items});
   }
   const field=(key:keyof Line,label:string,hint='')=><label>{label}
@@ -77,7 +125,7 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
     <header><button disabled={!!busy} onClick={()=>{if(clear())close()}}>← Helios</button>
       <strong>Quotes</strong><input aria-label="Customer and RFQ reference" placeholder="Customer / RFQ reference" value={batch.reference} disabled={!!busy}
         onChange={e=>setBatch({...batch,reference:e.target.value})}/>
-      <span className="rfq-grow"/><button disabled={!count||!!busy} onClick={()=>{if(clear()){setBatch(blank);select(0);setError('')}}}>Reset</button>
+      <span className="rfq-grow"/><button disabled={!count||!!busy} onClick={()=>{if(clear()){setBatch(blank);setReview(undefined);select(0);setError('')}}}>Reset</button>
       <button disabled={!count||!!busy} onClick={()=>save('estimate.json',JSON.stringify(report,null,2))}>Save JSON</button>
       <button className="rfq-primary" disabled={report.totalCents===null||!!busy} onClick={()=>setDraft(true)}>Review reply ↗</button>
     </header>
@@ -106,6 +154,28 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
           <input inputMode="decimal" value={batch.rates[k]} onChange={e=>setBatch({...batch,rates:{...batch.rates,[k]:e.target.value}})}/></label>)}</div>
         <p>When CAM cannot plan a closed solid, Helios checks for round stock, turning, teeth and thread allowances before estimating general milling. The bands vary stock, setup count and run time. These scenarios have no statistical coverage guarantee. Check tolerances, access and specialist operations.</p>
       </details>
+      {batch.items.some(comparing) && <section className="rfq-policy">
+        <div className="rfq-summary">
+          <label>Shop policy for comparisons
+            <select value={examples.includes(policy.profile)?policy.profile:''}
+              onChange={e=>setBatch({...batch,policy:{...policy,profile:e.target.value}})}>
+              {examples.map(p=><option key={p}>{p}</option>)}
+              <option value="">Custom instance…</option>
+            </select>
+          </label>
+          {!examples.includes(policy.profile) &&
+            <label>Instance name<input value={policy.profile} onChange={e=>setBatch({...batch,policy:{...policy,profile:e.target.value}})}/></label>}
+          <div className="rfq-grow"><strong>Make, buy or subcontract</strong>
+            <small>Compare complete lots independently. No capacity is reserved.</small></div>
+          <button className="rfq-primary" onClick={compareRoutes}>Compare routes</button>
+        </div>
+        <details><summary>Edit Firmament policy</summary>
+          <p>Choose Custom instance to use another name. Set dayValueUsd to the value of one day saved on a lot. Set maxMakeMinutes to your limit per lot.</p>
+          <textarea aria-label="Firmament quote policy" rows={14} value={policy.library}
+            onChange={e=>setBatch({...batch,policy:{...policy,library:e.target.value}})}/>
+          <button onClick={()=>setBatch({...batch,policy:defaultPolicy})}>Restore examples</button>
+        </details>
+      </section>}
       <div className="rfq-grid"><div>
         {!count?<div className="rfq-drop">
           <div className="rfq-caps">Local files only</div><h2>Drop the RFQ here</h2>
@@ -119,9 +189,9 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
               <b>{report.subtotalCents===null?'Out of range':usd(report.subtotalCents)}</b>}</div>
           <div className="rfq-list"><div className="rfq-row rfq-caps"><span>Part</span><span>Qty</span><span>Basis</span><span>Unit</span><span>Lot</span></div>
             {report.lines.map((l,j)=><button key={j} className="rfq-row" aria-pressed={index===j} onClick={()=>select(j)}>
-              <span>{l.input.part||'Untitled'}<small>{l.input.material||(l.basis==='Buy'?'As supplied':'6061-T6')}{l.assumptions.length?' *':''}</small>
-                {l.fixture && l.basis!=='Buy' && <small>Jaws · {l.fixture.decision}{l.jaws && l.jaws.saved>0?' · save '+usd(Math.round(l.jaws.saved*100))+' / lot':''}</small>}</span>
-              <span>{l.input.quantity||'1'}</span><span className={!l.amount?'rfq-error':''}>{l.amount?l.basis:'Review'}{l.process.purchaseCandidate&&l.basis!=='Buy'&&<small>Check buy</small>}</span>
+              <span>{l.input.part||'Untitled'}<small>{l.amount?.material||l.input.material||'—'}{l.assumptions.length?' *':''}</small>
+                {l.fixture && !['Buy','Subcontract'].includes(l.basis) && <small>Jaws · {l.fixture.decision}{l.jaws && l.jaws.saved>0?' · save '+usd(Math.round(l.jaws.saved*100))+' / lot':''}</small>}</span>
+              <span>{l.input.quantity||'1'}</span><span className={!l.amount?'rfq-error':''}>{l.amount?l.decision?.winner?.id??l.basis:'Review'}{!comparing(l)&&l.process.purchaseCandidate&&l.basis!=='Buy'&&<small>Check buy</small>}</span>
               <span>{l.amount?usd(l.amount.unitCents):'—'}</span><b>{l.amount?usd(l.amount.lotCents):'—'}
                 {l.range && <small>{usd(l.range.low.lotCents)} – {usd(l.range.high.lotCents)}</small>}</b></button>)}
           </div>
@@ -140,18 +210,31 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
         {!line.issue && <div className="rfq-plan">
           <label>Quote route<select value={line.input.route.toLowerCase()} onChange={e=>edit('route',e.target.value)}>
             <option value="auto">Make · automatic</option><option value="mill">Make · rectangular stock</option>
-            <option value="buy">Buy · supplier pack</option></select></label>
+            <option value="buy">Buy · supplier pack</option><option value="subcontract">Subcontract · complete lot</option>
+            <option value="compare">Compare · shop policy</option></select></label>
+          {compare && <>
+            {line.decision && <Decision result={line.decision}/>}
+            <p>Use the same revision, material and quantity for each offer. Enter whole days to delivery. Changes to part, material or quantity clear both references.</p>
+            <div className="rfq-fields">{field('dueDays','Latest · days','Optional')}{field('makeDays','Make · days')}
+              {field('buyDays','Buy · days')}{field('subcontractDays','Subcontract · days')}</div>
+          </>}
           {line.process.notes.map(note=><small key={note}>{note}</small>)}
-          {(make??line).buyThreshold!==undefined && <p>Buy below {usd(Math.floor((make??line).buyThreshold!*100))} for all packs to beat the base make cost, including procurement time.</p>}
-          {buying && <>
+          {!compare && (make??line).buyThreshold!==undefined && <p>Buy below {usd(Math.floor((make??line).buyThreshold!*100))} for all packs to beat the base make cost, including procurement time.</p>}
+          {(buying||compare) && <>
             <div className="rfq-fields">{field('packUsd','Pack price · $')}{field('packSize','Pieces / pack')}</div>
             {field('supplierRef','Supplier quote reference')}
             <small>Whole packs plus procurement time, extras and margin. No machining minimum.</small>
-            {line.amount && <strong>Order {line.amount.packs} pack(s) · {usd(line.amount.lotCents)} sell price</strong>}
+            {buying && line.amount && <strong>Order {line.amount.packs} pack(s) · {usd(line.amount.lotCents)} sell price</strong>}
             {make?.amount && <p>Make comparison · {make.range?usd(make.range.low.lotCents)+' – '+usd(make.range.high.lotCents):usd(make.amount.lotCents)}</p>}
           </>}
+          {(sub||compare) && <>
+            {field('subcontractUsd','Subcontract · complete lot $')}
+            {field('subcontractRef','Subcontractor quote reference')}
+            <small>Finished lot including material. Procurement time, extras and margin added once.</small>
+          </>}
+          {compare && <button className="rfq-primary" onClick={compareRoutes}>Compare with {policy.profile||'shop policy'}</button>}
         </div>}
-        {!buying && !line.issue && (line.fixture || line.needsFixture || line.input.jawBlanksUsd ? <section className="rfq-plan">
+        {(making||compare) && !line.issue && (line.fixture || line.needsFixture || line.input.jawBlanksUsd ? <section className="rfq-plan">
           <div className="rfq-summary"><strong>Jaws · {line.fixture?.decision??'Review required'}</strong>
             <button onClick={detachFixture}>Remove review</button></div>
           {line.fixture && <>
@@ -167,9 +250,9 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
             </>}
           </>}
         </section> : line.evidence && <small>Reusing jaws? Add the shop’s reuse.json with the revised STEP.</small>)}
-        {!buying && line.evidence?.error && <details><summary>CAM unavailable · review reason</summary><p>{line.evidence.error}</p></details>}
-        {!buying && line.evidence?.geometryError && <p className="rfq-error">Geometry unavailable · {line.evidence.geometryError}</p>}
-        {!buying && shape && <div className="rfq-plan">
+        {making && line.evidence?.error && <details><summary>CAM unavailable · review reason</summary><p>{line.evidence.error}</p></details>}
+        {making && line.evidence?.geometryError && <p className="rfq-error">Geometry unavailable · {line.evidence.geometryError}</p>}
+        {making && shape && <div className="rfq-plan">
           {range && <><strong>{usd(range.low.lotCents)} – {usd(range.high.lotCents)} / lot</strong>
             <div>{range.confidence} confidence · unverified machining scenario</div>
             <small>{range.low.minutes.toFixed(1)}–{range.high.minutes.toFixed(1)} min / piece · {range.low.setups}–{range.high.setups} setups</small></>}
@@ -180,13 +263,13 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
             {range.risks.map(risk=><small key={risk}>{risk}</small>)}
           </details>}
         </div>}
-        {!buying && plan && <div className="rfq-plan"><strong>{line.evidence?.file} · {plan.holding}</strong>
+        {making && plan && <div className="rfq-plan"><strong>{line.evidence?.file} · {plan.holding}</strong>
           <div>{plan.stockMm.join(' × ')} mm · {plan.feedMinutes.toFixed(2)} min feed</div>
           <small>{plan.tools.join(' / ')}</small></div>}
         {line.issue?<p className="rfq-error">{line.issue} Remove this row and retry.</p>:<>
-          <div className="rfq-fields">{line.evidence?<label>Part<input readOnly value={line.input.part} title="Bound to the original STEP"/></label>:field('part','Part')}{field('quantity','Quantity','1')}{field('material','Material',buying?'As supplied':'6061-T6')}
-            {!buying && <>
-            {field('setups','Setups',String(line.amount?.setups??plan?.setups??1))}
+          <div className="rfq-fields">{line.evidence?<label>Part<input readOnly value={line.input.part} title="Bound to the original STEP"/></label>:field('part','Part')}{field('quantity','Quantity','1')}{field('material','Material',compare?'Required':!making?'As supplied':'6061-T6')}
+            {(making||compare) && <>
+            {field('setups','Setups',String((making?line.amount?.setups:undefined)??plan?.setups??1))}
             {field('blankUsd','Blank / pc · $',line.amount?.blankKg?'Auto · '+(line.amount.costUsd.stock!/line.amount.quantity).toFixed(2):'Required')}
             {field('cycleMinutes','Run min / pc',line.basis==='CAM feed'?'Feed · '+plan?.feedMinutes.toFixed(2):range?'Est. · '+line.amount?.minutes.toFixed(2):'Required')}
             </>}

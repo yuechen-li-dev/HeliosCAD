@@ -47,5 +47,13 @@
 .rfq dialog::backdrop { background:#0009 }
 .rfq-paste { margin:16px 0 }
 .rfq-paste textarea { flex:1 }
+.rfq-policy { background:var(--panel-bg); border:1px solid var(--border); margin:0 0 20px; padding:14px 20px }
+.rfq-policy details { margin:10px 0 0 }
+.rfq-policy textarea { width:100%; font:13px/1.5 var(--font-mono) }
+.rfq-plan>label,.rfq-plan>.rfq-fields,.rfq-plan>.rfq-primary { margin-top:10px }
+.rfq-decision { margin:12px 0 }
+.rfq-choice { margin:8px 0; padding:10px; border:1px solid var(--border-strong) }
+.rfq-choice[data-winner=true] { border-color:var(--accent); background:var(--panel-bg) }
+.rfq-choice[data-winner=true] b { color:var(--accent) }
 @media(max-width:990px) { .rfq-grid { grid-template-columns:1fr } .rfq-rate { grid-template-columns:repeat(3,1fr) } }
 @media(max-width:580px) { .rfq-rate { grid-template-columns:repeat(2,1fr) } .rfq-tools>div:first-child { width:100% } }

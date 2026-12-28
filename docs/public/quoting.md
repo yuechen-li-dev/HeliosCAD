@@ -42,7 +42,41 @@ Example agent request with a **fictional** pack price for a demo
 {"lines":[{"part":"Demo screw","quantity":11,"route":"buy","packSize":10,"packUsd":12,"supplierRef":"Demo only"}]}
 ```
 
-CSV and Excel accept the same fields. Valid routes are auto, mill and buy. The internal report records product hints, measured rotation, process notes and the total pack threshold in USD as buyThreshold. Customer replies omit rates and supplier references. No live prices are fetched.
+CSV and Excel accept the same fields. Valid routes are auto, mill, buy, subcontract and compare. The internal report records product hints, measured rotation, process notes and the total pack threshold in USD as buyThreshold. Customer replies omit rates and supplier references. No live prices are fetched.
+
+## Compare making, buying and subcontracting
+
+Drop `fixtures/cam/sourcing.csv` and `fixtures/cam/Plate-A.step` together in **Quote parts**.
+Select **Compare routes**. Try **Busy** and **Rush** under **Shop policy for comparisons**
+and compare again. These are illustrative offers for the same five plates.
+Economy minimizes direct cost. Busy allows 30 shop minutes per lot. Rush values
+each day saved at $50 per lot. In **Edit Firmament policy**, add a variant and enter its name above.
+
+```firmament
+Instance Local = Economy with { maxMakeMinutes: 120; dayValueUsd: 10 }
+```
+
+For other parts choose **Compare · shop policy** on the line. Specify quantity
+and material. Use whole days to delivery for each candidate, including any
+internal processing. Leave an unavailable offer blank. **Latest** is optional.
+Verify the revision, lot size, specifications and scope with suppliers.
+
+- **Make** includes setup, run, handling and any matching jaw feed in the minutes limit. Planning allows rough geometry and compares the high scenario. The customer still sees the range.
+- **Buy** prices whole packs of finished parts. **Subcontract** takes a single quote for the complete finished lot including material. Each external route adds procurement once and skips the machining minimum.
+- All routes include Extra once. Lowest eligible direct cost plus days × day value wins. Only the underlying route is priced for sale. The time preference never appears on the invoice. A tie uses alphabetical route order.
+
+This comparison applies only to lines marked `compare`. Manual routes bypass it.
+Shop limits are per lot and do not reserve time across orders. An unpriced comparison blocks the reply.
+After edits or reopening JSON, rerun comparisons. The JSON keeps the shop library and private decision evidence.
+The local agent command runs comparisons automatically.
+
+```sh
+node scripts/quote.mjs fixtures/cam/sourcing.csv fixtures/cam/Plate-A.step
+```
+
+Use `makeDays`, `buyDays`, `subcontractDays`, `dueDays`, `subcontractUsd` and `subcontractRef`
+alongside the pack fields. A JSON request can include `"policy":{"profile":"Rush"}`
+or supply its own self-contained Firmament text in `policy.library`.
 
 ## Price a revised order with existing jaws
 

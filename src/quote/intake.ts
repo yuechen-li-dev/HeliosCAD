@@ -5,7 +5,7 @@ import { recoverShape } from './geometry';
 import { product } from './process';
 import { delimited } from '../quality/measurementFile';
 import { workbook } from '../quality/workbook';
-import { emptyLine, sampleRates, type Batch, type Evidence, type Item, type Line } from './estimate';
+import { defaultPolicy, emptyLine, sampleRates, type Batch, type Evidence, type Item, type Line } from './estimate';
 import { readFixture, reuseSchema } from './fixture';
 
 export const modes = ['Vise · one setup','Vise · flip','Bonded profile'] as const;
@@ -37,6 +37,8 @@ const columns:Record<keyof Line,string[]>={
   setups:['setups','setupcount'],extraUsd:['extrausd','extralotusd'], notes:['notes','remarks','description','备注'],
   jawBlanksUsd:['jawblanksusd','jawpairusd'],
   route:['route','makeorbuy'],packUsd:['packusd'],packSize:['packsize'],supplierRef:['supplierref'],
+  subcontractUsd:['subcontractusd'],subcontractRef:['subcontractref'],makeDays:['makedays'],buyDays:['buydays'],
+  subcontractDays:['subcontractdays'],dueDays:['duedays'],
 };
 const field=(s:string)=> (Object.keys(columns) as (keyof Line)[]).find(k=>columns[k].includes(s.toLowerCase().replace(/[\s_.#/$()-]/g,'')));
 export function fromRows(rows:string[][],file:string):Item[] {
@@ -79,8 +81,9 @@ export function request(text:string,source:string):Batch {
   const value=JSON.parse(text);
   if(!Array.isArray(value?.lines)||!value.lines.length) throw Error('Provide a JSON object with a nonempty lines array.');
   const report=value.schema==='helios.rfq.v1';
-  if(!report && Object.keys(value).some(k=>!['lines','rates','reference'].includes(k))) throw Error('Expected lines, rates and reference.');
+  if(!report && Object.keys(value).some(k=>!['lines','rates','reference','policy'].includes(k))) throw Error('Expected lines, rates, reference and policy.');
   return {reference:String(value.reference??''),rates:fields(value.rates??{},sampleRates),
+    policy:value.policy===undefined?undefined:fields(value.policy,defaultPolicy),
     items:value.lines.map((row:Record<string,unknown>,index:number):Item=>{
       if(!report) return {input:fields(row,emptyLine),source:source+' · '+(index+1)};
       const ev=row.evidence as Evidence|undefined;

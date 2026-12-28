@@ -17,7 +17,7 @@ if(!paths.length || args.some(a=>a.startsWith('--')&&!['--flip','--bonded','--re
    (args.includes('--flip')&&args.includes('--bonded'))) throw Error('Check options with --help.');
 const root=fileURLToPath(new URL('../',import.meta.url));
 const load=async file=>(await runnerImport(resolve(root,'src/quote',file),{root,configFile:false})).module;
-const {estimate,reply,sampleRates}=await load('estimate.ts');
+const {estimate,comparing,judge,reply,sampleRates}=await load('estimate.ts');
 const {ingest,modes}=await load('intake.ts');
 if(paths.some(p=>/\.xlsx$/i.test(p))) {
   const {JSDOM}=await import('jsdom');
@@ -31,7 +31,8 @@ let runtime;
 const worker=()=>runtime??=Aetheris.create({wasmUrl:new URL('../node_modules/@aetheris/cad/dist/runtime/',import.meta.url).href});
 const mode=modes[args.includes('--flip')?1:args.includes('--bonded')?2:0];
 const {items,config}=await ingest(files,worker,mode,s=>console.error(s),[],()=>import('unpdf'));
-const report=estimate({items,rates:config?.rates??sampleRates,reference:config?.reference||'RFQ'});
+const batch={items,rates:config?.rates??sampleRates,reference:config?.reference||'RFQ',policy:config?.policy};
+const report=estimate(batch,items.some(comparing)?await judge(batch,await worker()):undefined);
 if(report.totalCents===null) process.exitCode=2;
 if(!args.includes('--reply')) console.log(JSON.stringify(report,null,2));
 else if(report.totalCents!==null) console.log(reply(report));

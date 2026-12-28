@@ -1,0 +1,2 @@
+Part,Qty,Material,Route,MakeDays,BuyDays,SubcontractDays,DueDays,PackUsd,PackSize,SupplierRef,SubcontractUsd,SubcontractRef
+Plate-A,5,6061-T6,compare,6,4,1,7,110,3,Sample-B,280,Sample-S
