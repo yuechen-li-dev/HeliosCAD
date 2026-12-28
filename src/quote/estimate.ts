@@ -1,4 +1,5 @@
 import { recognize, type Product } from './process';
+import { fixtureCost, type FixtureReview } from './fixture';
 import type { Shape } from './geometry';
 import { complexity, fallbackRates, type Factors, type Scenario } from './complexity';
 // Example inputs only. Amounts are USD, times are minutes. Keep blanks distinct from zero.
@@ -9,7 +10,7 @@ export const sampleRates = {
 export type Rates = typeof sampleRates;
 export const emptyLine = {
   part:'', quantity:'', material:'', blankUsd:'', cycleMinutes:'', setups:'', extraUsd:'0', notes:'',
-  route:'auto',packUsd:'',packSize:'1',supplierRef:'',
+  route:'auto',packUsd:'',packSize:'1',supplierRef:'',jawBlanksUsd:'',
 };
 export type Line = typeof emptyLine;
 export type Evidence = {
@@ -17,13 +18,13 @@ export type Evidence = {
   file:string; sha256:string; error?:string; restoreHolding?:string; shape?:Shape; geometryError?:string;
   plan?:{stockMm:number[]; feedMinutes:number; setups:number; tools:string[]; revision:string; holding:string};
 };
-export type Item = {input:Line; source:string; evidence?:Evidence; document?:string; issue?:string};
+export type Item = {input:Line; source:string; evidence?:Evidence; document?:string; issue?:string; fixture?:FixtureReview; needsFixture?:boolean};
 export type Batch = {reference:string; rates:Rates; items:Item[]};
 export const usd = (cents:number) => (cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
 const numeric = (s:string) => /^(?:\d+\.?\d*|\.\d+)$/.test(s.trim()) ? Number(s) : NaN;
 const positive = (n:number) => Number.isFinite(n) && n>0;
 const nonnegative = (n:number) => Number.isFinite(n) && n>=0;
-export function price({input:i,evidence,issue}:Item,r:Rates) {
+export function price({input:i,evidence,issue,fixture,needsFixture}:Item,r:Rates) {
   const problems:string[]=[], assumptions:string[]=[];
   if(issue) problems.push(issue);
   const process=recognize(evidence?.product,evidence?.shape);
@@ -62,6 +63,14 @@ export function price({input:i,evidence,issue}:Item,r:Rates) {
   if(!positive(hourly)||![margin,...(buy?[]:[setup,handling,minimum])].every(nonnegative)||margin>=100)
     problems.push('Check shop rates. Hourly cost must be positive and margin must be below 100%.');
 
+  const blanks=numeric(i.jawBlanksUsd);
+  const usingFixture=!buy && fixture && fixture.stepSha256===evidence?.sha256 && (evidence.plan || evidence.shape);
+  if(!buy && (fixture || needsFixture || i.jawBlanksUsd) && !usingFixture)
+    problems.push('Attach the revised STEP and its matching reuse.json before pricing the jaws.');
+  if(usingFixture && !positive(blanks)) problems.push('Enter the new jaw blank pair cost in USD.');
+  const jaws=usingFixture && positive(blanks) && positive(hourly)?fixtureCost(fixture,blanks,hourly):undefined;
+  if(jaws && !Number.isSafeInteger(Math.round(jaws.replacement*100))) problems.push('Check fixture price and feed time.');
+
   function scenario(level:Scenario) {
     const g=model?.[level];
     const blankKg=usePlan ? usePlan.stockMm.reduce((v,d)=>v*d,1)*2.7e-6 : g?.kg;
@@ -73,6 +82,7 @@ export function price({input:i,evidence,issue}:Item,r:Rates) {
     if(!buy && (!Number.isSafeInteger(setups)||setups<1)) problems.push('Check the setup count.');
     const costUsd:Record<string,number>=buy?{purchase:packs*packUsd,procurement:buyMinutes*hourly/60,extra}:{stock:stock*quantity,setup:setup*setups*hourly/60,run:minutes*quantity*hourly/60,
       handling:handling*quantity*hourly/60,extra};
+    if(jaws) costUsd.jaws=jaws.selected;
     const cost=Object.values(costUsd).reduce((a,b)=>a+b,0);
     const unitCents=Math.ceil(Number((Math.max(buy?0:minimum,cost/(1-margin/100))*100/quantity).toPrecision(15)));
     const lotCents=unitCents*quantity;
@@ -91,7 +101,7 @@ export function price({input:i,evidence,issue}:Item,r:Rates) {
     ? Math.max(0,Object.values(base.costUsd).reduce((a,b)=>a+b,0)-extra-buyMinutes*hourly/60)
     : undefined;
   const basis=buy?'Buy':model?(route!=='mill' && (process.gear||process.turning)?process.route:'Geometry'):usePlan && !i.cycleMinutes?'CAM feed':'Manual';
-  return {problems,assumptions,basis,process,buyThreshold,amount:problems.length?null:base,range:problems.length?undefined:range};
+  return {problems,assumptions,basis,jaws,process,buyThreshold,amount:problems.length?null:base,range:problems.length?undefined:range};
 }
 export function estimate(batch:Batch) {
   const key=(item:Item)=>item.input.part.trim().replace(/\.(step|stp)$/i,'').toLowerCase();

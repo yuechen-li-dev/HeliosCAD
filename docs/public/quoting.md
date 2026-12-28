@@ -44,6 +44,14 @@ Example agent request with a **fictional** pack price for a demo
 
 CSV and Excel accept the same fields. Valid routes are auto, mill and buy. The internal report records product hints, measured rotation, process notes and the total pack threshold in USD as buyThreshold. Customer replies omit rates and supplier references. No live prices are fetched.
 
+## Price a revised order with existing jaws
+
+Add the revised STEP and the shop’s `reuse.json` from `aetheris cnc-jaws --reuse-from` together. The review must match exactly one STEP by its text digest. Enter the cost of **both new blanks** in the line inspector, or supply `JawBlanksUsd` in a table or `jawBlanksUsd` in a JSON line. For a local batch, pass the receipt as another input to `node scripts/quote.mjs`.
+
+Helios adds one jaw charge per make lot before margin and the minimum. A new pair costs the blanks plus programmed feed time at the shop rate. Keep avoids both costs. Recut avoids the blanks and includes the full programmed pass. Replace charges the full new pair. Buy ignores the jaw allowance. The savings compare direct costs. The customer price can change by a different amount.
+
+Check the review against the physical jaws and shop setup. Helios reads the shop’s decision and recomputes costs locally. It does not authenticate the file or rerun fixture simulation. Include additional hardware, setup, inspection and handling separately where necessary. Do not repeat the jaw charge in Extra. Reattach the matching STEP and review when reopening a saved estimate.
+
 ## Files and revisions
 
 Use a CSV, tab-separated text or a single visible values-only XLSX sheet. Paste values for workbooks with formulas, merged cells, filters or multiple tabs. The header can follow a title. Supported headings include Part, Qty, Material, BlankUsd, CycleMinutes, Setups, ExtraUsd and Notes. Use decimal points and plain numbers. Unrecognized columns become notes. Check units and ignored headings. Customer target prices never set your costs.

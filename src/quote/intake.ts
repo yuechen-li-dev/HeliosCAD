@@ -6,6 +6,7 @@ import { product } from './process';
 import { delimited } from '../quality/measurementFile';
 import { workbook } from '../quality/workbook';
 import { emptyLine, sampleRates, type Batch, type Evidence, type Item, type Line } from './estimate';
+import { readFixture, reuseSchema } from './fixture';
 
 export const modes = ['Vise · one setup','Vise · flip','Bonded profile'] as const;
 export type Mode = typeof modes[number];
@@ -34,6 +35,7 @@ const columns:Record<keyof Line,string[]>={
   quantity:['quantity','qty','pcs','数量','qtypcs'],material:['material','alloy','材质','材料'],
   blankUsd:['blankusd','stockusd','blankcostusd'], cycleMinutes:['cycleminutes','cyclemin','runmin','runminutes'],
   setups:['setups','setupcount'],extraUsd:['extrausd','extralotusd'], notes:['notes','remarks','description','备注'],
+  jawBlanksUsd:['jawblanksusd','jawpairusd'],
   route:['route','makeorbuy'],packUsd:['packusd'],packSize:['packsize'],supplierRef:['supplierref'],
 };
 const field=(s:string)=> (Object.keys(columns) as (keyof Line)[]).find(k=>columns[k].includes(s.toLowerCase().replace(/[\s_.#/$()-]/g,'')));
@@ -83,6 +85,7 @@ export function request(text:string,source:string):Batch {
       if(!report) return {input:fields(row,emptyLine),source:source+' · '+(index+1)};
       const ev=row.evidence as Evidence|undefined;
       return {input:fields(row.input,emptyLine),source:String(row.source??source),
+        needsFixture:row.fixture || row.needsFixture ? true : undefined,
         document:row.document?String(row.document):undefined,issue:row.issue?String(row.issue):undefined,
         evidence:ev?{file:String(ev.file),sha256:String(ev.sha256),restoreHolding:String(ev.restoreHolding??ev.plan?.holding??''),
           error:'Reattach the original STEP to recalculate CAM or supply manual costs.'}:undefined};
@@ -106,6 +109,7 @@ export type Upload=Pick<File,'name'|'size'|'text'|'arrayBuffer'>;
 export async function ingest(files:Upload[],worker:()=>Promise<Aetheris>,mode:Mode,progress:(s:string)=>void,
   prior:Item[]=[],loadPdf=()=>import('unpdf')) {
   const items:Item[]=[],steps:Upload[]=[];
+  const reviews:ReturnType<typeof readFixture>[]=[];
   let config:Batch|undefined;
   for(const f of files) {
     progress('Reading '+f.name);
@@ -113,8 +117,13 @@ export async function ingest(files:Upload[],worker:()=>Promise<Aetheris>,mode:Mo
       if(f.size>(isStep(f.name)?64:10)*1024*1024) throw Error('Split this file into smaller inputs.');
       if(isStep(f.name)) steps.push(f);
       else if(/\.json$/i.test(f.name)) {
+        const text=await f.text();
+        if(JSON.parse(text)?.schema===reuseSchema) {
+          reviews.push(readFixture(text));
+          continue;
+        }
         if(config) throw Error('Use one JSON request per batch.');
-        config=request(await f.text(),f.name);
+        config=request(text,f.name);
         items.push(...config.items);
       } else if(/\.xlsx$/i.test(f.name)) items.push(...fromRows(workbook(new Uint8Array(await f.arrayBuffer()),'rfq'),f.name));
       else if(/\.pdf$/i.test(f.name)) items.push(await pdf(new Uint8Array(await f.arrayBuffer()),f.name,await loadPdf()));
@@ -153,6 +162,13 @@ export async function ingest(files:Upload[],worker:()=>Promise<Aetheris>,mode:Mo
     } catch(e) {
       for(const item of matches) item.issue=message(e);
     }
+  }
+  for(const review of reviews) {
+    const matches=items.filter(i=>!i.issue && i.evidence?.sha256===review.stepSha256 && (i.evidence.plan || i.evidence.shape));
+    if(matches.length!==1) throw Error('Attach exactly one matching revised STEP with each fixture review. Check the revision and import diagnostics.');
+    if(matches[0].fixture) throw Error('Duplicate fixture review. Remove the existing review before attaching a new one.');
+    matches[0].fixture=review;
+    delete matches[0].needsFixture;
   }
   return {items,config};
 }

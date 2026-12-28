@@ -65,6 +65,11 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
   }
   const field=(key:keyof Line,label:string,hint='')=><label>{label}
     <input value={line.input[key]} placeholder={hint} onChange={e=>edit(key,e.target.value)}/></label>;
+  function detachFixture(){
+    const items=batch.items.slice();
+    items[index]={...items[index],fixture:undefined,needsFixture:undefined,input:{...line.input,jawBlanksUsd:''}};
+    setBatch({...batch,items});
+  }
   const clear=()=>!count || confirm('Discard this batch? Save JSON first to keep your inputs.');
   return <main className="rfq" onDragOver={e=>e.preventDefault()} onDrop={e=>{
     e.preventDefault();if(!draft)void add(Array.from(e.dataTransfer.files));
@@ -114,7 +119,8 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
               <b>{report.subtotalCents===null?'Out of range':usd(report.subtotalCents)}</b>}</div>
           <div className="rfq-list"><div className="rfq-row rfq-caps"><span>Part</span><span>Qty</span><span>Basis</span><span>Unit</span><span>Lot</span></div>
             {report.lines.map((l,j)=><button key={j} className="rfq-row" aria-pressed={index===j} onClick={()=>select(j)}>
-              <span>{l.input.part||'Untitled'}<small>{l.input.material||(l.basis==='Buy'?'As supplied':'6061-T6')}{l.assumptions.length?' *':''}</small></span>
+              <span>{l.input.part||'Untitled'}<small>{l.input.material||(l.basis==='Buy'?'As supplied':'6061-T6')}{l.assumptions.length?' *':''}</small>
+                {l.fixture && l.basis!=='Buy' && <small>Jaws · {l.fixture.decision}{l.jaws && l.jaws.saved>0?' · save '+usd(Math.round(l.jaws.saved*100))+' / lot':''}</small>}</span>
               <span>{l.input.quantity||'1'}</span><span className={!l.amount?'rfq-error':''}>{l.amount?l.basis:'Review'}{l.process.purchaseCandidate&&l.basis!=='Buy'&&<small>Check buy</small>}</span>
               <span>{l.amount?usd(l.amount.unitCents):'—'}</span><b>{l.amount?usd(l.amount.lotCents):'—'}
                 {l.range && <small>{usd(l.range.low.lotCents)} – {usd(l.range.high.lotCents)}</small>}</b></button>)}
@@ -145,6 +151,22 @@ export default function QuoteWorkspace({close}:{close:()=>void}) {
             {make?.amount && <p>Make comparison · {make.range?usd(make.range.low.lotCents)+' – '+usd(make.range.high.lotCents):usd(make.amount.lotCents)}</p>}
           </>}
         </div>}
+        {!buying && !line.issue && (line.fixture || line.needsFixture || line.input.jawBlanksUsd ? <section className="rfq-plan">
+          <div className="rfq-summary"><strong>Jaws · {line.fixture?.decision??'Review required'}</strong>
+            <button onClick={detachFixture}>Remove review</button></div>
+          {line.fixture && <>
+            <small>{line.fixture.profile} · {line.fixture.mount} · imported shop review</small>
+            <p>{line.fixture.reason}</p>
+            {line.fixture.outstanding.map(note=><small key={note}>{note}</small>)}
+            {field('jawBlanksUsd','New blank pair · $','Shop cost for both blanks')}
+            <small>New pair feed {line.fixture.newFeedMinutes.toFixed(2)} min{line.fixture.decision==='Recut'?' · full pass on both jaws':''}. Count setup and inspection separately. Exclude jaws from Extra.</small>
+            {line.jaws && <>
+              <div className="rfq-cost"><span>New pair with machining</span>{usd(Math.round(100*line.jaws.replacement))}</div>
+              <div className="rfq-cost"><span>Jaw cost this lot</span>{usd(Math.round(100*line.jaws.selected))}</div>
+              <strong>{usd(Math.round(100*line.jaws.saved))} saved before margin</strong>
+            </>}
+          </>}
+        </section> : line.evidence && <small>Reusing jaws? Add the shop’s reuse.json with the revised STEP.</small>)}
         {!buying && line.evidence?.error && <details><summary>CAM unavailable · review reason</summary><p>{line.evidence.error}</p></details>}
         {!buying && line.evidence?.geometryError && <p className="rfq-error">Geometry unavailable · {line.evidence.geometryError}</p>}
         {!buying && shape && <div className="rfq-plan">
