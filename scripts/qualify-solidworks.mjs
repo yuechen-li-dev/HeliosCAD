@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 
 // Explicit opt-in desktop qualification: creates a separate unsaved test part.
@@ -41,6 +42,12 @@ try {
   assert.equal((await call('rebuild', { documentToken })).ok, true);
   const exported = await call('export', { documentToken, openHelios: false });
   assert.equal(exported.ok, true); assert.equal(exported.result.uploads, false);
+  const job = JSON.parse(await readFile(resolve(exported.result.exchange, 'request.json'), 'utf8'));
+  assert.equal(job.schema, 'aetheris.exchange/2');
+  assert.equal(job.direction, 'document');
+  assert.equal(job.provider, 'solidworks');
+  assert.equal(job.items.length, 1);
+  assert.equal(job.items[0].sha256, createHash('sha256').update(await readFile(exported.result.original)).digest('hex'));
   assert.deepEqual((await call('inspect')).result.stepExport, made.result.stepExport, 'STEP export preferences are restored');
   await writeFile(`${directory}/export-result.json`, JSON.stringify(exported, null, 2));
   await writeFile(`${directory}/mcp-transcript.json`, JSON.stringify(transcript, null, 2));

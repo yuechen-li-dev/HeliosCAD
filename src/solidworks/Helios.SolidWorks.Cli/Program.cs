@@ -21,24 +21,12 @@ internal static class Program
             if (args.Length == 1 && args[0] == "--unregister-machine") { RegisterMachine(false); return 0; }
             if (args.Length == 1 && args[0] == "--registration-status") { RegistrationStatus(); return 0; }
             if (args.Length == 1 && args[0] == "--stdio") { Mcp.Run(Invoke); LocalHandoff.WaitForPending(); return 0; }
-            var sw = (ISldWorks)Marshal.GetActiveObject("SldWorks.Application");
             if (args.Length == 2 && args[0] == "--verify-step")
             {
-                var path = Path.GetFullPath(args[1]);
-                if (sw.GetOpenDocumentByName(path) != null) throw new InvalidOperationException("The verification file is already open; leave the user's document untouched.");
-                var errors = 0; var warnings = 0; IModelDoc2 imported = null;
-                try
-                {
-                    imported = sw.LoadFile4(path, "r", sw.GetImportFileData(path), ref errors) as IModelDoc2;
-                    if (imported == null || errors != 0) throw new InvalidOperationException("SolidWorks reimport failed: " + errors);
-                    var bodies = ((IPartDoc)imported).GetBodies2((int)swBodyType_e.swSolidBody, false) as object[];
-                    var mass = imported.Extension.CreateMassProperty() as IMassProperty;
-                    if (mass == null || bodies?.Length != 1) throw new InvalidOperationException("The reimport is not one measurable solid body.");
-                    Console.WriteLine(Json.Serialize(new { success = true, bodyCount = bodies.Length, volumeMm3 = mass.Volume * 1e9, warnings, consumer = "SolidWorks " + sw.RevisionNumber() }));
-                    return 0;
-                }
-                finally { if (imported != null) sw.CloseDoc(imported.GetTitle()); }
+                Console.WriteLine(Exchange.VerifyStep(Settings.Load(), args[1]));
+                return 0;
             }
+            var sw = (ISldWorks)Marshal.GetActiveObject("SldWorks.Application");
             if (args.Length == 1 && args[0] == "--unload") { Console.WriteLine(sw.UnloadAddIn(typeof(Addin).Assembly.Location)); return 0; }
             if (args.Length == 1 && args[0] == "--load")
             {

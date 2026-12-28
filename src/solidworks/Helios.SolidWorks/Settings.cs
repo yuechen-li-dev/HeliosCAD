@@ -8,6 +8,7 @@ namespace Helios.SolidWorks
     {
         public string HeliosUrl { get; set; } = "http://127.0.0.1:4173";
         public string AetherisCli { get; set; } = "aetheris/aetheris.exe";
+        public string Connector { get; set; } = "aetheris/Aetheris.Connectors.dll";
         public string ExportDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Aetheris Helios", "Exports");
 
         public static Settings Load()
@@ -20,6 +21,7 @@ namespace Helios.SolidWorks
                 throw new InvalidOperationException("HeliosUrl must be a local http://127.0.0.1:PORT origin. Model handoffs to remote hosts are disabled.");
             settings.HeliosUrl = uri.GetLeftPart(UriPartial.Authority);
             settings.AetherisCli = Path.GetFullPath(Path.Combine(directory, settings.AetherisCli));
+            settings.Connector = Path.GetFullPath(Path.Combine(directory, settings.Connector));
             settings.ExportDirectory = Path.GetFullPath(settings.ExportDirectory);
             return settings;
         }
