@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ApplicationPackage SchemaVersion="1.0" AppVersion="0.1.0" ProductCode="{6B0B5B0E-0C0B-4C5F-9C7E-6C1E2B7A41D3}" UpgradeCode="{D1F6B2A4-55E8-4F0C-8E39-2F9A7C3B6E10}"
+    Name="Aetheris Helios" Description="Turns a dimensioned plan view into a parametric 3D part." Author="Yuechen Li">
+  <CompanyDetails Name="Aetheris Helios" Url="https://github.com/yuechen-li-dev/HeliosCAD" />
+  <Components>
+    <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R26.0" SeriesMax="R26.0" />
+    <ComponentEntry AppName="Helios" ModuleName="./Contents/Helios.AutoCAD.dll" LoadOnCommandInvocation="True" LoadOnAutoCADStartup="False">
+      <Commands GroupName="AETHERIS">
+        <Command Global="AETHERIS" Local="AETHERIS" />
+        <Command Global="AETHERISSHOW" Local="AETHERISSHOW" />
+        <Command Global="AETHERISHIDE" Local="AETHERISHIDE" />
+        <Command Global="AETHERISREPORT" Local="AETHERISREPORT" />
+        <Command Global="AETHERISEXPORT" Local="AETHERISEXPORT" />
+      </Commands>
+    </ComponentEntry>
+  </Components>
+</ApplicationPackage>

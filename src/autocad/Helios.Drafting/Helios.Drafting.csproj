@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="$(AetherisRoot)/Aetheris.Kernel.Firmament/Aetheris.Kernel.Firmament.csproj" />
+    <InternalsVisibleTo Include="Helios.Drafting.Tests" />
+  </ItemGroup>
+</Project>
