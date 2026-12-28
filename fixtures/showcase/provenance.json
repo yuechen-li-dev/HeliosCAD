@@ -15,19 +15,19 @@
     "project": "atlas",
     "origin": "fixtures/Canonical/AssemblyInterfaces/IndustrialAtlas/base.firmament",
     "document": "base.firmament",
-    "sha256": "69f2c860a670152b2abbcaada6ec1035b57405d6ed897c0f95230b9ea052f96d"
+    "sha256": "24759863010ad11c46fb36615e267970b40cc4b427d0d7c815a4573a1737eb10"
   },
   {
     "project": "atlas",
     "origin": "fixtures/Canonical/AssemblyInterfaces/IndustrialAtlas/fore-arm.firmament",
     "document": "fore-arm.firmament",
-    "sha256": "8aa730ab714564bb220aacde6e51b6501c831fcdba3f89de046dadc4bf581e67"
+    "sha256": "c598299c6a36df6a59a5d57f4ae6a2de5a4de1a034c55ef3ecb60fa6aa6ea6e7"
   },
   {
     "project": "atlas",
     "origin": "fixtures/Canonical/AssemblyInterfaces/IndustrialAtlas/fore-housing.firmament",
     "document": "fore-housing.firmament",
-    "sha256": "d4b9f63a55bed63a4e8a6a85d56a35ac0489be31836dbf1478a389cd273b6c30"
+    "sha256": "172d7f9ec618095bb98484a95f2db193838500931237111c250ff71100161eb3"
   },
   {
     "project": "atlas",
@@ -39,13 +39,13 @@
     "project": "atlas",
     "origin": "fixtures/Canonical/AssemblyInterfaces/IndustrialAtlas/hardware.firmament",
     "document": "hardware.firmament",
-    "sha256": "aa16eeffb084d5123d4032aa91341b7eb9e07a684d5b3d5bc45fcd713fa32256"
+    "sha256": "2c6dc56b92a63185c2e936601a2d7159df0c22d366f53eb98e381a5a1b765bb5"
   },
   {
     "project": "atlas",
     "origin": "fixtures/Canonical/AssemblyInterfaces/IndustrialAtlas/joint-covers.firmament",
     "document": "joint-covers.firmament",
-    "sha256": "b7834768346c10a5cedb45e4bb66ccc45b1c88a1220b71bb6658c488807ea592"
+    "sha256": "52563e9dd6b76b7e3ab6ebb6090b83864b7e11a9b841eeffa9f2a66a3a802b0f"
   },
   {
     "project": "atlas",
@@ -57,7 +57,7 @@
     "project": "atlas",
     "origin": "fixtures/Canonical/AssemblyInterfaces/IndustrialAtlas/upper-arm.firmament",
     "document": "upper-arm.firmament",
-    "sha256": "608a88ed3affd59b12509369c252294451321b551872c9e758abc842dce64085"
+    "sha256": "7c75d0648792320135ae991ce93765133e4f19e4839d06d91e1ebd456714c082"
   },
   {
     "project": "atlas",
@@ -93,7 +93,7 @@
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/body-assembly.firmament",
     "document": "body-assembly.firmament",
-    "sha256": "dd14c30b7eb8837550d9f4b0560c5d49f9b05bd277a9b9e5e237cfcb93ef4c4b"
+    "sha256": "a4975c1238ad59d207a0d416765ca855f39a9a0bf127f1f25866cc848eff816d"
   },
   {
     "project": "guitar",
@@ -117,31 +117,31 @@
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/electronics-assembly.firmament",
     "document": "electronics-assembly.firmament",
-    "sha256": "5c02421ab20b5210425e5f26b4d111ba335015f96e75d1363088a51eefdc436e"
+    "sha256": "89e499a876816d1c228e541cd5372035932121169dcabcc2eba93c8fa9583bf5"
   },
   {
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/guitar-x0.firmament",
     "document": "guitar-x0.firmament",
-    "sha256": "3093239db1cd56d9f6fa9690860b8feebb5f6c4294f8db422398df3dce5cdfca"
+    "sha256": "b8fb86f074eb89d64d53909ff8f62d0630f4c5fa7f2838a25495f9df4d2cad45"
   },
   {
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/guitar.firmasm",
     "document": "guitar.firmasm",
-    "sha256": "e2ab718437b9ff1ca6c64af54f61eb37fbe1f339b9b0fce0f004b099a2c7a6dc"
+    "sha256": "e9b2e091cd43737a82cf596c1087af117e45d7915bfc2171f81f408a47bb9cfb"
   },
   {
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/hardware-definitions.firmament",
     "document": "hardware-definitions.firmament",
-    "sha256": "5dc7c1aa8ef65e4a6736bf6302347d998f56defc43802a68f8d4a2338a5b7ec7"
+    "sha256": "6add36089632b88b6f974a4da641ab0c344bf9ee5ce99565bc84a3ecf0277b37"
   },
   {
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/hardware-layout.firmament",
     "document": "hardware-layout.firmament",
-    "sha256": "92cdc0f3e5193a000df73110d3240ffa80cc7a56c5a689f29464d39075683ddf"
+    "sha256": "ce5d048a23efa4d9a5124db90550277883e0175f90e4a974c1b2e703e40c7925"
   },
   {
     "project": "guitar",
@@ -159,7 +159,7 @@
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/neck-assembly.firmament",
     "document": "neck-assembly.firmament",
-    "sha256": "b39777dd1d324f7d0e4fb492a7a7b09e3462889c4a3d9780bd94176dfffc1a5d"
+    "sha256": "8e1fe3769117f983585585ee84f2858851b5e09a001d3ba45dca5480c7f44355"
   },
   {
     "project": "guitar",
@@ -183,25 +183,25 @@
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/selector.firmament",
     "document": "selector.firmament",
-    "sha256": "1870f6960e464b36f057e672ecf124ea7bc96db7d9edf91d14c50b791df851c5"
+    "sha256": "1018cdf1b33e58258077e4ae16e99cc7e38bf5cf62d9ebc08dfdec83d838452e"
   },
   {
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/string-low-e.firmament",
     "document": "string-low-e.firmament",
-    "sha256": "7a699e08b8c203ece5b3a620b19fd404133212ce5560988cc01963955b5692f1"
+    "sha256": "d578b5f233f2cf86ee07c6c9996499b848e9cf1e61ea83cc768d915f88e40898"
   },
   {
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/strings-assembly.firmament",
     "document": "strings-assembly.firmament",
-    "sha256": "b29d0b17ed4a0eb11c9e5a4c7f4c492ec555b131a5d488893482ec7d35f5b1e6"
+    "sha256": "cb1070dd19f0d42a0002bb1b155ed93d9f35f685cd5ab2b0a29d4cbd4b117cae"
   },
   {
     "project": "guitar",
     "origin": "fixtures/Canonical/AssemblyInterfaces/GuitarX0/tuner.firmament",
     "document": "tuner.firmament",
-    "sha256": "53a9009d7f95c47f28d71c8856870c3d4fe594f97f2c84e1833fe8cb67889a61"
+    "sha256": "96d1ced14bf0c3a4d96308b93a003aed93f22ac852c74396dd1cfbc368175144"
   },
   {
     "project": "guitar",
