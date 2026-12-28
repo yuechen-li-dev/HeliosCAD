@@ -32,8 +32,11 @@ export function edgePreviewAdvice(
   if (/ProfileBoundary(?:ChamferDistance|FilletRadius)MustBePositive/.test(evidence)) {
     return `Set ${size} above 0 mm.`;
   }
-  if (/radius is too large|adjacent edge|another boundary or finish|(?:Radius|Distance|Finish)(?:TooLarge|ExceedsHost)|InsetCollapse|bounded top-boundary finish size|BoxSingleEdgeSizeRejected/i.test(evidence)) {
+  if (/radius is too large|adjacent edge|another boundary or finish|(?:Radius|Distance|Finish)(?:TooLarge|ExceedsHost)|InsetCollapse|bounded top-boundary finish size|uniform-rounding-radius-too-large/i.test(evidence)) {
     return `This ${size.toLowerCase()} is too large for the available material at the ${singleEdge ? 'selected edge' : 'face rim'}. Reduce the ${size} until the preview succeeds.`;
+  }
+  if (/uniform-rounding-vertex-unsupported/.test(evidence)) {
+    return `This ${kind} meets another finish at a corner. Use the same kind and ${size} for both, or finish an edge that does not touch it.`;
   }
   if (/compose-oriented-feature-not-admitted|Other Compose operations are not supported|CornerFinishHost/.test(evidence)) {
     return singleEdge
