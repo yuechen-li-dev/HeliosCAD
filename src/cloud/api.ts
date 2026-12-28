@@ -16,7 +16,7 @@ export async function request<T>(path: string, init: RequestInit = {}, retryCsrf
   if (method !== 'GET' && method !== 'HEAD') {
     if (!csrfToken) await refreshCsrf();
     headers.set('X-CSRF-TOKEN', csrfToken!);
-    headers.set('Content-Type', 'application/json');
+    if (!(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   }
   const response = await fetch(path, { ...init, headers, credentials: 'same-origin' });
   if (!response.ok) {

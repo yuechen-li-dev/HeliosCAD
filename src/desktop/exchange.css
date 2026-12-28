@@ -1,0 +1,9 @@
+.cad-exchange { color:var(--text-primary); background:var(--app-bg); width:min(30rem,85vw); border:1px solid var(--border-strong); padding:1.5rem; font:14px/1.5 system-ui,sans-serif; margin:auto; }
+.cad-exchange :is(button,input) { background:var(--app-bg); color:inherit; border:1px solid var(--border-strong); }
+.cad-exchange::backdrop { background:#070d12a8; }
+.cad-exchange h2 { margin:0 0 .6rem; font-size:1.25rem; }
+.cad-exchange span,.cad-exchange footer { display:flex; gap:.5rem; justify-content:flex-end; margin-top:.4rem; }
+.cad-exchange input { min-width:0; flex:1; padding:.45rem; font:12px monospace; }
+.cad-exchange button { border:1px solid currentColor; padding:.45rem .75rem; cursor:pointer; }
+.cad-exchange footer button:last-child { background:#efb84c; color:#171717; }
+.cad-exchange summary { cursor:pointer; margin:1rem 0; }

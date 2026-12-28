@@ -17,6 +17,7 @@ export const emptyLine = {
 };
 export type Line = typeof emptyLine;
 export type Evidence = {
+  translation?:import('../desktop/exchange').Translation;
   product?:Product;
   file:string; sha256:string; error?:string; restoreHolding?:string; shape?:Shape; geometryError?:string;
   plan?:{stockMm:number[]; feedMinutes:number; setups:number; tools:string[]; revision:string; holding:string;contour?:{jawMinutes:number;preform:boolean;pending:string[]}};

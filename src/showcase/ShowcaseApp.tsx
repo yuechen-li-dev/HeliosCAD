@@ -9,6 +9,7 @@ import { HeroStatements } from './HeroStatements';
 import { WorkspaceStart } from './WorkspaceStart';
 import type { DesignArea } from '../app/Workspaces';
 import { LocalHostControl } from '../desktop/LocalHostControl';
+import { useExchange } from '../desktop/useExchange';
 import { KnotLogo } from '../branding/KnotLogo';
 import { navigate, routeHref, routeParams } from '../navigation';
 import { artifactBuild } from '../platform/target';
@@ -27,6 +28,7 @@ export function ShowcaseApp() {
   const [error, setError] = useState('');
   const [chooseBase, setChooseBase] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const exchange = useExchange();
   const [drafts, setDrafts] = useState<Checkpoint[]>([]);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -41,6 +43,7 @@ export function ShowcaseApp() {
     if (!files.length || opening) return;
     setOpening('local'); setError('');
     try {
+      files = await exchange.design(files);
       checkImportSize(files);
       let design;
       if (files.length===1 && isStep(files[0].name)) {
@@ -100,12 +103,13 @@ export function ShowcaseApp() {
     <main className="welcome-main"><section className="welcome-hero" aria-label="Create a model">
       <div className="welcome-lockup"><KnotLogo hero /><h1 className="welcome-wordmark"><span className="welcome-family">Aetheris</span> Helios</h1></div>
       <HeroStatements />
-      <WorkspaceStart area={area} select={next=>{selectArea(next);setError('')}} busy={!!opening}
+      {exchange.dialog}
+      <WorkspaceStart formats={exchange.formats} area={area} select={next=>{selectArea(next);setError('')}} busy={!!opening}
         create={create} example={id=>void open(id)} quotes={()=>setQuoting(true)} contour={()=>setFixtures(true)}
         study={part=>{setChooseBase(false);setWorkspace(part)}}
         choose={step=>{
           const file=input.current!;
-          file.accept=step?'.step,.stp':area==='FEA'?'.firmament':'.firmament,.firmasm,.zip,.step,.stp';
+          file.accept=area==='FEA'?'.firmament':(step?'.step,.stp':'.firmament,.firmasm,.zip,.step,.stp')+exchange.accept;
           file.multiple=!step&&area!=='FEA';
           file.click();
         }}/>

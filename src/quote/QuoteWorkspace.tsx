@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Aetheris, type QuoteDecision } from '@aetheris/cad';
 import { comparing, defaultPolicy, emptyLine, judge, estimate, price, reply, sampleRates, usd, type Batch, type Line } from './estimate';
 import { ingest, modes, type Mode } from './intake';
+import { useExchange } from '../desktop/useExchange';
+import { providerOf, translators } from '../desktop/exchange';
 import './quote.css';
 
 const labels = {
@@ -70,6 +72,7 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
   const [error,setError]=useState('');
   const [draft,setDraft]=useState(false);
   const input=useRef<HTMLInputElement>(null);
+  const exchange=useExchange();
   const worker=useRef<Aetheris|null>(null);
   const [review,setReview]=useState<Awaited<ReturnType<typeof judge>>>();
   const policy=batch.policy??defaultPolicy;
@@ -94,7 +97,11 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
     if(!files.length || busy)return;
     setError('');progress('Reading files…');
     try {
-      const {items,config}=await ingest(files,async()=>worker.current??=await Aetheris.create({worker:true}),mode,progress,batch.items);
+      const converted=await exchange.batch(files);
+      const uploads=files.map((file,i)=>providerOf(file.name)?{
+        name:file.name,size:file.size,text:()=>file.text(),arrayBuffer:()=>file.arrayBuffer(),exchange:converted[i],
+      }:file);
+      const {items,config}=await ingest(uploads,async()=>worker.current??=await Aetheris.create({worker:true}),mode,progress,batch.items);
       setBatch({...(config??batch),items});
       select(Math.min(count,items.length-1));setPaste(null);
     } catch(e){setError(e instanceof Error?e.message:String(e))}
@@ -129,6 +136,7 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
       <button disabled={!count||!!busy} onClick={()=>save('estimate.json',JSON.stringify(report,null,2))}>Save JSON</button>
       <button className="rfq-primary" disabled={report.totalCents===null||!!busy} onClick={()=>setDraft(true)}>Review reply ↗</button>
     </header>
+    {exchange.dialog}
     <fieldset disabled={!!busy}>
       <section className="rfq-tools">
         <div><div className="rfq-caps">Estimating / USD</div><h1>Batch estimate</h1></div>
@@ -136,7 +144,7 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
         <label>Setup for new STEP files<select value={mode} onChange={e=>setMode(e.target.value as Mode)}>{modes.map(m=><option key={m}>{m}</option>)}</select></label>
         <button onClick={()=>{setBatch({...batch,items:[...batch.items,{input:emptyLine,source:'Manual'}]});select(count)}}>+ Line</button>
         <button onClick={()=>setPaste(paste===null?'':null)}>Paste rows</button>
-        <input type="file" ref={input} hidden multiple accept=".step,.stp,.xlsx,.csv,.tsv,.txt,.pdf,.json"
+        <input type="file" ref={input} hidden multiple accept={'.step,.stp,.xlsx,.csv,.tsv,.txt,.pdf,.json'+exchange.accept}
           onChange={e=>{void add(Array.from(e.target.files??[]));e.target.value=''}}/>
         <button className="rfq-primary" onClick={()=>input.current?.click()}>Add files…</button>
       </section>
@@ -179,7 +187,8 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
       <div className="rfq-grid"><div>
         {!count?<div className="rfq-drop">
           <div className="rfq-caps">Local files only</div><h2>Drop the RFQ here</h2>
-          <p>Add STEP files together with a parts list. Match the Part column to each STEP filename. Include Qty and Material where available.</p>
+          <p>Add STEP{exchange.formats?' or '+exchange.formats:''} files together with a parts list. Match the Part column to each filename. Include Qty and Material where available.</p>
+          {exchange.formats&&<p>Use one solid per native file. Have FreeCAD installed and the originating CAD app open. Fusion asks you to run one script per batch.</p>}
           <p>CSV · Excel values · PDF text · Agent JSON</p>
           <button onClick={()=>setPaste('Part,Qty,Material,BlankUsd,CycleMinutes,Setups,ExtraUsd\nMount,25,6061-T6,8,12,1,30\nShaft,10,Steel,15,22,2,0')}>Try sample rows</button>
         </div>:<>
@@ -206,6 +215,7 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
       <aside>{line?<><div className="rfq-summary"><strong>Line {index+1}</strong>
         <button onClick={()=>{setBatch({...batch,items:batch.items.filter((_,j)=>j!==index)});select(Math.max(0,index-1))}}>Remove</button></div>
         <p>{line.source}</p>
+        {line.evidence?.translation&&<p>{line.evidence.file} · {translators[line.evidence.translation.provider]?.name} {line.evidence.translation.version} → AP242 · Geometry checked</p>}
         {line.document && <details open><summary>Check extracted text</summary><pre>{line.document}</pre></details>}
         {!line.issue && <div className="rfq-plan">
           <label>Quote route<select value={line.input.route.toLowerCase()} onChange={e=>edit('route',e.target.value)}>

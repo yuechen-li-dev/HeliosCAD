@@ -5,6 +5,7 @@ import { prepareStepImport, WebSdkCadRuntime } from '../sdk/CadRuntime';
 import { AetherisWorkerClient, type BuildResult } from '../sdk/AetherisWorkerClient';
 import { assemblySource, bracketSource, emptyModelSource } from '../sdk/samples';
 import { LocalHostControl } from '../desktop/LocalHostControl';
+import { useExchange } from '../desktop/useExchange';
 import { KnotLogo } from '../branding/KnotLogo';
 import { appendFaceDatum, appendHoleWallDiameter, insertBox } from '../commands/sourceAuthoring';
 import { CommandButton, offered, shortcutFor, unavailable as commandUnavailable, type HeliosCommand } from '../commands/commands';
@@ -172,6 +173,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const [lastTiming, setLastTiming] = useState<{ label: string; milliseconds: number } | null>(null);
   const [phaseTiming, setPhaseTiming] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const exchange = useExchange();
   const addInput = useRef<HTMLInputElement>(null);
   const stepImport = useRef<AbortController | null>(null);
   const [importingStep, setImportingStep] = useState(false);
@@ -1465,7 +1467,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         <button disabled={documentControlsBlocked} title={documentControlsHint} onClick={() => fileInput.current?.click()}>Open file</button>
         {importingStep
           ? <button onClick={() => stepImport.current?.abort()} aria-label="Cancel STEP import">Cancel STEP import</button>
-          : <button disabled={documentControlsBlocked || !!busy} title={documentControlsHint ?? 'Open a STEP part or assembly'} onClick={() => fileInput.current?.click()}>Import STEP</button>}
+          : <button disabled={documentControlsBlocked || !!busy} title={documentControlsHint ?? (exchange.formats?'STEP, '+exchange.formats:'Open a STEP part or assembly')} onClick={() => fileInput.current?.click()}>{exchange.formats?'Import CAD':'Import STEP'}</button>}
         <button disabled={pendingGraphFields} title="Download source, or a portable workspace with all imported assets · Ctrl+S" onClick={() => onSave ? void save() : downloadSource()}>{!onSave && Object.keys(projectDocuments.current).length > 1 ? 'Save workspace' : 'Save source'}</button>
         <button className="build-action" disabled={buildStarted !== null || !!busy || documentControlsBlocked} title={documentControlsHint ?? 'Build project · Ctrl+Enter'} onClick={() => void rebuildSource()}>{buildStarted !== null ? `Building · ${elapsedSeconds.toFixed(1)} s` : 'Build'}</button>
         <div className="area-tools" role="group" aria-label="Part workspaces">
@@ -1481,12 +1483,14 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         <button className="palette-trigger" disabled={documentControlsBlocked} title={documentControlsHint} onClick={() => setPaletteOpen(true)}>⌕ <span>Command palette</span><kbd>Ctrl+Shift+P</kbd></button>
       </div>
       <div className="top-actions"><button title="Tutorials and Firmament reference · F1" onClick={() => setLearnPage('helios/learning.md')}>Learn</button><button title="Show or hide the modeling commands under the viewport · Ctrl+Shift+B" aria-label="Toggle modeling commands" aria-pressed={shellLayout.actionBarOpen} onClick={() => shellLayout.setActionBarOpen(open => !open)}>▤</button><button title="Toggle utility dock" aria-label="Toggle utility dock" aria-pressed={shellLayout.utilityOpen} onClick={() => shellLayout.setUtilityOpen(value => !value)}>▥</button><select aria-label="Theme" value={theme} onChange={event => setTheme(event.target.value as ThemeName)}><option value="bronze-age">Bronze Age</option><option value="apollonia">Apollonia</option></select></div>
-      <input ref={fileInput} hidden type="file" multiple accept={designFiles} onChange={async event => {
-        const files = Array.from(event.target.files ?? []); if (!files.length) return;
+      {exchange.dialog}
+      <input ref={fileInput} hidden type="file" multiple accept={designFiles+exchange.accept} onChange={async event => {
+        let files = Array.from(event.target.files ?? []); if (!files.length) return;
         event.target.value = '';
         if (stepImport.current) return;
         let importController: AbortController | undefined;
         try {
+          files = await exchange.design(files);
           checkImportSize(files);
           if (files.length === 1 && isDxf(files[0].name)) { setDrawing({ name: files[0].name, text: await files[0].text() }); return; }
           let next;

@@ -102,6 +102,8 @@ async function stop(cookie) {
 }
 try {
   launch(); let session = await waitReady();
+  const exchange = address + '/__helios/exchange';
+  assert.equal((await fetch(exchange + '/start', { method: 'POST' })).status, 401);
   assert.equal((await fetch(address + '/api/auth/me')).status, 401);
   assert.equal((await fetch(address + '/api/helios/author/status')).status, 401);
   assert.equal((await fetch(address + '/__helios/status', { headers: { Origin: 'https://untrusted.example' } })).status, 403);
@@ -112,6 +114,27 @@ try {
   const user = await (await fetch(address + '/api/auth/me', { headers: { Cookie: cookie } })).json(); assert.equal(user.displayName, 'Local engineer');
   assert.equal((await fetch(address + '/api/auth/register', { method: 'POST' })).status, 403);
   assert.equal((await fetch(address + '/__helios/stop', { method: 'POST', headers: { Cookie: cookie } })).status, 400);
+  assert.equal((await fetch(exchange + '/start', { method: 'POST', headers: { Cookie: cookie } })).status, 400);
+  const desktop = await (await fetch(address + '/__helios/status')).json();
+  assert.deepEqual(desktop.connectors.sort(), manifest.connectors.sort());
+  if (desktop.connectors.includes('fusion')) {
+    // Exercise the real packaged worker without launching a vendor application on CI.
+    const csrf = await fetch(address + '/api/auth/csrf', { headers: { Cookie: cookie } });
+    const headers = { Cookie: cookie + '; ' + csrf.headers.getSetCookie().map(c=>c.split(';')[0]).join('; '),
+      'X-CSRF-TOKEN': (await csrf.json()).token };
+    const form = new FormData();
+    form.append('parts', new Blob(['staging only']), 'part.SAT');
+    const start = await fetch(exchange + '/start', { method: 'POST', headers, body: form });
+    assert.equal(start.status, 200);
+    const ticket = await start.json();
+    assert.ok(ticket.request.endsWith('request.json'));
+    const post = action => fetch(exchange + '/' + ticket.id + '/' + action, { method: 'POST', headers });
+    assert.deepEqual(await (await post('check')).json(), { waiting: true });
+    assert.equal((await post('cancel')).status, 204);
+    assert.equal((await post('check')).status, 404);
+    form.append('parts', new Blob(['staging only']), 'plane.x_t');
+    assert.equal((await fetch(exchange + '/start', { method: 'POST', headers, body: form })).status, 400);
+  }
   assert.equal((await fetch(address + '/aetheris-runtime/not-present.wasm')).status, 404);
   assert.equal((await fetch(address + '/api/not-present', { headers: { Cookie: cookie } })).status, 404);
   const knot = await fetch(address + '/branding/aetheris-knot.glb');

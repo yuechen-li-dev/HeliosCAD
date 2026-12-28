@@ -4,6 +4,27 @@ import {kernel} from '../test/kernel';
 import {estimate,sampleRates} from './estimate';
 import {ingest,modes,request} from './intake';
 
+it('matches original CAD names, checks both revisions and blocks failed or ambiguous geometry',async()=>{
+  const step=new File([readFileSync('fixtures/cam/Plate-A.step','utf8')],'Plate-A.step');
+  const translation={provider:'solidworks' as const,version:'35',sourceSha256:'a'.repeat(64)};
+  const cad={name:'Plate-A.X_B',size:10,text:async()=>'',arrayBuffer:async()=>new ArrayBuffer(0),
+    exchange:{name:'Plate-A.X_B',step,translation}};
+  const denied={...cad,name:'B.sat',exchange:{name:'B.sat',error:'No solid'}};
+  const list=new File(['Part,Qty,Material,BlankUsd,CycleMinutes,Setups\nPlate-A,25,6061-T6,,,\nB.sat,3,Steel,4,5,1'],'lots.csv');
+  const {items}=await ingest([cad,list,denied],kernel,modes[0],()=>{});
+  const report=estimate({reference:'CAD',rates:sampleRates,items});
+  expect(items).toHaveLength(2);
+  expect(items[0].evidence).toMatchObject({file:cad.name,translation,plan:{stockMm:[68,40,13]}});
+  expect(items[1].issue).toBe('No solid');
+  expect(report.priced).toBe(1);
+  expect(report.totalCents).toBeNull();
+  const saved=request(JSON.stringify(report),'saved').items;
+  const changed={...cad,exchange:{...cad.exchange,translation:{...translation,sourceSha256:'b'.repeat(64)}}};
+  expect((await ingest([changed],kernel,modes[0],()=>{},saved)).items[0].issue).toMatch(/revision mismatch/);
+  const duplicate=await ingest([cad,step,list],kernel,modes[0],()=>{});
+  expect(duplicate.items[0].issue).toMatch(/Duplicate/);
+});
+
 it('matches a list to a real Production plan and isolates a refused STEP',async()=>{
   const read=(name:string)=>readFileSync('fixtures/cam/'+name,'utf8');
   const files=[new File([read('Plate-A.step')],'Plate-A.step'),new File(['not STEP'],'Rejected.stp'),

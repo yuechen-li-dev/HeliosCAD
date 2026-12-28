@@ -14,6 +14,7 @@ type Props = {
   contour:()=>void;
   quotes:()=>void;
   busy:boolean;
+  formats?:string;
 };
 const hint = {
   Design:'Create a model or open a local design.',
@@ -21,7 +22,7 @@ const hint = {
   FEA:'Open a self-contained Firmament study, box or rectangular plate. Review loads and restraints before solving.',
   Quality:'Start from a model with inspection characteristics. You can add missing dimensions in Design.',
 };
-export function WorkspaceStart({area,select,create,choose,example,study,contour,quotes,busy}:Props) {
+export function WorkspaceStart({area,select,create,choose,example,study,contour,quotes,busy,formats}:Props) {
   function sample(title:string, root:string, text:string) {
     study({title,root,documents:{[root]:text}});
   }
@@ -33,16 +34,20 @@ export function WorkspaceStart({area,select,create,choose,example,study,contour,
       </button>)}
     </nav>
     <div className="start-options">
-      <div><h2>{area==='Design'?'Start a design':areas[area].title}</h2><p>{hint[area]}</p></div>
+      <div><h2>{area==='Design'?'Start a design':areas[area].title}</h2>
+        <p>{area==='Design'&&formats?'Open a design or import STEP, '+formats+'.':hint[area]}</p>
+        {area!=='FEA'&&formats&&<p>Native files need their CAD app and FreeCAD.</p>}
+      </div>
       <fieldset disabled={busy} aria-label={area+' actions'}>
         {area==='Design'&&<>
           <button onClick={()=>create('part')}>New part</button>
           <button onClick={()=>create('assembly')}>New assembly</button>
         </>}
         <button onClick={()=>choose(false)}>{area==='FEA'?'Open study or part…':'Open design…'}</button>
-        {area!=='FEA'&&<button onClick={()=>choose(true)}>Import STEP…</button>}
+        {area!=='FEA'&&<button onClick={()=>choose(true)}>{formats?'Import CAD…':'Import STEP…'}</button>}
         {area==='CAM'&&<button onClick={contour} title="Fit soft jaws to a STEP profile and compare revisions">Contour jaws</button>}
       </fieldset>
+
     </div>
     {area!=='Design'&&<div className="start-examples">
       <span>Examples</span>

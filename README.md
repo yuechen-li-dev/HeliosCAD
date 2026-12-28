@@ -33,6 +33,23 @@ Select the inside bend and choose **Fillet selected edge**.
 **Learn** opens the manual and gives you working examples to edit alongside
 the lessons. [Graph guide](https://helios-cad-wasm.yuechenli.chatgpt.site/learn#page=helios%2Fgraph-modeling.md)
 
+## Open native CAD files in Helios Desktop
+
+On Windows, **Import CAD** accepts SAT and SMT through Fusion, and X_T and
+X_B through SOLIDWORKS. Each file must contain one solid. Both translators
+use FreeCAD to check the resulting STEP AP242 geometry. The
+[Desktop guide](docs/release/standalone-readme.md#import-cad-or-quote-a-batch)
+covers setup and Fusion's one script run per batch.
+
+For estimating, open **Quote parts** and drop the parts and spreadsheet
+together. Use the original filenames in the Part column. If a solid fails
+the checks, its row stays unpriced and you can review the rest.
+
+Desktop builds include both adapters on Windows and Fusion on macOS.
+Set `HELIOS_CONNECTORS` to `fusion`, `solidworks`, or an empty string before
+packaging to limit the adapters to a supported subset or omit the worker.
+Linux and hosted builds use STEP directly.
+
 ## Add dimensions to a STEP part
 
 Use **Import STEP** with a supported single-part file. In **Label**, click a

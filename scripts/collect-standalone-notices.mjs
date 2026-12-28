@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 
 // Installed package texts plus NuGet's declared license files/expressions. Build tools
 // are identified separately; this intentionally over-includes notices, never payloads.
-export async function collectNotices(root, bundle, leviathan) {
+export async function collectNotices(root, bundle, leviathan, exchange = false) {
   const output = join(bundle, 'licenses'); await mkdir(output, { recursive: true });
   const notices = [], visited = new Set(), licenseTexts = new Map();
   const inherited = process.env.HELIOS_FRONTEND_NOTICES;
@@ -39,7 +39,10 @@ export async function collectNotices(root, bundle, leviathan) {
     }
   }
   if (!inherited) await visit(root);
-  for (const project of [join(leviathan, 'src/Leviathan.Server'), ...(!inherited ? [resolve(root, '../Aetheris/Aetheris.Web.Runtime')] : [])]) {
+  const projects = [join(leviathan, 'src/Leviathan.Server')];
+  if (!inherited) projects.push(resolve(root, '../Aetheris/Aetheris.Web.Runtime'));
+  if (exchange) projects.push(resolve(root, '../Aetheris/tools/Aetheris.Connectors'));
+  for (const project of projects) {
     const assets = JSON.parse(await readFile(join(project, 'obj/project.assets.json')));
     for (const [identity, library] of Object.entries(assets.libraries)) {
       if (library.type !== 'package' || visited.has(identity)) continue; visited.add(identity);

@@ -7,10 +7,11 @@ import { delimited } from '../quality/measurementFile';
 import { workbook } from '../quality/workbook';
 import { defaultPolicy, emptyLine, sampleRates, type Batch, type Evidence, type Item, type Line } from './estimate';
 import { readFixture, reuseSchema } from './fixture';
+import { providerOf, type ExchangeFile } from '../desktop/exchange';
 
 export const modes = ['Vise · one setup','Vise · flip','Bonded profile'] as const;
 export type Mode = typeof modes[number];
-const stem=(name:string)=>name.trim().replace(/\.(step|stp)$/i,'').toLowerCase();
+const stem=(name:string)=>name.trim().replace(/\.(step|stp|sat|smt|x_t|x_b)$/i,'').toLowerCase();
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
 
 export async function plan(worker:Aetheris,name:string,text:string,mode:Mode):Promise<Evidence> {
@@ -91,7 +92,7 @@ export function request(text:string,source:string):Batch {
         needsFixture:row.fixture || row.needsFixture ? true : undefined,
         document:row.document?String(row.document):undefined,issue:ev?.plan?.contour?'Reopen the contour job in CAM and quote again to restore mounted setup evidence.':row.issue?String(row.issue):undefined,
         evidence:ev?{file:String(ev.file),sha256:String(ev.sha256),restoreHolding:String(ev.restoreHolding??ev.plan?.holding??''),
-          error:'Reattach the original STEP to recalculate CAM or supply manual costs.'}:undefined};
+          translation:ev.translation, error:'Reattach the original CAD file to recalculate CAM or supply manual costs.'}:undefined};
     })};
 }
 
@@ -108,7 +109,7 @@ async function pdf(bytes:Uint8Array,name:string,{extractText,getDocumentProxy}:t
   } finally { await doc.loadingTask.destroy(); }
 }
 
-export type Upload=Pick<File,'name'|'size'|'text'|'arrayBuffer'>;
+export type Upload=Pick<File,'name'|'size'|'text'|'arrayBuffer'> & {exchange?:ExchangeFile};
 export async function ingest(files:Upload[],worker:()=>Promise<Aetheris>,mode:Mode,progress:(s:string)=>void,
   prior:Item[]=[],loadPdf=()=>import('unpdf')) {
   const items:Item[]=[],steps:Upload[]=[];
@@ -117,6 +118,7 @@ export async function ingest(files:Upload[],worker:()=>Promise<Aetheris>,mode:Mo
   for(const f of files) {
     progress('Reading '+f.name);
     try {
+      if(providerOf(f.name)) { steps.push(f); continue; }
       if(f.size>(isStep(f.name)?64:10)*1024*1024) throw Error('Split this file into smaller inputs.');
       if(isStep(f.name)) steps.push(f);
       else if(/\.json$/i.test(f.name)) {
@@ -143,11 +145,13 @@ export async function ingest(files:Upload[],worker:()=>Promise<Aetheris>,mode:Mo
   for(const [index,f] of steps.entries()) {
     progress('Checking '+f.name+' · '+(index+1)+' of '+steps.length);
     const key=stem(f.name);
+    const matches=items.filter(i=>stem(i.evidence?.file??i.input.part)===key);
     if(steps.filter(s=>stem(s.name)===key).length>1) {
-      items.push({source:f.name,input:{...emptyLine,part:f.name},issue:'Duplicate STEP identifier. Rename each revision and retry.'});
+      const issue='Duplicate CAD identifier. Rename each revision and retry.';
+      for(const item of matches) item.issue ||= issue;
+      items.push({source:f.name,input:{...emptyLine,part:f.name},issue});
       continue;
     }
-    const matches=items.filter(i=>!i.issue && stem(i.evidence?.file??i.input.part)===key);
     if(!matches.length) {
       const item={source:f.name,input:{...emptyLine,part:f.name}};
       items.push(item);matches.push(item);
@@ -156,10 +160,18 @@ export async function ingest(files:Upload[],worker:()=>Promise<Aetheris>,mode:Mo
       // Restore each saved setup independently for batches mixing different workholding.
       const saved=matches[0].evidence;
       const holding=modes.find(m=>m===saved?.restoreHolding);
-      const evidence=await plan(await worker(),f.name,await f.text(),holding??mode);
+      const native=providerOf(f.name);
+      const {translation,step,error}=f.exchange??{};
+      if(native && (!step || translation?.provider!==native || error))
+        throw Error(error??'Translate this file in Helios Desktop or attach a STEP.');
+      const cad=step??f;
+      const evidence=await plan(await worker(),cad.name,await cad.text(),holding??mode);
+      evidence.file=f.name;
+      if(translation) evidence.translation=translation;
       for(const item of matches) {
-        if(item.evidence && item.evidence.sha256!==evidence.sha256)
-          item.issue='STEP revision mismatch. Recheck requirements and start a new request.';
+        if(item.evidence && (item.evidence.sha256!==evidence.sha256 ||
+          item.evidence.translation && item.evidence.translation.sourceSha256!==translation?.sourceSha256))
+          item.issue='CAD revision mismatch. Recheck requirements and start a new request.';
         else item.evidence=evidence;
       }
     } catch(e) {

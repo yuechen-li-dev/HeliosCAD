@@ -24,6 +24,33 @@ retain projects containing includes or imported STEP assets.
 the compiled product supports them. Inspect dimensions and tolerances before
 using an automatically generated drawing for manufacture.
 
+## Import CAD or quote a batch
+
+Use **Import CAD** to open a single part. In **Quote parts**, drop a mix of
+CAD files and a CSV or Excel parts list. A row for `Clamp` or `Clamp.x_b`
+matches `Clamp.x_b`. Give different revisions distinct filenames. Each failed
+translation stays in review while the other parts continue. Save the estimate
+JSON and keep the original files to recheck the geometry later.
+
+The optional translators require **one solid per file**. Both use a local
+FreeCAD installation to cross-check Aetheris's STEP AP242 conversion.
+On Windows the worker looks under Program Files. For another installation
+set `AETHERIS_FREECAD_PYTHON` to a Python executable that can import FreeCAD
+and Part before starting Helios.
+
+* **X_T and X_B** require one licensed Windows SOLIDWORKS session. Leave it
+  idle while Helios imports the parts and closes its own temporary documents.
+* **SAT and SMT** require Autodesk Fusion. Press **Shift+S**, add the
+  **AetherisExchange** script folder shown in Helios once, then run it and
+  paste the request path into the file picker. After Fusion finishes, click
+  **Check translated parts** in Helios. One run covers the whole Fusion batch.
+
+Each translator accepts up to 64 files and 64 MiB per batch. Helios stages
+temporary files locally for conversion. Fusion requests expire after 30
+minutes. Cancel an unused request or quit the launcher to release it.
+Keep the original model. The workspace stores the translated solid, without
+native design history. STEP import remains available without either module.
+
 ## First part without code
 
 1. Choose **New part**, keep **Box**, and enter its Size X/Y/Z. **Preview → Apply**.
