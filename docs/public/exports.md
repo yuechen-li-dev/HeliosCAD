@@ -86,6 +86,7 @@ of vendor mates or annotation layers. Local STEP files and expanded workspaces
 are limited to 64 MiB.
 
 For a dimensioned plan view in AutoCAD, see the [AutoCAD add-in](autocad.md), which has not yet been run inside AutoCAD.
+To use parts as Revit families, see the [Revit add-in](revit.md), which has not yet been run inside Revit.
 
 For parts modeled in SolidWorks, the [SolidWorks export add-in](solidworks.md)
 uses its ordinary AP214 exporter and the existing Aetheris canonicalization path,

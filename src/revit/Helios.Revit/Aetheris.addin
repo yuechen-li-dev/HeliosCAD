@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Command">
+    <Name>Aetheris family</Name>
+    <Text>Aetheris family</Text>
+    <Description>Build a family from an Aetheris exchange job, one type for every part, and check it.</Description>
+    <Assembly>Aetheris\Helios.Revit.dll</Assembly>
+    <AddInId>7C2B8F0E-5E1D-4B7A-9B54-2F3C6D1A8E90</AddInId>
+    <FullClassName>Helios.Revit.FamilyCommand</FullClassName>
+    <VendorId>AETHERIS</VendorId>
+    <VendorDescription>Aetheris Helios</VendorDescription>
+  </AddIn>
+  <!-- Other add-ins may carry other versions of the same libraries. -->
+  <ManifestSettings>
+    <UseRevitContext>False</UseRevitContext>
+    <ContextName>Aetheris</ContextName>
+  </ManifestSettings>
+</RevitAddIns>
