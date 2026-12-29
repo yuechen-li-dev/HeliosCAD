@@ -80,6 +80,11 @@ Assembly Planetary {
     }
 }
 
+// Keep the carrier on the bench. Find and check every removal from the rest pose.
+Assert AssemblyPlan Service {
+    base: Spider
+}
+
 // Seven input turns give two full turns of the carrier.
 Motion SevenTurns {
     duration: 7s

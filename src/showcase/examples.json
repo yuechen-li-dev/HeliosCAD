@@ -78,7 +78,7 @@
     "kind": "Assembly",
     "tier": "advanced",
     "root": "stage.firmasm",
-    "description": "Press Play to drive the sun seven turns and watch the carrier turn twice. Choose Continuous to keep it running."
+    "description": "Choose Sequence to assemble the gears and pins. Reset the view and press Play for seven sun turns and two carrier turns."
   },
   {
     "id": "bearing-mount",

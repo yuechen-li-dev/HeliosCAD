@@ -802,6 +802,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const [pickedAssembly, setPickedAssembly] = useState<string | null>(null);
   // A sampled Motion pose shown in the viewport; null shows the model as built.
   const [pose, setPose] = useState<MotionPose | null>(null);
+  const [sequenceOpen, setSequenceOpen] = useState(false);
   const assemblies = useMemo(() => assembliesOf(outline), [outline]);
   const assemblyGraph = useMemo(() => outline && assemblies.length ? buildAssemblyGraph(outline, pickedAssembly) : null, [outline, assemblies, pickedAssembly]);
   const jointKinds = useMemo(() => {
@@ -1598,7 +1599,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
           </div>
         </div>
         <div className="viewport-stage" style={shellLayout.place('stage')}>
-        <Viewport selectionActions={<>
+        <Viewport onSequenceChange={setSequenceOpen} enableModelViews={!previewModel && !pendingAuthoring && !finishPick && !measuring && !intelliDraft && editorMode !== 'label'} selectionActions={<>
           {stepPrompt() && <p className="step-prompt" role="status">{stepPrompt()}</p>}
           {selectionActions()}
           {previewModel && <div className="authoring-preview-banner" role="status">Preview · {wireframePreview ? 'gold boundaries · ' : ''}source unchanged · Apply or Cancel</div>}
@@ -1631,7 +1632,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
           projectRoot.current = null; projectDocuments.current = {}; setProjectFileNames([]); setWorkspaceTitle('IntelliDraft part');
           await open(candidate, 'intellidraft.firmament'); setIntelliDraft(null);
         }} />}
-        {model?.motions?.length ? <MotionStrip clips={model.motions} revision={model.revision} onPose={setPose}
+        {!sequenceOpen && model?.motions?.length ? <MotionStrip clips={model.motions} revision={model.revision} onPose={setPose}
           sample={(motion, t) => runtime.sampleMotion(motion, t)} coverage={next => poseCoverage(model.mesh, next)} /> : null}
         {editorMode === 'graph' && selectionMode === 'edge' && !finishPick && !pendingAuthoring && !selectedSelection && model &&
           <div className="pick-edge-hint" role="status">Click an edge in the viewport to see its finish options.</div>}

@@ -31,6 +31,7 @@ import {
 } from "@aetheris/three-telos";
 import type { DisplayMesh, ModelSession, MotionPose, SelectionDescription } from "@aetheris/cad";
 import { posedMesh } from "./pose";
+import { mountModelViews, modelViewScene, type ModelView } from "@aetheris/three-telos";
 import { applyNamedView, WORLD_UP } from "./viewCommands";
 import type { DisplayMode, ThemeName, ViewMode } from "../app/types";
 import { HELIOS_PRESENTATIONS } from "./presentation";
@@ -61,6 +62,9 @@ interface Props extends FeaturePlacementProps {
   wireframePreview?: DisplayMesh | null;
   /** A sampled motion pose; the viewport shows the built model moved to it. */
   pose?: MotionPose | null;
+  enableModelViews?: boolean;
+  onSequenceChange?: (active: boolean) => void;
+  modelView?: ModelView | null;
   selectedEntityId: string | null;
   selectedTopologyId: string | null;
   selectedOccurrenceId?: string | null;
@@ -113,6 +117,22 @@ function readPmiStyle(): PmiStyle { try { return localStorage.getItem(PMI_STYLE_
 const defaultPmiOffsets: PmiOffsets = {};
 
 export function Viewport(props: Props) {
+  const controls = useRef<HTMLDivElement>(null);
+  const [inspectionView, setView] = useState<ModelView | null>(null);
+  const enabled = !!props.enableModelViews && !!props.model;
+  const assembly = (props.model?.mesh.occurrences.filter(o => o.definitionId).length ?? 0) > 1;
+  useEffect(() => {
+    setView(null);
+    if (enabled && controls.current) return mountModelViews(controls.current, assembly, setView,
+      props.pose ? null : props.model?.mesh.removalPlan);
+  }, [enabled, assembly, props.model, props.model?.revision, !!props.pose]);
+  const modelView = enabled ? inspectionView : null;
+  const sequence = modelView?.mode === "sequence";
+  useEffect(() => {
+    if (!sequence) return;
+    props.onSequenceChange?.(true);
+    return () => props.onSequenceChange?.(false);
+  }, [sequence, props.onSequenceChange]);
   const [preferredStyle, setPmiStyle] = useState<PmiStyle>(readPmiStyle);
   const pmiStyle = props.pmiStyle ?? preferredStyle;
   const [legendOpen, setLegendOpen] = useState(true);
@@ -122,7 +142,7 @@ export function Viewport(props: Props) {
   const rendererCapture = useRef<(() => string) | null>(null);
   const shell = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLElement>(null);
-  const allAnnotations = props.pmiAnnotations ?? props.model?.mesh.annotations;
+  const allAnnotations = modelView ? undefined : props.pmiAnnotations ?? props.model?.mesh.annotations;
   const view = props.pmiView ?? 'ISO';
   const groups = useMemo(() => {
     const result = new Map<string, { count: number; view?: string | null }>();
@@ -185,7 +205,10 @@ export function Viewport(props: Props) {
   const docked = !props.pmiAnnotations && [...groups.keys()].some(Boolean);
   return <div tabIndex={0} style={{position:'relative',width:'100%',height:'100%'}} className={docked ? (legendOpen ? 'pmi-docked' : 'pmi-docked pmi-collapsed') : ''} aria-label="Model workspace">
     <div ref={shell} className="viewport-surface">
-      <ViewportRenderer {...props} pmiStyle={pmiStyle} pmiAnnotations={drawing} projectRef={projectRef} rayRef={rayRef} captureRef={rendererCapture} />
+      <ViewportRenderer {...props} modelView={modelView} showConcepts={!modelView && props.showConcepts}
+        measurement={modelView ? null : props.measurement} selectionActions={modelView ? null : props.selectionActions}
+        pmiStyle={pmiStyle} pmiAnnotations={drawing} projectRef={projectRef} rayRef={rayRef} captureRef={rendererCapture} />
+      {enabled && <div ref={controls} className="model-view-controls" data-view={modelView?.mode} />}
       {markers && <PmiMarkers annotations={annotations} projectRef={projectRef} composeRef={composeRef} legendRef={legendRef} />}
       {canArrange && <PmiDrawingDrag key={`${props.model?.id}:${props.model?.revision}`} labels={labels} offsets={activeOffsets} projectRef={projectRef} rayRef={rayRef}
         preview={(key, offset) => setDraft({ key, offset })} commit={(key, offset) => {
@@ -197,7 +220,7 @@ export function Viewport(props: Props) {
             props.onPmiOffsetsChange?.(next);
           }
         }} />}
-      {props.children}
+      {!modelView && props.children}
     </div>
     {!props.pmiAnnotations && !!allAnnotations?.length && <aside ref={legendRef} className="pmi-legend" aria-label="PMI annotations">
       <div className="pmi-legend-head"><strong>PMI · mm</strong>
@@ -356,7 +379,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
       ? fromDisplayMesh(posedMesh(value.model.mesh, value.pose))
       : { meshes: [], lines: [], fields: [] };
     if (value.model?.displayMeshDeferred && (!scene.fields.length || scene.fields.some(field => current.needsFieldFallback(field))
-      || value.placingFeature || value.candidateFaces?.size || value.selectedTopologyId
+      || value.modelView || value.placingFeature || value.candidateFaces?.size || value.selectedTopologyId
       || inspection.current.mode === "patches" || inspection.current.face)) {
       void requestProxy(value.model);
       return;
@@ -432,7 +455,11 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     const displayScene = { ...scene, meshes, lines, fields: scene.fields.map(f=>({...f, selected:!topology && selectedIds.has(f.identity.occurrenceId), visible:value.displayMode !== "wireframe"})) };
     const inspected = inspectSurfaces(inspection.current.mode === "normal" && !inspection.current.face ? displayScene : scene,
       inspection.current.mode, inspection.current.face);
-    current.setScene({ ...inspected, meshes: [...inspected.meshes, ...pmiMeshes(value.pmiAnnotations, value.pmiStyle)],
+    const presentation = value.modelView ? modelViewScene(scene, value.modelView) : null;
+    if (presentation) canvas.current?.setAttribute('data-model-view', JSON.stringify({ mode: value.modelView?.mode,
+      parts: new Set(presentation.meshes.map(m => m.identity.occurrenceId)).size, caps: presentation.meshes.filter(m => m.unlit).length }));
+    else canvas.current?.removeAttribute('data-model-view');
+    current.setScene(presentation ?? { ...inspected, meshes: [...inspected.meshes, ...pmiMeshes(value.pmiAnnotations, value.pmiStyle)],
       lines: [...inspected.lines, ...edgeHalos, ...concepts, ...preview, ...placementLines(value.placementGuide), ...measurementLines(value.measurement ?? null), ...pmiLines(value.pmiAnnotations, value.pmiStyle)] });
     canvas.current?.setAttribute('data-feature-placement', JSON.stringify(value.placementGuide ? { center: value.placementGuide.center, diameter: value.placementGuide.diameter, selector: value.placementGuide.selection.selector } : null));
     canvas.current?.setAttribute("data-surface-inspection", JSON.stringify({ mode: inspection.current.mode,
@@ -449,7 +476,8 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
       value.theme === "bronze-age" ? "#111814" : "#e9ece8",
     );
     const key = value.model
-      ? value.model.id + ":" + value.model.revision
+      ? value.model.id + ":" + value.model.revision + (value.modelView?.mode === 'explode' ? ':' + value.modelView.axis :
+        value.modelView?.mode === 'sequence' ? ':sequence' : '')
       : null;
     if (modelKey.current !== key) {
       modelKey.current = key;
@@ -493,7 +521,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     };
     const click = (event: MouseEvent) => {
       const current = host.current;
-      if (!current) return;
+      if (!current || latest.current.modelView) return;
       if (latest.current.model?.displayMeshDeferred) {
         void requestProxy(latest.current.model).then(ok => { if (ok) click(event); });
         return;
@@ -610,7 +638,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     apply();
   }, [props.finishHighlight, props.candidateFaces, props.measurement, props.extraSelections, props.pmiStyle, props.pmiAnnotations, props.showConcepts, props.model, props.model?.revision, props.wireframePreview, props.pose, props.selectedEntityId, props.selectedTopologyId, props.selectedOccurrenceId,
     props.theme, props.displayMode, props.viewMode, props.viewCommand, props.aaMode, props.aaDebug,
-    inspectionMode, isolatedFaceKey, props.placementGuide, props.placingFeature]);
+    inspectionMode, isolatedFaceKey, props.placementGuide, props.placingFeature, props.modelView]);
   useEffect(() => { setIsolatedFaceKey(""); }, [props.model?.id, props.model?.revision]);
   return (
     <section
@@ -622,7 +650,7 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
       <div className="viewport-canvas" ref={container} data-testid="viewport">
         <div className="selection-actions">
           {props.selectionActions}
-          {inspectionFaces.length > 0 && <details style={{ padding: 8, maxWidth: "min(390px, 100%)", color: props.theme === "bronze-age" ? "#eef4f1" : "#17221f",
+          {!props.modelView && inspectionFaces.length > 0 && <details style={{ padding: 8, maxWidth: "min(390px, 100%)", color: props.theme === "bronze-age" ? "#eef4f1" : "#17221f",
             background: props.theme === "bronze-age" ? "#17221f" : "#f4f5f2" }}>
             <summary>Surface / trim inspection</summary>
             <label>View <select aria-label="Surface inspection view" value={inspectionMode}
