@@ -72,6 +72,15 @@
     "description": "Revolve a stepped meridian to form coaxial shaft diameters."
   },
   {
+    "id": "tool-access",
+    "title": "Wrench clearance",
+    "category": "Mechanical",
+    "kind": "Assembly",
+    "tier": "advanced",
+    "root": "access.firmasm",
+    "description": "Inspect Tool access on an M8 bolt. Change start to −45° in Source and rebuild to see the guard block the wrench."
+  },
+  {
     "id": "planetary",
     "title": "Planetary gearset",
     "category": "Gears",

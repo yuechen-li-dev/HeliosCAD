@@ -241,5 +241,18 @@
     "background": "#f4f0e6",
     "view": "IsometricZUp",
     "sha256": "ccc8b4c854e225e13220ddca5ca3c0aebb8d98a24a2eb638ce62119f62cc1713"
+  },
+  {
+    "id": "tool-access",
+    "source": "fixtures/showcase/tool-access/access.firmasm",
+    "kind": "Assembly",
+    "projection": "placed-topology-edges",
+    "hiddenBoundaries": [],
+    "occurrences": 3,
+    "edgeCount": 68,
+    "state": {},
+    "background": "#f4f0e6",
+    "view": "IsometricZUp",
+    "sha256": "72d01e7f4bf1c954c8c7b25b1670886827c94b21ad93d2d58f6099f91d336c75"
   }
 ]

@@ -35,7 +35,7 @@ export async function loadShowcase(id: string): Promise<WorkspaceProject> {
   if (!example) throw new Error('This example is unavailable. Choose another project.');
   const prefix = `../../fixtures/showcase/${id}/`;
   const files = Object.entries(sources).filter(([path]) => path.startsWith(prefix));
-  if (!files.some(([path]) => path === prefix + example.root)) throw new Error(`Example source is missing: ${example.root}`);
+  if (!files.some(([path]) => path === prefix + example.root)) throw new Error(`Example source is missing: ${id}/${example.root}`);
   const documents = Object.fromEntries(await Promise.all(files.map(async ([path, read]) => [path.slice(prefix.length), await read()])));
   return { title: example.title, root: example.root, documents, exampleId: id };
 }

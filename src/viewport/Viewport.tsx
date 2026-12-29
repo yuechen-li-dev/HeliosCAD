@@ -127,7 +127,7 @@ export function Viewport(props: Props) {
       props.pose ? null : props.model?.mesh.removalPlan);
   }, [enabled, assembly, props.model, props.model?.revision, !!props.pose]);
   const modelView = enabled ? inspectionView : null;
-  const sequence = modelView?.mode === "sequence";
+  const sequence = modelView?.mode === "sequence" || modelView?.mode === "tool";
   useEffect(() => {
     if (!sequence) return;
     props.onSequenceChange?.(true);
@@ -477,7 +477,8 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
     );
     const key = value.model
       ? value.model.id + ":" + value.model.revision + (value.modelView?.mode === 'explode' ? ':' + value.modelView.axis :
-        value.modelView?.mode === 'sequence' ? ':sequence' : '')
+        value.modelView?.mode === 'sequence' ? ':sequence' :
+          value.modelView?.mode === 'tool' ? ':tool:' + value.modelView.check.part : '')
       : null;
     if (modelKey.current !== key) {
       modelKey.current = key;

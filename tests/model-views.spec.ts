@@ -1,4 +1,36 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+test('tool access catches a blocked wrench stroke after a source revision', async ({page}, info) => {
+  test.setTimeout(180_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Wrench clearance' }).click();
+  const controls = page.getByRole('group', { name: 'Model views' });
+  const tool = controls.getByRole('button', { name: 'Tool access' });
+  await tool.click({timeout: 90_000});
+  const slider = controls.getByLabel('Wrench stroke');
+  await slider.fill('50');
+  await expect(slider).toHaveAttribute('aria-valuetext','90.0°');
+  await expect(page.getByText(/Joint\.Screw: BoxWrench clear/).first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('clear.png') });
+  await controls.getByRole('button', {name:'Reset view'}).click();
+  await page.getByRole('tab', {name:'Source', exact:true}).click();
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+A');
+  const source = readFileSync('fixtures/showcase/tool-access/access.firmasm','utf8');
+  await page.keyboard.insertText(source.replace('start: 45deg','start: -45deg'));
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.getByRole('button', {name:'Build',exact:true}).click();
+  await expect(controls.getByRole('button', {name:'Sequence · Blocked'})).toBeVisible({timeout: 60_000});
+  await tool.click();
+  await expect(slider).toHaveAttribute('aria-valuetext','0.0°');
+  await expect(page.getByText(/Joint\.Guard blocks BoxWrench \(Swing\)/).first()).toBeVisible();
+  await expect(page.getByLabel('3D viewport', {exact:true}).locator('canvas').first())
+    .toHaveAttribute('data-model-view', /tool.*"parts":3/);
+  await page.screenshot({ path: info.outputPath('blocked.png') });
+  await slider.fill('100');
+  await expect(slider).toHaveAttribute('aria-valuetext','45.0°');
+});
 
 test('WebGL sections a bored spacer without offering assembly actions', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('helios.viewport.renderer', 'webgl'));
