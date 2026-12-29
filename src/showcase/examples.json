@@ -72,6 +72,15 @@
     "description": "Revolve a stepped meridian to form coaxial shaft diameters."
   },
   {
+    "id": "riser-stack",
+    "title": "Configurable risers",
+    "category": "Mechanical",
+    "kind": "Assembly",
+    "tier": "advanced",
+    "root": "risers.firmament",
+    "description": "Resize one riser or both together. Check the bore, mounting faces and joint before applying a preset."
+  },
+  {
     "id": "supported-bridge",
     "title": "Supported bridge",
     "category": "Mechanical",

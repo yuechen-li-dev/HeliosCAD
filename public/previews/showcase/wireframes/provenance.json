@@ -267,5 +267,18 @@
     "background": "#f4f0e6",
     "view": "IsometricZUp",
     "sha256": "2d0c4e67927cb866fba27ac696e79141579cc24c75ea2040228fc1c63f9094c2"
+  },
+  {
+    "id": "riser-stack",
+    "source": "fixtures/showcase/riser-stack/risers.firmament",
+    "kind": "Assembly",
+    "projection": "placed-topology-edges",
+    "hiddenBoundaries": [],
+    "occurrences": 2,
+    "edgeCount": 28,
+    "state": {},
+    "background": "#f4f0e6",
+    "view": "IsometricZUp",
+    "sha256": "3ebc7e9fc519c337b855dde42bbd5aacf2f81da5ccb8857c1d196d5ab56f0df1"
   }
 ]

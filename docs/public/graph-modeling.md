@@ -35,9 +35,31 @@ one step. **Cancel** leaves the source untouched.
 
 The controls come from a named specialization of a Template in the same file.
 Length, Angle, Int and Float literals are editable. Changing a literal default
-adds an argument to that instance. Formulas, records and definitions in other
+adds an argument to that instance. Formulas, free-form records and definitions in other
 files stay in **Source**. If a numeric input has no usable pair of limits,
 you can still type a value.
+
+### Switch a table preset
+
+Open **Configurable risers** in Examples. In **Dimensions**, change Lower
+from **Compact** to **Standard**. The depth limit grows from 40 to 60 mm.
+**Only Lower** gives the lower riser its own selection. **All 2 linked**
+updates the original Static for every consumer. The depth inputs remain
+independent. Try 50 mm for Lower, then switch back to Compact. Reduce the
+depth or pick a wider size before applying.
+
+The menu lists typed table selectors. Values below it show what the part
+uses after overrides. Hover over a value for its type and origin. A computed
+key stays in Source. An independent edit requires a named template argument
+bound to a local Static.
+
+When you change a preset, expand **References checked** to inspect faces,
+PMI and assembly relationships. **Machining checks** optionally replans one
+part using the workspace's `shop.firmament` or the example shop. This checks
+new operation targets. Verify any manufacturing output again in CAM.
+Missing or retargeted references and failed fits block Apply. Cancel keeps
+the original model. Reference comparison currently requires a self-contained
+design root.
 
 For sliders, give the parameter a lower and upper bound in a `Require` expression
 or a predicate Concept. Helios recognizes comparisons joined by `&&`, named

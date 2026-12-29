@@ -374,5 +374,12 @@
     "origin": "HeliosCAD/fixtures/showcase/spacer/spacer.firmament",
     "document": "spacer.firmament",
     "sha256": "db73077a8436bd2fc77ce1529d611472cb4a90efebcbc10bcea1f182f045cf64"
+  },
+  {
+    "project": "riser-stack",
+    "origin": "HeliosCAD/fixtures/showcase/riser-stack/risers.firmament",
+    "document": "risers.firmament",
+    "sha256": "18ce8e90e7e957b968af2a6b52ff746e76f7c9a4e15e578d3bc69dd8c5aaf95f",
+    "adaptedFrom": "fixtures/Regression/Reuse/preset-stack.firmament"
   }
 ]

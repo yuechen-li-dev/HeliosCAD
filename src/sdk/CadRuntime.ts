@@ -35,6 +35,7 @@ export interface CadRuntime {
   outline(source: string, sourceName: string, revision: string): Promise<LanguageOutline>;
   sketch?(source: string, node: string | null, sourceName: string, revision: string): Promise<import('@aetheris/cad').SketchProjection>;
   patterns(source: string, sourceName: string, revision: string): Promise<import('@aetheris/cad').PatternProjection>;
+  presetReplay: Aetheris['language']['presetReplay'];
   edit(source: string, operations: readonly LanguageEditOperation[], sourceName: string, revision: string): Promise<LanguageEdit>;
   palette(): Promise<LanguagePalette>;
   sampleMotion(motion: string, timeSeconds: number): ReturnType<ModelSession['sampleMotion']>;
@@ -159,6 +160,11 @@ export class WebSdkCadRuntime implements CadRuntime {
     const cad = await this.initializeLanguage();
     return cad.language.sketchEdit(source, edit, { sourceName, sourceRevision: revision });
   }
+  async presetReplay(...args: Parameters<Aetheris['language']['presetReplay']>) {
+    const cad = await this.initializeLanguage();
+    return cad.language.presetReplay(...args);
+  }
+
   async edit(source: string, operations: readonly LanguageEditOperation[], sourceName: string, revision: string) {
     const cad = await this.initializeLanguage();
     return cad.language.edit(source, operations, { sourceName, sourceRevision: revision });

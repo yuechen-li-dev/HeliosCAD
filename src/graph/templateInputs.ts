@@ -1,7 +1,16 @@
 import type { LanguageOutline, TemplateInput } from '@aetheris/cad';
 
 export function templateGroups(outline: LanguageOutline | null) {
-  return (outline?.nodes ?? []).flatMap(node => node.templateControls?.inputs.length ? [{
+  const nodes = new Map(outline?.nodes.map(node => [node.id, node]));
+  function scope(id: string) {
+    const path = [];
+    for (let n = nodes.get(id); n?.occurrence; n = n.parentId ? nodes.get(n.parentId) : undefined)
+      path.unshift(n.name);
+    return path.join('.') || 'part';
+  }
+  return (outline?.nodes ?? []).flatMap(node => node.templateControls && (node.templateControls.inputs.length || node.templateControls.presets?.length) ? [{
+    scope: scope(node.id), presets: node.templateControls.presets ?? [],
+    values: node.templateControls.values ?? [], issues: node.templateControls.issues ?? [],
     id: node.id, name: node.name ?? node.id, template: node.templateControls.template,
     inputs: node.templateControls.inputs.map(input => ({ ...input, key: JSON.stringify([node.id, input.name]) })),
   }] : []);
@@ -13,7 +22,7 @@ export const humanName = (name: string) => name.replaceAll('_', ' ').replace(/([
 
 // Assemble a single undoable source change. Keep separators, comments and unchanged
 // literal spellings byte-for-byte, even when the arguments are in a different order.
-export function templateChange(source: string, groups: Groups, values: Values) {
+export function templateChange(source: string, groups: Pick<Groups[number], 'inputs'>[], values: Values) {
   const edits = [];
   for (const input of groups.flatMap(g => g.inputs)) {
     const raw = values[input.key];

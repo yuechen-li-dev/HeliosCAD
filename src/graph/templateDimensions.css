@@ -24,3 +24,26 @@
 .template-dimensions footer button { padding: 8px 14px; border: 1px solid var(--border); margin-right: 8px; color: inherit; background: transparent; cursor: pointer; }
 .template-dimensions footer button:first-child { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
 .template-dimensions footer button:disabled { opacity: .48; cursor: default; }
+
+.template-dimension small, .template-dimensions small, .template-scope { color: var(--text-secondary); font-size: 12px; }
+.template-preset, .preset-checks, .preset-impact { max-width: 600px; margin: 14px auto; overflow-wrap: anywhere; }
+.template-preset { border-top: 1px solid var(--border); padding-top: 12px; }
+.template-preset label, .preset-checks label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 500; }
+.template-preset small { font-weight: normal; }
+.template-dimensions select { padding: 6px 8px; color: inherit; background: var(--panel-bg); border: 1px solid var(--border); max-width: 100%; margin-left: auto; }
+.template-preset select { width: 100%; font-size: 14px; }
+.template-scope { display: grid; gap: 7px; margin: 10px 0; }
+.template-scope [role="group"] { display: flex; }
+.template-scope button { flex: 1; border: 1px solid var(--border); color: inherit; padding: 7px 4px; background: transparent; cursor: pointer; }
+.template-scope button[aria-pressed="true"] { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 15%, transparent); color: var(--text-primary); }
+.template-preset dl { margin: 8px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 6px 20px; }
+.template-preset dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.template-preset dt, .template-preset s { color: var(--text-secondary); }
+.template-preset dd { font: 12px var(--font-mono); margin: 0; text-align: right; }
+.preset-impact { border-left: 3px solid var(--gold); padding: 8px 12px; background: color-mix(in srgb, var(--gold) 6%, transparent); line-height: 1.5; }
+.preset-impact summary { cursor: pointer; margin-top: 4px; }
+.preset-impact ul { margin: 6px 0; list-style: none; padding: 0; }
+.preset-impact li { margin: 4px 0; }
+.preset-impact li div, .preset-impact p { color: var(--text-secondary); }
+.preset-impact > ul b { color: var(--error); }
+.preset-impact details ul { max-height: 200px; overflow: auto; }

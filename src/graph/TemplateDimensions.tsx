@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ModelSession } from '@aetheris/cad';
+import type { ModelSession, PresetReplayResult } from '@aetheris/cad';
 import type { CadRuntime } from '../sdk/CadRuntime';
 import { humanName, limitError, sliderRange, templateChange, templateGroups, type Groups, type Values } from './templateInputs';
+import shop from '../../../Aetheris/fixtures/Canonical/CNC/shop.firmament?raw';
+import { projectConfiguration, sourceChange, type Selections } from './templatePresets';
+import { TemplatePresets, PresetImpact } from './PresetControls';
 import './templateDimensions.css';
 
 type Change = Exclude<ReturnType<typeof templateChange>, null | { error: string }>;
@@ -14,7 +17,7 @@ interface Props {
   documents: Readonly<Record<string, string>>;
   revision: number;
   disabled: boolean;
-  onApply(change: Change): void;
+  onApply(change: Change, nodeId: string): void;
   onPending(pending: boolean): void;
   onPreview(model: ModelSession | null): void;
 }
@@ -23,16 +26,21 @@ export function TemplateDimensions({ groups, runtime, source, name, root, docume
   disabled, onApply, onPending, onPreview }: Props) {
   const [values, setValues] = useState<Values>({});
   const change = useMemo(() => templateChange(source, groups, values), [source, groups, values]);
-  const candidate = change && !('error' in change) ? change.next : null;
+  const [selections, setSelections] = useState<Selections>({});
+  const [cam, setCam] = useState('');
   const [limits, setLimits] = useState<Groups>(groups);
-  const [result, setResult] = useState<{ source: string; error?: string } | null>(null);
-  const current = result?.source === candidate ? result : null;
+  const selected = Object.values(selections).find(s => s !== undefined);
+  const scopes = [...new Set(groups.filter(g => g.presets.length).map(g => g.scope))];
+  const request = useMemo(() => ({ change, selections, cam, documents, revision, source, name, root }),
+    [change, selections, cam, documents, revision, source, name, root]);
+  const [result, setResult] = useState<{ request: typeof request; change?: Change; error?: string; impact?: PresetReplayResult } | null>(null);
+  const current = result?.request === request ? result : null;
   const error = change && 'error' in change ? change.error : current?.error;
   const session = useRef<ModelSession | null>(null);
   const queue = useRef(Promise.resolve());
   const epoch = useRef(0);
   const nextSample = useRef(0);
-  const dirty = !!change;
+  const dirty = !!change || !!selected;
   useLayoutEffect(() => {
     onPending(dirty);
     return () => onPending(false);
@@ -55,57 +63,77 @@ export function TemplateDimensions({ groups, runtime, source, name, root, docume
       if (old) void old.dispose().catch(() => undefined);
     }
     setResult(null);
-    if (!candidate) { epoch.current++; show(null); setLimits(groups); return; }
+    if (!dirty || (change && 'error' in change)) { epoch.current++; show(null); setLimits(groups); return; }
     const generation = epoch.current;
     let active = true;
-    const text = candidate;
+    let impact: PresetReplayResult | undefined;
+    const initial = change?.next ?? source;
     function refuse(message: string) {
       if (!active) return;
       show(null);
-      setResult({ source: text, error: message });
+      setResult({ request, error: message, impact });
     }
-    // Sample throughout a drag, even when pointer events never pause. Only one
-    // compile runs at a time. A completed frame can be displayed while dragging,
-    // but only the latest checked source can be applied. Cancel expires all frames.
+    // Keep sampling during slider drags. Never show a superseded preset or
+    // authorize Apply from an older source, scope, or machining check.
     async function check() {
       if (!active) return;
-      const projected = templateGroups(await runtime.outline(text, name, String(revision)));
-      if (epoch.current !== generation) return;
-      const byKey = new Map(projected.flatMap(g => g.inputs).map(f => [f.key, f]));
-      const next = groups.map(g => ({ ...g, inputs: g.inputs.map(f => byKey.get(f.key) ?? f) }));
+      if (selected && root !== name) return refuse('Open the design root to compare preset references.');
+      const { text, projected } = await projectConfiguration(runtime, initial, name, String(revision), selections);
+      if (epoch.current !== generation || (!active && selected)) return;
+      const next = groups.map(g => projected.find(p => p.id === g.id) ?? g);
       if (active) setLimits(next);
       const issue = next.flatMap(g => g.inputs)
-        .map(field => limitError(field, Number(values[field.key] ?? field.value))).find(Boolean);
+        .map(field => limitError(field, Number(values[field.key] ?? field.value))).find(Boolean)
+        ?? next.flatMap(g => g.issues)[0]?.message;
+      if (issue) return refuse(issue);
+      if (selected) {
+        impact = await runtime.presetReplay(source, text, { sourceName: name,
+          ...(cam ? { camScope: cam, shopSource: documents['shop.firmament'] ?? shop } : {}) });
+        if (!active) return;
+        if (!impact.success) return refuse('This preset needs review. Check the affected references or choose a different row.');
+      }
       const files = { ...documents, [name]: text };
       const preview = await runtime.preview(files[root], root, revision, files);
       const failure = preview.diagnostics.find(d => d.severity === 'error');
-      if (generation !== epoch.current || failure || !preview.model) {
+      if (generation !== epoch.current || (!active && selected) || failure || !preview.model) {
         if (preview.model) await preview.model.dispose();
-        refuse(issue ?? failure?.message ?? 'This combination could not be built. Change a dimension or cancel.');
+        refuse(failure?.message ?? 'This combination could not be built. Change a dimension or cancel.');
         return;
       }
       show(preview.model);
-      if (active) setResult({ source: text });
+      if (active) setResult({ request, change: sourceChange(source, text), impact });
     }
     const timer = setTimeout(() => {
       nextSample.current = performance.now() + 100;
       queue.current = queue.current.then(check).catch(e => refuse(e instanceof Error ? e.message : String(e)));
     }, Math.max(0, nextSample.current - performance.now()));
     return () => { active = false; clearTimeout(timer); };
-  }, [candidate, documents, groups, name, onPreview, revision, root, runtime, values]);
+  }, [request, change, dirty, selected, selections, cam, source, documents, groups, name, onPreview, revision, root, runtime, values]);
 
-  const reset = () => setValues({});
+  const reset = () => { setValues({}); setSelections({}); };
   const apply = () => {
-    if (!disabled && current && !error && change && !('error' in change)) {
+    if (!disabled && current?.change && !error) {
       reset();
-      onApply(change);
+      onApply(current.change, selected?.id ?? groups.find(g => g.inputs.some(i => i.key in values))?.id ?? groups[0].id);
     }
   };
   return <section className="template-dimensions" aria-label="Template dimensions"
     onKeyDown={e => { if (e.key === 'Escape' && dirty) { e.stopPropagation(); reset(); } }}>
     <div className="dimension-groups">
-      {limits.map(group => <section key={group.id} aria-label={group.name}>
+      {scopes.length > 0 && <div className="preset-checks">
+        <label>Machining checks
+          <select aria-label="Machining checks" value={cam} disabled={disabled} onChange={e => setCam(e.target.value)}>
+            <option value="">Skip CAM</option>
+            {scopes.map(scope => <option key={scope} value={scope}>Check {scope}</option>)}
+          </select>
+        </label>
+        {cam && <small>Preset changes replan {cam} using {documents['shop.firmament'] ? 'shop.firmament' : 'the example shop'}.</small>}
+      </div>}
+      {current?.impact && <PresetImpact result={current.impact} />}
+      {limits.map((group, index) => <section key={group.id} aria-label={group.name}>
         <header><h2>{group.name}</h2><span>{group.template} template</span></header>
+        <TemplatePresets groups={groups} group={groups[index]} current={group} disabled={disabled}
+          selections={selections} onChange={setSelections} />
         {group.inputs.map(field => {
           const range = sliderRange(field);
           const value = values[field.key] ?? String(field.value);
@@ -125,13 +153,14 @@ export function TemplateDimensions({ groups, runtime, source, name, root, docume
               <span title={field.minimum?.requirement}>{field.minimum && (field.minimum.exclusive ? '> ' : range ? '' : '≥ ') + field.minimum.value}</span>
               <span title={field.maximum?.requirement}>{field.maximum && (field.maximum.exclusive ? '< ' : range ? '' : '≤ ') + field.maximum.value}</span>
             </div>
+            <small>{[...new Set([field.minimum?.requirement, field.maximum?.requirement].filter(Boolean))].join(' · ')}</small>
           </div>;
         })}
       </section>)}
     </div>
     <footer>
-      {error ? <p role="alert">{error}</p> : <p role="status">{!dirty ? 'Adjust a dimension to preview the change.'
-        : current ? 'Preview ready. Apply to update the design.' : 'Checking dimensions…'}</p>}
+      {error ? <p role="alert">{error}</p> : <p role="status">{!dirty ? (scopes.length ? 'Choose a preset to check its effect before applying.' : 'Adjust a dimension to preview the change.')
+        : current ? 'Preview ready. Apply to update the design.' : selected ? 'Checking references…' : 'Checking dimensions…'}</p>}
       <div><button disabled={disabled || !current || !!error} onClick={apply}>Apply dimensions</button>
         <button disabled={!dirty} onClick={reset}>Cancel</button></div>
     </footer>

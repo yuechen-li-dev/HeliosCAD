@@ -1548,9 +1548,9 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
           runtime={runtime} source={source} name={sourceName} root={projectRoot.current ?? sourceName}
           documents={projectDocuments.current} revision={sourceRevision} disabled={!outlineCurrent || !!busy || buildStarted !== null}
           onPending={onPendingGraphFields} onPreview={setPreviewModel}
-          onApply={change => {
+          onApply={(change, nodeId) => {
             if (!outlineCurrent || sourceRevisionRef.current !== sourceRevision) return;
-            applyGraphChange(change, { nodeId: templates[0].id, field: null, label: 'Updated template dimensions' });
+            applyGraphChange(change, { nodeId, field: null, label: 'Updated template dimensions' });
           }} />}
         {editorMode === 'graph' && !dimensionsOpen && <GraphPanel layouts={graphLayouts.current} pendingFields={pendingGraphFields} pending={!!pendingAuthoring} outline={outline} error={outlineError} diagnostics={shownDiagnostics} selection={graphSelection} theme={theme}
           onSelect={(unitId, row, graph) => selectFromGraph(unitId, row, graph)} onOpenSource={(unitId, row, graph) => openFromGraph(unitId, row, graph)}

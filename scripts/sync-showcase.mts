@@ -22,6 +22,7 @@ const projects: Record<string, { origin: string; documents?: string[] }> = {
   'twisted-sleeve': { origin: 'fixtures/Canonical/SectionChain', documents: ['hollow-loft-twist.firmament'] },
 };
 const local = [
+  { project: 'riser-stack', document: 'risers.firmament', adaptedFrom: 'fixtures/Regression/Reuse/preset-stack.firmament' },
   { project: 'planetary', document: 'stage.firmasm' },
   { project: 'planetary', document: 'carrier.firmament' },
   { project: 'basic-bracket', document: 'bracket.firmament' },
