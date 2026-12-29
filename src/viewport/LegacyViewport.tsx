@@ -11,12 +11,14 @@ import { applyNamedView, WORLD_UP } from './viewCommands';
 import { HELIOS_PRESENTATIONS } from './presentation';
 import { referenceGrid } from './referenceGrid';
 import { posedMesh } from './pose';
+import { fromDisplayMesh, modelViewScene, modelViewGroup, disposeModelView, type ModelView } from '@aetheris/three-telos';
 import { renderLoop } from './renderLoop';
 import { bindFeaturePlacement, placementLines, type FeaturePlacementProps } from './featurePlacement';
 import type { PmiDisplayAnnotation } from '@aetheris/cad';
 import type { ViewRay } from './pmiDrawingLayout';
 
 interface Props extends FeaturePlacementProps {
+  modelView?: ModelView | null;
   measurement?: MeasurementResult | null;
   pmiStyle?: PmiStyle;
   projectRef?: MutableRefObject<((point: readonly number[]) => readonly [number, number, number] | null) | null>;
@@ -53,7 +55,7 @@ export function LegacyViewport(props: Props) {
 
   useEffect(() => {
     if (!host.current) return;
-    const sceneState = createScene(host.current, (...args) => latest.current.onSelect(...args));
+    const sceneState = createScene(host.current, (...args) => { if (!latest.current.modelView) latest.current.onSelect(...args); });
     state.current = sceneState;
     const element = sceneState.renderer.domElement;
     const raycaster = new THREE.Raycaster();
@@ -147,6 +149,28 @@ export function LegacyViewport(props: Props) {
   useEffect(() => { if (state.current) state.current.selectionMode = props.selectionMode; }, [props.selectionMode]);
   // A motion pose moves occurrences in place: the built geometry stays loaded.
   useEffect(() => { if (state.current && props.model) applyPose(state.current.group, props.model, props.pose ?? null); }, [props.model, props.model?.revision, props.pose]);
+  useEffect(() => {
+    const current = state.current;
+    if (!current || !props.modelView || !props.model) return;
+    const scene = fromDisplayMesh(posedMesh(props.model.mesh, props.pose));
+    const presentation = modelViewScene(scene, props.modelView);
+    const group = modelViewGroup(presentation);
+    current.renderer.domElement.setAttribute('data-model-view', JSON.stringify({ mode: props.modelView.mode,
+      parts: new Set(presentation.meshes.map(m => m.identity.occurrenceId)).size, caps: presentation.meshes.filter(m => m.unlit).length }));
+    current.group.visible = false;
+    current.scene.add(group);
+    current.inspection = group;
+    current.invalidate();
+    return () => {
+      disposeModelView(group);
+      current.renderer.domElement.removeAttribute('data-model-view');
+      current.inspection = null;
+      current.group.visible = true;
+      current.invalidate();
+    };
+  }, [props.modelView, props.model, props.model?.revision, props.pose]);
+  const spread = props.modelView?.mode === 'explode' ? props.modelView.axis : null;
+  useEffect(() => { if (state.current) fit(state.current); }, [spread]);
 
   return <section className="viewport-shell" aria-label="3D viewport">
     <div className="viewport-canvas" ref={host} data-testid="viewport" />
@@ -258,6 +282,7 @@ function createScene(host: HTMLDivElement, onSelect: Props['onSelect']) {
   });
   controls.addEventListener('change', () => publishCamera(renderer.domElement, camera, controls.target, authority));
   const state = { scene, renderer, perspective, orthographic, authority, lights, backdrop, theme: 'apollonia' as ThemeName, displayMode: 'shaded' as DisplayMode, get camera() { return camera; }, set camera(value) { camera = value; }, controls, grid, group, model: null as ModelSession | null, annotations: undefined as readonly PmiDisplayAnnotation[] | undefined, selectionMode: 'face' as 'face' | 'edge' | 'auto', selectedIds: new Set<string>(), finishLit: null as ReadonlySet<string> | null, hovered: null as THREE.Mesh | THREE.LineSegments | null, invalidate,
+    inspection: null as THREE.Group | null,
     capture() { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
     dispose() { loop.dispose(); resize.disconnect(); controls.dispose(); renderer.dispose(); host.replaceChildren(); } };
   invalidate();
@@ -597,7 +622,7 @@ function definitionEdges(model: ModelSession, definitionId: string): readonly Di
   return model.mesh.definitions.find(definition => definition.id === definitionId)?.edges ?? [];
 }
 
-function fit(state: ReturnType<typeof createScene>, objects: readonly THREE.Object3D[] = [state.group]) {
+function fit(state: ReturnType<typeof createScene>, objects: readonly THREE.Object3D[] = [state.inspection ?? state.group]) {
   const box = new THREE.Box3();
   for (const object of objects) if (!(object.userData as MeshMeta).highlight) box.expandByObject(object);
   if (objects.length === 1 && objects[0] === state.group)

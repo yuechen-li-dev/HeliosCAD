@@ -25,7 +25,7 @@ const areas: Project[] = [
 ];
 // The canonical showcase models (ATLAS, guitar, house) and the Helix Worker benchmark take minutes on the interpreted
 // development runtime; they qualify the production AOT bundle. HELIOS_E2E_SHOWCASE=1 adds them, against HELIOS_SHOWCASE_URL when set.
-const showcase = ['showcase-x0.spec.ts', 'project-loading.spec.ts', 'wireframe-gallery.spec.ts', 'surface-inspection.spec.ts', 'worker-sdk.spec.ts', 'worker-helix-performance.spec.ts', 'planetary-motion.spec.ts'];
+const showcase = ['showcase-x0.spec.ts', 'project-loading.spec.ts', 'wireframe-gallery.spec.ts', 'surface-inspection.spec.ts', 'worker-sdk.spec.ts', 'worker-helix-performance.spec.ts', 'planetary-motion.spec.ts', 'model-views.spec.ts'];
 if (process.env.HELIOS_E2E_SHOWCASE === '1') areas.push({ ...area('showcase', showcase, 1920, 1080, 600_000),
   use: { viewport: { width: 1920, height: 1080 }, ...(process.env.HELIOS_SHOWCASE_URL ? { baseURL: process.env.HELIOS_SHOWCASE_URL } : {}) } });
 const named = areas.flatMap(project => project.testMatch as string[]);

@@ -11,6 +11,12 @@ or change the code and rebuild it with the [Aetheris kernel](https://github.com/
 The preview runs on your device in Chrome or Edge. Download your work with
 **Save source** or **Save workspace** before closing the tab.
 
+In a development build, open **Planetary gearset** and try **Explode** to see the
+pins, wheels and carrier separately. **Section** cuts through a part or assembly.
+Choose an axis, drag the slider and use **Flip** to switch sides. Gold marks
+closed cuts in the display mesh. **Reset view** returns to the original model.
+Neither view changes the source or exports.
+
 Helios 0.2.1 uses Aetheris 2.1.0. If you have models with blind holes or
 numbered face selections, read the [upgrade notes](docs/release/0.2.1.md)
 before rebuilding them.

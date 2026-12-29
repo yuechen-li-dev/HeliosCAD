@@ -1598,7 +1598,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
           </div>
         </div>
         <div className="viewport-stage" style={shellLayout.place('stage')}>
-        <Viewport selectionActions={<>
+        <Viewport enableModelViews={!previewModel && !pendingAuthoring && !finishPick && !measuring && !intelliDraft && editorMode !== 'label'} selectionActions={<>
           {stepPrompt() && <p className="step-prompt" role="status">{stepPrompt()}</p>}
           {selectionActions()}
           {previewModel && <div className="authoring-preview-banner" role="status">Preview · {wireframePreview ? 'gold boundaries · ' : ''}source unchanged · Apply or Cancel</div>}
