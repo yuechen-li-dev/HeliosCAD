@@ -6,13 +6,13 @@ type Props = { text:string; outline:StudyOutline; update:(text:string)=>void; di
 type Section = { title:string; fields:readonly OutlineField[] };
 const labels:Record<string,string>={
   material:'Material',body:'Body',region:'Region',components:'Restrained axes',vector:'Force vector · X, Y, Z',
-  lattice:'Grid · X, Y, Z',mastergrid:'Plate grid',mode:'Method',results:'Requested results',
+  modes:'Tones',lossfactor:'Loss factor',at:'Struck at · X, Y, Z mm',along:'Struck along',lattice:'Grid · X, Y, Z',mastergrid:'Plate grid',mode:'Method',results:'Requested results',
 };
 
 // The compiler identifies each value, including expressions and nested calls. Keep its original
 // source offsets until the author switches to source editing and requests a fresh outline.
 export function studySections(document:LanguageOutline):Section[] {
-  const analyses=document.nodes.filter(n=>n.kind==='LinearElastic');
+  const analyses=document.nodes.filter(n=>n.kind==='LinearElastic'||n.kind==='Vibration');
   return analyses.flatMap(analysis=>{
     const fields=analysis.fields.filter(f=>['material','body','mode'].includes(f.name.toLowerCase()));
     const settings=analysis.fields.filter(f=>!fields.includes(f));

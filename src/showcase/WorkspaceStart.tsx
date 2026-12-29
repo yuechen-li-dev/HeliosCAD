@@ -2,6 +2,7 @@ import { AreaIcon, areas, type Area, type DesignArea } from '../app/Workspaces';
 import { presets } from '../cam/presets';
 import type { WorkspaceProject } from './catalog';
 import beam from '../../../Aetheris/fixtures/Canonical/FEA/cantilever.firmament?raw';
+import bars from '../../../Aetheris/fixtures/Canonical/FEA/Vibration/tuned-bars.firmament?raw';
 import plate from '../../../Aetheris/fixtures/Canonical/FEA/layered-plate.firmament?raw';
 
 type Props = {
@@ -54,6 +55,7 @@ export function WorkspaceStart({area,select,create,choose,example,study,contour,
       {area==='FEA'?<>
         <button disabled={busy} onClick={()=>sample('Cantilever','cantilever.firmament',beam)}>Solid cantilever</button>
         <button disabled={busy} onClick={()=>sample('Perforated plate','layered-plate.firmament',plate)}>Perforated plate</button>
+        <button disabled={busy} onClick={()=>sample('Tuned bars','tuned-bars.firmament',bars)}>Tuned bars</button>
       </>:presets.filter(p=>area==='CAM'||p.id==='bearing-mount').map(p=>
         <button key={p.id} disabled={busy} onClick={()=>example(p.id)}>{p.title}</button>)}
     </div>}

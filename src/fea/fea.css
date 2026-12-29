@@ -63,3 +63,10 @@
   .fea-key { padding:6px; bottom:4px; }
   .fea-probe { bottom:100px; }
 }
+.ring-tones { width:100%; margin:12px 0; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.ring-tones th { text-align:left; font-weight:600; color:var(--text-secondary); }
+.ring-tones th,.ring-tones td { padding:5px 6px 5px 0; border-bottom:1px solid var(--border); }
+.ring-tones tbody tr { cursor:pointer; }
+.ring-tones tr[aria-selected=true] { box-shadow:inset 3px 0 var(--gold-ink); }
+.ring-tones tr[aria-selected=true] td:first-child { padding-left:8px; }
+.ring-error { position:absolute; top:64px; left:18px; }
