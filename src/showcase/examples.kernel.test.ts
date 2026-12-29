@@ -27,6 +27,18 @@ describe('gallery examples', () => {
     if (example.id === 'planetary') {
       const solids = model!.mesh.occurrences.filter(o => o.definitionId);
       expect(solids).toHaveLength(9);
+      const plan = model!.mesh.removalPlan!;
+      expect(plan.status).toBe('Complete');
+      expect(plan.base).toBe('Planetary.Spider');
+      expect(plan.steps).toHaveLength(8);
+      for (const station of ['East', 'NorthWest', 'SouthWest']) {
+        const pin = 'Planetary.' + station + '.Pin', wheel = 'Planetary.' + station + '.Wheel';
+        const paths = plan.steps.map(s => s.path);
+        expect(paths.indexOf(pin)).toBeGreaterThanOrEqual(0);
+        expect(paths.indexOf(pin)).toBeLessThan(paths.indexOf(wheel));
+        expect(plan.steps[paths.indexOf(pin)].direction).toBe('+Z');
+        expect(plan.blocks).toContainEqual({ part: pin, direction: '-Z', obstacle: wheel });
+      }
       expect(model!.motions.map(c => c.name)).toEqual(['SevenTurns', 'Continuous']);
       const end = await model!.sampleMotion('SevenTurns', 7);
       expect(end.state['Reduction.Sun']).toBe(2520);
@@ -51,6 +63,12 @@ describe('gallery examples', () => {
           expect(moved[13]).toBeCloseTo(x, 7);
         }
       }
+      const blocked = documents[example.root]!.replace('base: Spider',
+        'base: Spider\n    Remove WrongWay { part: East.Pin; direction: -Z }');
+      const refusal = await cad.compile(blocked, { sourceName: example.root,
+        projectDocuments: { ...documents, [example.root]: blocked } });
+      expect(refusal.diagnostics.some(d => d.severity === 'error' &&
+        /East\.Pin.*-Z.*East\.Wheel.*\+Z/.test(d.message))).toBe(true);
     }
   }, 240_000);
 });

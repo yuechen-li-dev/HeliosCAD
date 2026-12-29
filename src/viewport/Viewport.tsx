@@ -63,6 +63,7 @@ interface Props extends FeaturePlacementProps {
   /** A sampled motion pose; the viewport shows the built model moved to it. */
   pose?: MotionPose | null;
   enableModelViews?: boolean;
+  onSequenceChange?: (active: boolean) => void;
   modelView?: ModelView | null;
   selectedEntityId: string | null;
   selectedTopologyId: string | null;
@@ -122,9 +123,16 @@ export function Viewport(props: Props) {
   const assembly = (props.model?.mesh.occurrences.filter(o => o.definitionId).length ?? 0) > 1;
   useEffect(() => {
     setView(null);
-    if (enabled && controls.current) return mountModelViews(controls.current, assembly, setView);
-  }, [enabled, assembly, props.model, props.model?.revision]);
+    if (enabled && controls.current) return mountModelViews(controls.current, assembly, setView,
+      props.pose ? null : props.model?.mesh.removalPlan);
+  }, [enabled, assembly, props.model, props.model?.revision, !!props.pose]);
   const modelView = enabled ? inspectionView : null;
+  const sequence = modelView?.mode === "sequence";
+  useEffect(() => {
+    if (!sequence) return;
+    props.onSequenceChange?.(true);
+    return () => props.onSequenceChange?.(false);
+  }, [sequence, props.onSequenceChange]);
   const [preferredStyle, setPmiStyle] = useState<PmiStyle>(readPmiStyle);
   const pmiStyle = props.pmiStyle ?? preferredStyle;
   const [legendOpen, setLegendOpen] = useState(true);
@@ -468,7 +476,8 @@ function TelosViewport(props: Props & { onRetry(): void; onUnavailable(reason: s
       value.theme === "bronze-age" ? "#111814" : "#e9ece8",
     );
     const key = value.model
-      ? value.model.id + ":" + value.model.revision + (value.modelView?.mode === 'explode' ? ':' + value.modelView.axis : '')
+      ? value.model.id + ":" + value.model.revision + (value.modelView?.mode === 'explode' ? ':' + value.modelView.axis :
+        value.modelView?.mode === 'sequence' ? ':sequence' : '')
       : null;
     if (modelKey.current !== key) {
       modelKey.current = key;

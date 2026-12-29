@@ -169,7 +169,7 @@ export function LegacyViewport(props: Props) {
       current.invalidate();
     };
   }, [props.modelView, props.model, props.model?.revision, props.pose]);
-  const spread = props.modelView?.mode === 'explode' ? props.modelView.axis : null;
+  const spread = props.modelView?.mode === 'explode' ? props.modelView.axis : props.modelView?.mode === 'sequence' ? 'sequence' : null;
   useEffect(() => { if (state.current) fit(state.current); }, [spread]);
 
   return <section className="viewport-shell" aria-label="3D viewport">

@@ -16,7 +16,7 @@ test('WebGL sections a bored spacer without offering assembly actions', async ({
   await expect(canvas).not.toHaveAttribute('data-model-view', /.+/);
 });
 
-test('section and explode a planetary assembly, then return to its original view', async ({ page }, info) => {
+test('section, explode and assemble a planetary stage, then return to its original view', async ({ page }, info) => {
   test.setTimeout(240_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Planetary gearset' }).click();
@@ -42,5 +42,22 @@ test('section and explode a planetary assembly, then return to its original view
   await button('Reset view').click();
   await expect(canvas).not.toHaveAttribute('data-model-view', /.+/);
   await expect(button('Explode')).toHaveAttribute('aria-pressed', 'false');
+  await button('Sequence').click();
+  const progress = controls.getByLabel('Disassembly progress');
+  await expect(progress).toHaveValue('8');
+  await expect(canvas).toHaveAttribute('data-model-view', /sequence.*"parts":9/);
+  await expect(page.getByLabel('Motion clip')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('sequence.png') });
+  await button('Assemble').click();
+  await expect(progress).toHaveValue('0', { timeout: 30_000 });
+  await button('Disassemble').click();
+  await expect(progress).not.toHaveValue('0');
+  await button('Pause').click();
+  await progress.fill('0.5');
+  await expect(progress).toHaveAttribute('aria-valuetext', /East.Pin \+Z/);
+  await progress.fill('3');
+  await page.screenshot({ path: info.outputPath('pins.png') });
+  await button('Reset view').click();
+  await expect(canvas).not.toHaveAttribute('data-model-view', /.+/);
   await expect(page.getByLabel('Motion clip')).toHaveValue('SevenTurns');
 });

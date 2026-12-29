@@ -21,6 +21,8 @@ test('planetary drive plays seven input turns, scrubs and switches to a closed l
 
   await slider.fill('0.875');
   await expect(values).toContainText('Carrier 0.25 rev');
+  const sequence = page.getByRole('button', { name: 'Sequence', exact: true });
+  await expect(sequence).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('quarter-turn.png') });
   await clips.selectOption('Continuous');
   await slider.fill('21');
@@ -28,4 +30,5 @@ test('planetary drive plays seven input turns, scrubs and switches to a closed l
   await strip.getByRole('button', { name: 'Reset' }).click();
   await expect(slider).toHaveValue('0');
   await expect(values).toHaveCount(0);
+  await expect(sequence).toBeVisible();
 });
