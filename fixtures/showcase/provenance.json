@@ -312,6 +312,12 @@
     "sha256": "7e5b1f2de84f347fd1e2944a82a7f40c5dd12d278e23743b0dd787a72cfb3245"
   },
   {
+    "project": "supported-bridge",
+    "origin": "Aetheris/fixtures/Canonical/AssemblyInterfaces/supported-bridge.firmament",
+    "document": "stand.firmasm",
+    "sha256": "54290ee2562857631780efd3a13d888370edf691db460559c8e5757677bc9ff2"
+  },
+  {
     "project": "tool-access",
     "origin": "Aetheris/fixtures/Canonical/AssemblyInterfaces/tool-inventory.firmament",
     "document": "access.firmasm",

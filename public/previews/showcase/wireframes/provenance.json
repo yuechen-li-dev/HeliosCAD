@@ -254,5 +254,18 @@
     "background": "#f4f0e6",
     "view": "IsometricZUp",
     "sha256": "72d01e7f4bf1c954c8c7b25b1670886827c94b21ad93d2d58f6099f91d336c75"
+  },
+  {
+    "id": "supported-bridge",
+    "source": "fixtures/showcase/supported-bridge/stand.firmasm",
+    "kind": "Assembly",
+    "projection": "placed-topology-edges",
+    "hiddenBoundaries": [],
+    "occurrences": 4,
+    "edgeCount": 48,
+    "state": {},
+    "background": "#f4f0e6",
+    "view": "IsometricZUp",
+    "sha256": "2d0c4e67927cb866fba27ac696e79141579cc24c75ea2040228fc1c63f9094c2"
   }
 ]

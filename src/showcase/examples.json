@@ -72,6 +72,15 @@
     "description": "Revolve a stepped meridian to form coaxial shaft diameters."
   },
   {
+    "id": "supported-bridge",
+    "title": "Supported bridge",
+    "category": "Mechanical",
+    "kind": "Assembly",
+    "tier": "advanced",
+    "root": "stand.firmasm",
+    "description": "A shoe slides out freely, but the bridge tips. Open Sequence to see why the planner lifts the bridge first."
+  },
+  {
     "id": "tool-access",
     "title": "Wrench clearance",
     "category": "Mechanical",

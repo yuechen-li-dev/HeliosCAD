@@ -23,6 +23,11 @@ Choose an axis, drag the slider and use **Flip** to switch sides. Gold marks
 closed cuts in the display mesh. **Reset view** returns to the original model.
 These controls leave the source and exports unchanged.
 
+Open **Supported bridge** and choose **Sequence**. Expand **Support under
+−Z gravity** to see why sliding a shoe out would tip the bridge. Drag the
+slider to see which part comes off first. To try the original order, change
+`order: Flexible` to `order: Fixed` in **Source** and press **Build**.
+
 Open **Wrench clearance** and choose **Tool access**. Expand the tool list
 to see why only one wrench position clears the guard. In **Source**, change
 `starts: [-45deg, 45deg]` to `starts: [-45deg]` and press **Build**.

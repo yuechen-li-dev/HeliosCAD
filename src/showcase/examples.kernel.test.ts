@@ -24,6 +24,14 @@ describe('gallery examples', () => {
       });
     expect(diagnostics.filter(d => d.severity === 'error').map(d => `${d.code}: ${d.message}`)).toEqual([]);
     expect(model?.mesh.definitions.length).toBeGreaterThan(0);
+    if (example.id === 'supported-bridge') {
+      const plan = model!.mesh.removalPlan!;
+      expect(plan.status).toBe('Complete');
+      expect(plan.steps.map(s => s.path)).toEqual(['Stand.Bridge', 'Stand.Left', 'Stand.Right']);
+      expect(plan.support?.gravity).toBe('-Z');
+      expect(plan.support?.states).toHaveLength(3);
+      expect(plan.orderChanges?.[0].reason).toContain('Tipping risk');
+    }
     if (example.id === 'planetary') {
       const solids = model!.mesh.occurrences.filter(o => o.definitionId);
       expect(solids).toHaveLength(9);

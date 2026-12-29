@@ -1,6 +1,32 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
+test('support checks reorder a sliding shoe and block the fixed order', async ({page}, info) => {
+  test.setTimeout(150_000);
+  await page.goto('/');
+  await page.getByRole('button', {name:'Open Supported bridge'}).click();
+  const controls = page.getByRole('group', {name:'Model views'});
+  const button = (name: string) => controls.getByRole('button', {name,exact:true});
+  await button('Sequence').click({timeout:90_000});
+  await page.getByText('Support under -Z gravity · Order changed').click();
+  await expect(page.getByText(/Remove Bridge before Left.*Tipping risk/)).toBeVisible();
+  const slider = controls.getByLabel('Disassembly progress');
+  await slider.fill('0.35');
+  await expect(slider).toHaveAttribute('aria-valuetext', /Remove 1\/3 · Bridge \+Z/);
+  await page.screenshot({path:info.outputPath('support.png')});
+  await button('Reset view').click();
+  await page.getByRole('tab', {name:'Source', exact:true}).click();
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+A');
+  const source = readFileSync('fixtures/showcase/supported-bridge/stand.firmasm','utf8');
+  await page.keyboard.insertText(source.replace('order: Flexible','order: Fixed'));
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.getByRole('button', {name:'Build',exact:true}).click();
+  await button('Sequence · Blocked').click({timeout:45_000});
+  await expect(controls.locator('..').locator('small')).toContainText('Support margin -16 mm');
+  await expect(slider).toHaveCount(0);
+});
+
 test('tool access catches a blocked wrench stroke after a source revision', async ({page}, info) => {
   test.setTimeout(180_000);
   await page.goto('/');
