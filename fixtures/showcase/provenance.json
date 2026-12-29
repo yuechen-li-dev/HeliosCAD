@@ -313,9 +313,9 @@
   },
   {
     "project": "tool-access",
-    "origin": "Aetheris/fixtures/Canonical/AssemblyInterfaces/fastener-access.firmament",
+    "origin": "Aetheris/fixtures/Canonical/AssemblyInterfaces/tool-inventory.firmament",
     "document": "access.firmasm",
-    "sha256": "a62802909ae2861bcc237cee20925ad6b18214bce58e74ebe04a2add510ad252"
+    "sha256": "4def64418e6073c39e6d25a7e7e1cc90eea6d57265b2929d0ef3a42fea5e3bea"
   },
   {
     "project": "planetary",

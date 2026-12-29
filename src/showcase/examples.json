@@ -78,7 +78,7 @@
     "kind": "Assembly",
     "tier": "advanced",
     "root": "access.firmasm",
-    "description": "Inspect Tool access on an M8 bolt. Change start to −45° in Source and rebuild to see the guard block the wrench."
+    "description": "Compare three tool positions on an M8 bolt. Try a blocked wrench angle and let the planner change the assembly order."
   },
   {
     "id": "planetary",

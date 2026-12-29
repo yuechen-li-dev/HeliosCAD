@@ -11,25 +11,54 @@ test('tool access catches a blocked wrench stroke after a source revision', asyn
   const slider = controls.getByLabel('Wrench stroke');
   await slider.fill('50');
   await expect(slider).toHaveAttribute('aria-valuetext','90.0°');
-  await expect(page.getByText(/Joint\.Screw: BoxWrench clear/).first()).toBeVisible();
+  const summary = controls.locator('..').locator('small');
+  await expect(summary).toBeVisible();
+  await expect(summary).toHaveText(/^Use Bench\.Ring13 at 45°\. Joint\.Screw: BoxWrench clear/);
+  await page.getByText('Bench · 3 tool positions checked').click();
+  await expect(page.getByText('Ring13 at 45° · Selected')).toBeVisible();
+  await expect(page.getByText('Ring13 at -45° · Blocked')).toBeVisible();
+  await expect(page.getByText('Small12 · Unresolved')).toBeVisible();
   await page.screenshot({ path: info.outputPath('clear.png') });
   await controls.getByRole('button', {name:'Reset view'}).click();
   await page.getByRole('tab', {name:'Source', exact:true}).click();
   await page.locator('.monaco-editor .view-lines').click();
   await page.keyboard.press('ControlOrMeta+A');
   const source = readFileSync('fixtures/showcase/tool-access/access.firmasm','utf8');
-  await page.keyboard.insertText(source.replace('start: 45deg','start: -45deg'));
+  const blocked = source.replace('[-45deg, 45deg]','[-45deg]');
+  await page.keyboard.insertText(blocked);
   await page.keyboard.press('ControlOrMeta+Home');
   await page.getByRole('button', {name:'Build',exact:true}).click();
   await expect(controls.getByRole('button', {name:'Sequence · Blocked'})).toBeVisible({timeout: 60_000});
   await tool.click();
   await expect(slider).toHaveAttribute('aria-valuetext','0.0°');
-  await expect(page.getByText(/Joint\.Guard blocks BoxWrench \(Swing\)/).first()).toBeVisible();
+  await expect(summary).toHaveText(/^No clear tool in Bench.*Joint\.Guard blocks BoxWrench \(Swing\)/);
   await expect(page.getByLabel('3D viewport', {exact:true}).locator('canvas').first())
     .toHaveAttribute('data-model-view', /tool.*"parts":3/);
   await page.screenshot({ path: info.outputPath('blocked.png') });
   await slider.fill('100');
   await expect(slider).toHaveAttribute('aria-valuetext','45.0°');
+  await controls.getByRole('button', {name:'Reset view'}).click();
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.insertText(blocked.replace('order: Fixed','order: Flexible'));
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.getByRole('button', {name:'Build',exact:true}).click();
+  const sequence = controls.getByRole('button', {name:'Sequence',exact:true});
+  await expect(sequence).toBeVisible({timeout: 60_000});
+  await tool.click();
+  await expect(summary).toHaveText(/^Install Joint\.Screw before Joint\.Guard/);
+  await page.getByText('Bench · 2 tool positions checked').click();
+  await expect(page.getByText('Ring13 at -45° · Selected')).toBeVisible();
+  await expect(page.getByText('Remove Joint.Guard first')).toBeVisible();
+  await expect(page.getByLabel('3D viewport', {exact:true}).locator('canvas').first())
+    .toHaveAttribute('data-model-view', /tool.*"parts":2/);
+  await page.screenshot({path: info.outputPath('repaired.png')});
+  await sequence.click();
+  await controls.getByRole('button', {name:'Assemble',exact:true}).click();
+  const progress = controls.getByLabel('Disassembly progress');
+  await expect(progress).toHaveAttribute('aria-valuetext', /Install 1\/2 · Screw/);
+  await expect(progress).toHaveAttribute('aria-valuetext', /Install 2\/2 · Guard/);
+  await expect(progress).toHaveAttribute('aria-valuetext', 'Assembled');
 });
 
 test('WebGL sections a bored spacer without offering assembly actions', async ({ page }, info) => {

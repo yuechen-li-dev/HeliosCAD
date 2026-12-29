@@ -1,9 +1,7 @@
-// The M8 head seats on the plate. The small guard sits on the same face.
-// Try start: -45deg instead of 45deg. Both end positions still fit,
-// but the wrench now hits the guard midway through its stroke.
-// To reach the bolt from that side, remove the guard first.
-// Add "Remove GuardFirst { part: Guard; direction: +Z }" before FastenerFirst.
-// Use Assert AssemblyPlan to require tool access at build time.
+// Inspect Tool access. The 12 mm socket cannot seat on this M8 head.
+// Of the two ring wrench positions, only +45° clears the guard.
+// Try starts: [-45deg] and rebuild. Then change order to Flexible.
+// Check the reversed installation sequence before accepting the change.
 Units: mm
 Template<L: Length> Struct Fastener {
     StandardPart Bolt {
@@ -23,16 +21,13 @@ Template<L: Length> Struct Fastener {
         UnderHeadRadius: 0.2mm
     }
 }
-
 Template<T: Length> Struct Spacer {
     Box Stock { size: [48mm,48mm,T] }
     Modify Stock { Hole<Shaft> Bore { on: +Z; center: Point2(0mm,0mm); diameter: 9mm; end: ThroughAll } }
 }
-
 Template<H: Length> Struct Stop {
     Box Post { size: [4mm,4mm,H] }
 }
-
 Assembly Joint {
     <Assembly Joint>
         <Part Plate = Spacer<T: 40mm>></Part>
@@ -42,20 +37,29 @@ Assembly Joint {
     Anchor: Joint.Plate;
 }
 
-AssemblyPlan Service {
-    base: Plate
-    Remove FastenerFirst {
-        part: Screw
-        direction: +Z
-        tool: BoxWrench
+ToolInventory Bench {
+    Tool Small12 { kind: Socket; acrossFlats: 12mm; outerDiameter: 16mm }
+    Tool Ring13 {
+        kind: BoxWrench
+        acrossFlats: 13mm
+        outerDiameter: 19mm
         handleLength: 75mm
         handleWidth: 8mm
         thickness: 6mm
-        start: 45deg
-        swing: 90deg
-        acrossFlats: 13mm
-        outerDiameter: 19mm
+        starts: [-45deg, 45deg]
+    }
+}
+
+AssemblyPlan Service {
+    base: Plate
+    order: Fixed
+    Remove Undo {
+        part: Screw
+        direction: +Z
+        inventory: Bench
         engagement: 4mm
         clearance: 0.5mm
+        swing: 90deg
     }
+    Remove Lift { part: Guard; direction: +Z }
 }

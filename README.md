@@ -23,10 +23,12 @@ Choose an axis, drag the slider and use **Flip** to switch sides. Gold marks
 closed cuts in the display mesh. **Reset view** returns to the original model.
 These controls leave the source and exports unchanged.
 
-Open **Wrench clearance** and choose **Tool access**. The guard leaves room
-for the M8 bolt. In **Source**, change `start: 45deg` to `start: -45deg`
-and press **Build**. Both ends of the stroke still fit. Drag the wrench
-through the middle to see where the guard gets in the way.
+Open **Wrench clearance** and choose **Tool access**. Expand the tool list
+to see why only one wrench position clears the guard. In **Source**, change
+`starts: [-45deg, 45deg]` to `starts: [-45deg]` and press **Build**.
+Drag the wrench through the middle of its stroke to see the collision.
+Now change `order: Fixed` to `order: Flexible` and rebuild. Play **Sequence**
+→ **Assemble** to see the screw go in before the guard.
 
 Helios 0.2.1 uses Aetheris 2.1.0. If you have models with blind holes or
 numbered face selections, read the [upgrade notes](docs/release/0.2.1.md)

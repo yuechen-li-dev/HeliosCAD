@@ -52,8 +52,22 @@ for angle in [-45, 0, 45, 90, 135]:
         assert abs(gap - 5.5) < 1e-6
     if angle == 45:
         assert abs(turned.distToShape(guard)[0] - 5.192388155425117) < 1e-6
+    # With the guard off, the remaining plate must still clear the stroke.
+    assert turned.distToShape(plate)[0] > 0.5
+
+# The guard can lift straight off while the bolt is seated. Sweeping the
+# full rectangular post to above the head checks intermediate positions too.
+box = guard.BoundBox
+lift = Part.makeBox(box.XLength, box.YLength, box.ZLength + 20,
+                    App.Vector(box.XMin, box.YMin, box.ZMin))
+assert overlap(lift, bolt) < 1e-6
+assert overlap(lift, plate) < 1e-6
 
 guard.translate(App.Vector(-6, 0, 0))
 assert overlap(bolt, guard) < 1e-6
-print(f"Narrow socket overlap: {overlap(socket, guard):.6f} mm^3")
+print(f"Regular socket overlap at 11 mm: {overlap(socket, guard):.6f} mm^3")
 assert overlap(socket, guard) > 1
+slim = Part.makeCylinder(8.25, 40, pivot)
+gap = slim.distToShape(guard)[0]
+print(f"Slim socket gap at 11 mm: {gap:.6f} mm")
+assert abs(gap - 0.75) < 1e-6
