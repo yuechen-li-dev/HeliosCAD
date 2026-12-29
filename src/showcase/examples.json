@@ -78,7 +78,7 @@
     "kind": "Assembly",
     "tier": "advanced",
     "root": "stage.firmasm",
-    "description": "Explore six gear meshes. Thicken the carrier and watch all three shouldered pins grow to match."
+    "description": "Press Play to drive the sun seven turns and watch the carrier turn twice. Choose Continuous to keep it running."
   },
   {
     "id": "bearing-mount",

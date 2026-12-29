@@ -20,6 +20,22 @@ describe('motion strip', () => {
     expect(screen.getByText('0.00 / 2.00 s · loop')).toBeVisible();
   });
 
+  it('discards a stale reply after switching from a finite drive to a loop', async () => {
+    let finish!: (value: MotionPose) => void;
+    const first = new Promise<MotionPose>(resolve => { finish = resolve; });
+    const onPose = vi.fn();
+    const second = { ...clip, name: 'Cycle' };
+    render(<MotionStrip clips={[{ ...clip, repeat: 'Once' }, second]} revision={3} coverage={() => 1}
+      sample={(name, t) => name === 'Wave' ? first : Promise.resolve({ ...pose(t), motion: name })} onPose={onPose} />);
+    fireEvent.change(screen.getByLabelText('Motion time'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Motion clip'), { target: { value: 'Cycle' } });
+    fireEvent.change(screen.getByLabelText('Motion time'), { target: { value: '1.5' } });
+    await waitFor(() => expect(screen.getByLabelText('Joint values')).toHaveTextContent('Shoulder 30 deg'));
+    finish(pose(1));
+    await first;
+    expect(onPose).toHaveBeenLastCalledWith(expect.objectContaining({ motion: 'Cycle' }));
+  });
+
   it('reports a sampling failure instead of playing on', async () => {
     render(<MotionStrip clips={[clip]} revision={1} sample={async () => { throw new Error('The sampled Motion belongs to a different build revision.'); }} onPose={vi.fn()} coverage={() => 0} />);
     fireEvent.change(screen.getByLabelText('Motion time'), { target: { value: '1' } });

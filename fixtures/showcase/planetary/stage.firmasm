@@ -1,6 +1,6 @@
 // Planetary gearset, viewed from the input side. Hold the 60-tooth ring
 // fixed and drive the 24-tooth sun for an ideal 3.5:1 reduction at the
-// carrier. This is one assembled pose. Housing and shafts are omitted.
+// carrier. Housing and shafts are omitted.
 Units: mm
 include "carrier.firmament";
 
@@ -72,4 +72,34 @@ Assembly Planetary {
     Interface<Gear> RingNorthWest { A: Planetary.NorthWest.Teeth; B: Planetary.Core.RingPort; EngagementPhase: 0deg; }
     Interface<Gear> SunSouthWest { A: Planetary.SouthWest.Teeth; B: Planetary.Core.SunPort; EngagementPhase: 0deg; }
     Interface<Gear> RingSouthWest { A: Planetary.SouthWest.Teeth; B: Planetary.Core.RingPort; EngagementPhase: 0deg; }
+    Coupling Reduction: Planetary {
+        sun: Core.Sun
+        ring: Core.Ring
+        carrier: Spider
+        fixed: Ring
+    }
+}
+
+// Seven input turns give two full turns of the carrier.
+Motion SevenTurns {
+    duration: 7s
+    repeat: Once
+    Track Motor {
+        target: Reduction.Sun.angle
+        interpolation: Linear
+        Keyframe Start { at: 0s; value: 0deg }
+        Keyframe Finish { at: 7s; value: 2520deg }
+    }
+}
+
+// After three such cycles the planets also return to their original orientation.
+Motion Continuous {
+    duration: 21s
+    repeat: Loop
+    Track Motor {
+        target: Reduction.Sun.angle
+        interpolation: Linear
+        Keyframe Start { at: 0s; value: 0deg }
+        Keyframe Finish { at: 21s; value: 7560deg }
+    }
 }

@@ -1636,7 +1636,9 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         {editorMode === 'graph' && selectionMode === 'edge' && !finishPick && !pendingAuthoring && !selectedSelection && model &&
           <div className="pick-edge-hint" role="status">Click an edge in the viewport to see its finish options.</div>}
         {welcomeHint && !dimensionsOpen && !pendingAuthoring && !selectedSelection && editorMode !== 'label' && (editorMode !== 'graph' || selectionMode !== 'edge') &&
-          <div className="workflow-hint"><span>{importedOnly ? importedFinishSupported ? IMPORTED_PART_NOTE : IMPORTED_FINISH_RUNTIME_NOTE : editorMode === 'graph'
+          <div className="workflow-hint"><span>{model?.motions?.length
+            ? 'Press Play below or drag the timeline to inspect the assembly motion. Reset returns to the built position.'
+            : importedOnly ? importedFinishSupported ? IMPORTED_PART_NOTE : IMPORTED_FINISH_RUNTIME_NOTE : editorMode === 'graph'
             ? 'Click a face to add a hole, or an edge to fillet or chamfer it. Use Label for notes and dimensions.'
             : 'Use Graph to add holes and finish edges. Use Label for notes and dimensions.'}</span><button aria-label="Dismiss workflow hint" onClick={() => { setWelcomeHint(false); localStorage.setItem('helios-workflow-understood', '1'); }}>×</button></div>}
         </div>

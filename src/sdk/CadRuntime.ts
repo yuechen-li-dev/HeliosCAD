@@ -139,7 +139,10 @@ export class WebSdkCadRuntime implements CadRuntime {
     return cad.language.outline(source, { sourceName, sourceRevision: revision, projectRoot: this.projectRoot, projectDocuments: this.projectDocuments });
   }
   /** Samples on the live session: its revision is the one a pose must match. */
-  sampleMotion(motion: string, timeSeconds: number) { return this.requireModel().sampleMotion(motion, timeSeconds); }
+  sampleMotion(motion: string, timeSeconds: number) {
+    // The player wraps during playback. Scrubbing to the right stop should show total travel.
+    return this.requireModel().sampleMotion(motion, timeSeconds, { preserveEndpoint: true });
+  }
   async palette() {
     const cad = await this.initializeLanguage();
     return cad.language.palette();

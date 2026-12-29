@@ -27,12 +27,29 @@ describe('gallery examples', () => {
     if (example.id === 'planetary') {
       const solids = model!.mesh.occurrences.filter(o => o.definitionId);
       expect(solids).toHaveLength(9);
+      expect(model!.motions.map(c => c.name)).toEqual(['SevenTurns', 'Continuous']);
+      const end = await model!.sampleMotion('SevenTurns', 7);
+      expect(end.state['Reduction.Sun']).toBe(2520);
+      expect(end.state['Reduction.Carrier']).toBe(720);
+      const quarter = await model!.sampleMotion('SevenTurns', 0.875);
+      const matrix = (part: string) => quarter.transforms.find(t =>
+        t.id === solids.find(o => o.path === 'Planetary.' + part)!.id)!.matrix;
+      expect(matrix('Core.Ring')[0]).toBeCloseTo(1, 10);
+      expect(matrix('Spider')[1]).toBeCloseTo(1, 10);
+      expect(matrix('East.Wheel')[1]).toBeCloseTo(0.5, 10);
+      const loop = await model!.sampleMotion('Continuous', 21, { preserveEndpoint: true });
+      expect(loop.state['Reduction.Carrier']).toBe(2160);
       for (const station of ['East', 'NorthWest', 'SouthWest']) {
         const at = (part: string) => solids.find(o => o.path === `Planetary.${station}.${part}`)!.transform.slice(12, 15);
         const [x, y, z] = at('Wheel');
         expect(Math.hypot(x, y)).toBeCloseTo(42, 5);
         expect(z).toBe(0);
         expect(at('Pin')).toEqual([x, y, -6.25]);
+        for (const part of ['Pin', 'Wheel']) {
+          const moved = matrix(station + '.' + part);
+          expect(moved[12]).toBeCloseTo(-y, 7);
+          expect(moved[13]).toBeCloseTo(x, 7);
+        }
       }
     }
   }, 240_000);
