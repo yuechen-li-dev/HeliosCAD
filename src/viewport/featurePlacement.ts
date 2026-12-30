@@ -1,7 +1,7 @@
 import type { PlanarFaceSupport, SelectionDescription } from '@aetheris/cad';
 import type { TelosLine } from '@aetheris/three-telos';
 
-export interface PlacementGuide { selection: SelectionDescription; center: readonly number[]; diameter: number; shaftDiameter?: number }
+export interface PlacementGuide { lockPlane?: boolean; selection: SelectionDescription; center: readonly number[]; diameter: number; shaftDiameter?: number }
 export interface PlacementActions {
   place(selection: SelectionDescription, point: readonly number[]): void;
   move(point: readonly number[]): void;
@@ -101,7 +101,7 @@ export function bindFeaturePlacement(element: HTMLCanvasElement, current: () => 
   };
   const down = (event: PointerEvent) => {
     const value = current(); if (!value.placingFeature || event.button !== 0 || event.shiftKey || !value.placementActions?.current) return;
-    const selection = pick(pixel(event));
+    const selection = value.placementGuide?.lockPlane ? value.placementGuide.selection : pick(pixel(event));
     if (!selection?.support || !selection.selector) {
       const reason = !selection ? 'Click the surface of the part to place the hole.'
         : selection.surfaceKind && selection.surfaceKind !== 'Plane' ? 'This surface is curved. Click a flat face to place the hole.'

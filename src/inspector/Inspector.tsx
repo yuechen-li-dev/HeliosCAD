@@ -36,7 +36,7 @@ export function Inspector({ model, schema, projection, projectionCurrent = true,
   return <section className="panel inspector" aria-label="Inspector">
     <div className="panel-heading"><span>Selection</span></div>
     <div className="inspector-scroll">
-      {model?.mesh.importedAsset && <Section id="imported-asset" label="Imported geometry · read-only">
+      {model?.mesh.importedAsset && <Section id="imported-asset" label={model.mesh.importedAsset.holes ? 'Original STEP · preserved' : 'Imported geometry · read-only'}>
         <StepInspection asset={model.mesh.importedAsset} />
         <p className="section-note">Use Label for datums and tolerances. Save workspace keeps the original STEP file.</p>
       </Section>}

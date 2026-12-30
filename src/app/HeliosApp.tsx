@@ -89,7 +89,7 @@ type PlateSession = { revision:number; open:boolean; previous?:import('../cam/pl
 
 type UtilityTab = { kind: 'files' } | { kind: 'inspector' } | { kind: 'examples' } | { kind: 'llm' } | { kind: 'version-control' } | { kind: 'tutorial' };
 
-const IMPORTED_PART_NOTE = 'Pick a face to finish its outer rim, or an edge to finish that edge. Use the Label tab for datums, sizes, tolerances and notes.';
+const IMPORTED_PART_NOTE = 'Pick a bore wall to edit a through hole. Pick a face to finish its outer rim, or an edge to finish that edge. Use the Label tab for datums, sizes, tolerances and notes.';
 const IMPORTED_FINISH_RUNTIME_NOTE = 'This Aetheris runtime needs an update to finish imported edges or rims. Use the Label tab for datums, sizes, tolerances and notes.';
 
 export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', chooseBase = false, onShowcase, onSave, onPublish, onBack, onSignOut }: { project?: Project; initialWorkspace?: WorkspaceProject; initialArea?: DesignArea; chooseBase?: boolean; onShowcase?: () => void; onSave?: (source: string) => Promise<void>; onPublish?: (payload: { expectedRevisionId: string; title: string; description: string; category: string; tags: string[]; previewPngBase64: string }) => Promise<void>; onBack?: () => void; onSignOut?: () => void } = {}) {
@@ -215,10 +215,11 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const [previewModel, setPreviewModel] = useState<ModelSession | null>(null);
   const [placementGuide, setPlacementGuide] = useState<PlacementGuide | null>(null);
   const placementActions = useRef<PlacementActions | null>(null);
-  const placingHole = pendingAuthoring?.action.kind === 'feature' && isHoleTool(pendingAuthoring.action.item.id);
+  const stepEdit = pendingAuthoring?.action.kind === 'feature' ? pendingAuthoring.action.stepHole : undefined;
+  const placingHole = !stepEdit?.remove && pendingAuthoring?.action.kind === 'feature' && isHoleTool(pendingAuthoring.action.item.id);
   const wireframePreview = useMemo(() => {
     const action = pendingAuthoring?.action;
-    if (!previewModel || action?.kind !== 'feature' || !placingHole && !['fillet', 'chamfer'].includes(action.item.id)) return null;
+    if (!previewModel || action?.kind !== 'feature' || action.stepHole || !placingHole && !['fillet', 'chamfer'].includes(action.item.id)) return null;
     const pick = action.edge ?? action.importedFinish?.pick;
     return pick && model ? edgeOperationPreview(previewModel.mesh, model.mesh, pick) : previewModel.mesh;
   }, [model, pendingAuthoring?.action, placingHole, previewModel]);
@@ -836,6 +837,32 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const modeling: readonly Need[] = ['calm', 'fields', 'idle', 'outline'];
   const target = featureTarget(outline, inspectedId);
   const targetBody = 'body' in target ? target.body : null;
+  const step = outline?.nodes.find(n => n.kind === 'InlineStep');
+  const asset = model?.mesh.importedAsset;
+  const stepHoles = step && asset?.holes;
+  function beginStepHole(hole?: import('@aetheris/cad').StepHole, remove = false) {
+    const item = palette.find(p => p.id === 'hole');
+    if (!item || !step || !asset || !model) return;
+    let entry = selectedSelection?.support ? selectedSelection : null;
+    if (hole) {
+      // Recognition orders the caps by coordinate. A drill may have been
+      // authored from the low cap, so recover its actual support for re-edits.
+      const authored = hole.feature && outline?.nodes.find(n => n.kind === 'Hole' && n.name === hole?.feature);
+      const on = authored && authored.fields.find(f => f.name.toLowerCase() === 'on')?.text;
+      const cap = on && /\.face\("(#\d+)"\)$/i.exec(on)?.[1] || '#' + hole.entry;
+      entry = null;
+      for (const def of model.mesh.definitions) {
+        const range = def.ranges.find(r => r.selector?.endsWith('("' + cap + '")'));
+        if (range) { entry = model.describeSelection(def.id, range.startTriangle); break; }
+      }
+      if (entry?.support && authored) {
+        const { origin } = entry.support;
+        const axis = hole.axis;
+        hole = { ...hole, entry: Number(cap.slice(1)), center: hole.center.map((v, i) => i === axis ? origin[i] : v) };
+      }
+    }
+    beginAuthoring({ kind: 'feature', item, stepHole: { node: step, asset, hole, entry, remove } });
+  }
   const authoredBodyProblem = 'reason' in target ? target.reason
     : targetBody?.kind === 'InlineStep' ? 'This feature requires an authored body. Pick a STEP edge or face to finish it.' : null;
   const canPickFinish = !!targetBody && !!model?.mesh.definitions.some(definition =>
@@ -847,9 +874,9 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const commands: HeliosCommand[] = [
     ...palette.filter(item => HOLE_TOOLS.includes(item.id)).map((item): HeliosCommand => ({
       id: item.id, label: item.id === 'hole' ? 'Add hole…' : `${item.label}…`, short: BAR_SHORT[item.id], detail: item.description, group: 'feature',
-      surfaces: BAR_HOLES.includes(item.id) ? ['bar', 'node', 'palette'] : ['node', 'palette'], needs: modeling, reason: authoredBodyProblem,
+      surfaces: BAR_HOLES.includes(item.id) ? ['bar', 'node', 'palette'] : ['node', 'palette'], needs: modeling, reason: item.id === 'hole' && stepHoles ? null : authoredBodyProblem,
       shortcut: item.id === 'hole' ? 'h' : undefined,
-      run: () => beginAuthoring({ kind: 'feature', item }),
+      run: () => item.id === 'hole' && stepHoles ? beginStepHole() : beginAuthoring({ kind: 'feature', item }),
     })),
     { id: 'pocket', label: 'Pocket…', short: 'Pocket', detail: 'Cut a finite recess from a circle, rectangle or authored Profile.', group: 'feature',
       surfaces: ['bar', 'node', 'graph', 'palette'], needs: modeling, run: () => beginAuthoring({ kind: 'pocket' }) },
@@ -910,11 +937,12 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         reason: commandUnavailable(command, gate) ?? undefined, run: command.run })),
       palette: [...documentFeatures(), ...palette],
       featureTarget: targetBody ? { body: targetBody.name ?? targetBody.id } : 'reason' in target ? target : { reason: '' },
-      unavailable: (item: PaletteItem) => targetBody?.kind === 'InlineStep' && item.placement === 'feature'
+      unavailable: (item: PaletteItem) => item.id === 'hole' && stepHoles ? null : targetBody?.kind === 'InlineStep' && item.placement === 'feature'
         ? (item.id === 'fillet' || item.id === 'chamfer' ? 'Pick a STEP edge or face in the viewport to start a finish.'
           : 'This feature requires an authored body.')
         : item.requiresEmptyModel ? null : paletteUnavailable(item, outline, inspectedId),
       onInsert: (item: PaletteItem) => {
+        if (item.id === 'hole' && stepHoles) { beginStepHole(); return; }
         if (item.placement === 'feature') { beginAuthoring({ kind: 'feature', item }); return; }
         if (item.requiresEmptyModel) { beginAuthoring({ kind: 'base', baseId: item.id }); return; }
         const operation = paletteOperation(item, outline, inspectedId);
@@ -959,6 +987,14 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
       const reason = blocked(gate, ['idle', 'outline']);
       return <div className="node-construction-actions">
         <p className="imported-part-note" role="note">{importedFinishSupported ? IMPORTED_PART_NOTE : IMPORTED_FINISH_RUNTIME_NOTE}</p>
+        {stepHoles && <div className="node-feature-actions">
+          <button disabled={!!reason} onClick={() => beginStepHole()}>Add through hole…</button>
+          {stepHoles.map(h => h.recessed
+            ? <small key={h.id}>Recessed bore · read-only</small>
+            : <button key={h.id} disabled={!!reason} onClick={() => beginStepHole(h)}>
+            Edit Ø{Number(h.diameter.toFixed(4))} · {h.center.map((v, i) => i === h.axis ? '' : 'XYZ'[i] + ' ' + Number(v.toFixed(4))).filter(Boolean).join(' · ')}…
+          </button>)}
+        </div>}
         {importedFinishSupported && <div className="node-feature-actions">
           <button disabled={!!reason} title={reason ?? undefined} onClick={() => chooseSelectionMode('edge')}>Pick edge…</button>
           <button disabled={!!reason} title={reason ?? undefined} onClick={() => chooseSelectionMode('face')}>Pick face rim…</button>
@@ -1045,6 +1081,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
       : picks.length === 1 ? 'Click a second face or edge to measure to · Esc ends measuring'
       : 'Click another face or edge to start a new measurement · Esc ends measuring';
     if (!pendingAuthoring || previewModel && !placingHole) return null;
+    if (stepEdit) return stepEdit.remove ? null : stepEdit.hole ? 'Click or drag on the entry plane, or enter the new center and diameter.' : 'Click a flat face to drill through the part.';
     if (placingHole && roundStock) return 'Bore from the top · Adjust the diameter and center in the panel · Esc cancels';
     if (placingHole) return placementGuide
       ? 'Drag the gold ring to move the hole, or type its center in the panel. Apply when the preview is ready · Esc cancels'
@@ -1063,11 +1100,18 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
     if (editorMode === 'label' || pendingAuthoring) return null;
     if (importedOnly && selectedSelection) {
       const label = selectedSelection.topologyKind === 'Edge' ? 'edge' : 'face rim';
+      const bore = label !== 'edge' && stepHoles?.find(h => h.faces.some(id => selectedSelection.faceId === 'face:' + id));
+      const holeBlocked = picks.length !== 1 || !!blocked(gate, ['fields', 'idle', 'built', 'outline']);
       const reason = !importedFinishSupported ? IMPORTED_FINISH_RUNTIME_NOTE
         : picks.length !== 1 ? 'Click one edge or face without Ctrl or Shift.'
         : blocked(gate, ['fields', 'idle', 'built', 'outline'])
           ?? (!importedTarget ? 'Pick an original STEP edge or face. To resize an existing finish, select it in Graph.' : null);
       return <div className="edge-feature-actions" role="group" aria-label={label === 'edge' ? 'Selected edge actions' : 'Selected face rim actions'}>
+        {bore && (bore.recessed ? <small>Recessed bore · read-only. Choose a plain through hole.</small> : <>
+          <button disabled={holeBlocked} onClick={() => beginStepHole(bore)}>Edit hole…</button>
+          <button disabled={holeBlocked} onClick={() => beginStepHole(bore, true)}>Remove hole…</button>
+        </>)}
+        {stepHoles && selectedSelection.support && <button disabled={!!reason} onClick={() => beginStepHole()}>Drill here…</button>}
         {importedTarget && <small className="selected-edge-kind">STEP {label} {importedTarget.entity}</small>}
         {(['fillet', 'chamfer'] as const).map(kind => <button key={kind} disabled={!!reason || !palette.some(item => item.id === kind)}
           onClick={() => beginImportedFinish(kind)}>
@@ -1614,7 +1658,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         </>}
           pmiView={pmiView} pmiDocument={pmiDocument} placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
           pmiOffsets={pmiOffsets} onPmiOffsetsChange={setPmiOffsets} arrangePmi={!previewModel && !pendingAuthoring && !busy && buildStarted === null}
-          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !dimensionsOpen && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
+          extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !stepEdit && !dimensionsOpen && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>
           {!previewModel && !pendingAuthoring && <SelectionCard picks={picks} measurement={selectionMeasurement} inches={measureInches} onToggleUnits={() => setMeasureInches(v => !v)}
             onRemove={removePick} onClear={clearPicks} onLabel={editorMode === 'label' ? undefined : () => { if (canLeaveGraphFields()) setEditorMode('label'); }} />}
         </Viewport>

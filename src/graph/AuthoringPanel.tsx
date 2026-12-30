@@ -12,8 +12,10 @@ import { geometryOnly, importedFinishPrerequisites, type ImportedFinishTarget } 
 import { edgePreviewAdvice, pickedRimFace, importedFinishAdvice } from './edgePreviewAdvice';
 import { holeFieldLabel, holePlacementProblem, holePreviewAdvice, isHoleTool, sideDrillLimit } from './holeAuthoring';
 
+import { StepHolePanel, type StepHoleTarget } from './StepHolePanel';
+
 export type AuthoringAction = { kind: 'base' | 'patternEditor' | 'pattern' | 'extrude' | 'pocket' | 'placement' | 'mate'; item?: never; baseId?: string }
-  | { kind: 'feature'; item: PaletteItem; edge?: SelectionDescription; importedFinish?: ImportedFinishTarget;
+  | { kind: 'feature'; item: PaletteItem; stepHole?: StepHoleTarget; edge?: SelectionDescription; importedFinish?: ImportedFinishTarget;
       /** A finish whose target is a named Firmament Selection (`leftBore.Entry`): the panel sizes it and nothing else. */
       selection?: { readonly name: string; readonly reference: string } };
 export interface PendingAuthoring { action: AuthoringAction; node: string | null; revision: number; mate?: { kind: string; a: AssemblyEnd; b: AssemblyEnd; existing?: string } }
@@ -50,7 +52,15 @@ const titles = { base: 'Choose base shape', feature: 'Place feature', pattern: '
 
 /** A pending transaction. Only Preview compiles; only Apply changes the source.
  * The compiler owns every structural operation and geometry admission. */
+export type AuthoringProps = Props;
+
 export function AuthoringPanel(props: Props) {
+  const action = props.pending.action;
+  if (action.kind === 'feature' && action.stepHole) return <StepHolePanel {...props} target={action.stepHole} />;
+  return <StandardAuthoringPanel {...props} />;
+}
+
+function StandardAuthoringPanel(props: Props) {
   const { pending, outline, palette, source, sourceName, runtime, assembly } = props;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const fieldsRef = useRef<HTMLDivElement>(null);

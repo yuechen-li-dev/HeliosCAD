@@ -1,0 +1,139 @@
+import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { TelosCamera } from '@aetheris/three-telos';
+
+async function clickWorld(page: Page, point: readonly number[]) {
+  const canvas = page.locator('[data-testid="viewport"] canvas');
+  const state = JSON.parse((await canvas.getAttribute('data-surface-inspection'))!).camera;
+  const rect = (await canvas.boundingBox())!; const camera = new TelosCamera();
+  camera.mode = state.mode; camera.span = state.span; camera.position.fromArray(state.position);
+  camera.target.fromArray(state.target); camera.up.fromArray(state.up); camera.resize(rect.width, rect.height);
+  const pixel = camera.project(point); await page.mouse.click(rect.x + pixel[0], rect.y + pixel[1]);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/local');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('banner').locator('input[type=file]').setInputFiles('fixtures/cam/Plate-A.step');
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Edit Ø6 · X -19/ })).toBeEnabled({ timeout: 45000 });
+  await expect(page.getByText('Recessed bore · read-only')).toBeVisible();
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+});
+
+async function apply(page: Page) {
+  const panel = page.locator('.authoring-panel');
+  await expect(panel.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.status-ready')).toContainText('Ready');
+}
+
+async function save(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Export ▾', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download selected format', exact: true }).click();
+  const path = test.info().outputPath(name + '.step');
+  await (await download).saveAs(path);
+  const text = await readFile(path, 'utf8');
+  expect(text).toMatch(/ORIENTED_EDGE\('',\s*\*,\s*\*,/);
+  return text;
+}
+
+test('move the plain bore to the Plate B position and export STEP', async ({ page }) => {
+  await page.getByRole('button', { name: /Edit Ø6 · X -19/ }).click();
+  await expect(page.locator('.authoring-panel')).toContainText('Minimum wall at openings · 12 mm');
+  await page.getByLabel('Center X (mm)').fill('-11');
+  await expect(page.locator('.authoring-panel')).toContainText('Minimum wall at openings after edit · 6.866 mm');
+  await apply(page);
+  const step = await save(page, 'ui-move');
+  expect(step).toContain('(-11,5,');
+  expect(step).not.toContain('(-19,5,');
+  await page.getByRole('button', { name: /Edit Ø6 · X -11/ }).click();
+  await page.getByLabel('Diameter (mm)').fill('8');
+  await apply(page);
+  await page.getByRole('button', { name: /Edit Ø8 · X -11/ }).click();
+  await page.locator('.authoring-panel').getByText('Remove hole…').click();
+  await apply(page);
+  expect((await save(page, 'ui-refill')).match(/=CYLINDRICAL_SURFACE/g)).toHaveLength(3);
+});
+
+test('resize, then drill a second hole without breaking into the countersink', async ({ page }) => {
+  await page.getByRole('button', { name: /Edit Ø6 · X -19/ }).click();
+  await page.getByLabel('Diameter (mm)').fill('8');
+  await apply(page);
+  await page.getByRole('button', { name: 'Add through hole…' }).click();
+  await clickWorld(page, [-18, -10, 9]);
+  await page.getByLabel('Center X (mm)').fill('20');
+  await page.getByLabel('Center Y (mm)').fill('5');
+  await expect(page.locator('.authoring-panel [role=alert]')).toBeVisible();
+  await expect(page.locator('.authoring-panel .primary')).toBeDisabled();
+  await page.getByLabel('Center X (mm)').fill('-18');
+  await page.getByLabel('Center Y (mm)').fill('-10');
+  await apply(page);
+  const step = await save(page, 'ui-drill');
+  expect(step.match(/=CYLINDRICAL_SURFACE/g)).toHaveLength(5);
+  expect(step).toContain("MEASURE_REPRESENTATION_ITEM('diameter',8,");
+  expect(step).toContain('(-18,-10,');
+  await page.getByRole('button', { name: /Edit Ø6 · X -18/ }).click();
+  await page.locator('.authoring-panel').getByText('Remove hole…').click();
+  await apply(page);
+  await expect(page.getByRole('button', { name: /Edit Ø6 · X -18/ })).toHaveCount(0);
+});
+
+test('remove the plain bore and undo the transaction', async ({ page }) => {
+  await page.getByRole('button', { name: /Edit Ø6 · X -19/ }).click();
+  await page.locator('.authoring-panel').getByText('Remove hole…').click();
+  await apply(page);
+  expect((await save(page, 'ui-fill')).match(/=CYLINDRICAL_SURFACE/g)).toHaveLength(3);
+  await expect(page.getByRole('button', { name: /Edit Ø6 · X -19/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator('.status-ready')).toContainText('Ready');
+  expect((await save(page, 'ui-undo')).match(/=CYLINDRICAL_SURFACE/g)).toHaveLength(4);
+});
+
+test('pick the shaft in the viewport and reject a breakout', async ({ page }) => {
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  // Aim through the top center in an oblique view. The first hit must be the far wall.
+  await expect.poll(async () => {
+    const state = await page.locator('[data-testid="viewport"] canvas').getAttribute('data-surface-inspection');
+    return Math.abs(JSON.parse(state!).camera.position[0]);
+  }).toBeGreaterThan(20);
+  await clickWorld(page, [-19, 5, 9]);
+  await page.getByRole('button', { name: 'Edit hole…', exact: true }).click({ timeout: 5000 });
+  await page.getByLabel('Center X (mm)').fill('33');
+  await expect(page.locator('.authoring-panel [role=alert]')).toBeVisible();
+  await expect(page.locator('.authoring-panel .primary')).toBeDisabled();
+});
+
+test('start from a face pick, add a hole, then move it on the same face', async ({ page }) => {
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  await clickWorld(page, [-19, -10, 9]);
+  await page.getByRole('button', { name: 'Drill here…' }).click({ timeout: 8000 });
+  await clickWorld(page, [-19, -10, 9]);
+  await page.getByLabel('Center X (mm)').fill('-19');
+  await page.getByLabel('Center Y (mm)').fill('-10');
+  await apply(page);
+  await page.getByRole('button', { name: /Edit Ø6 · X -19 · Y -10/ }).click({ timeout: 8000 });
+  await page.getByLabel('Center X (mm)').fill('-22');
+  await apply(page);
+  const step = await save(page, 'ui-new');
+  expect(step).toContain('(-22,-10,');
+  expect(step.match(/=CYLINDRICAL_SURFACE/g)).toHaveLength(5);
+});
+
+test('drill from the front and keep that support for a second edit', async ({ page }) => {
+  await page.getByRole('button', { name: 'Front', exact: true }).click();
+  await page.getByRole('button', { name: 'Add through hole…' }).click();
+  await clickWorld(page, [-27, -20, 3]);
+  await page.getByLabel('Center Z (mm)').fill('3.5', { timeout: 8000 });
+  await page.getByLabel('Center X (mm)').fill('-27');
+  await apply(page);
+  await page.getByRole('button', { name: /Edit Ø6 · X -27 · Z 3.5/ }).click({ timeout: 8000 });
+  await page.getByLabel('Diameter (mm)').fill('5');
+  await apply(page);
+  const step = await save(page, 'ui-side');
+  expect(step).toContain("MEASURE_REPRESENTATION_ITEM('depth',40,");
+  expect(step).toContain("MEASURE_REPRESENTATION_ITEM('diameter',5,");
+});
