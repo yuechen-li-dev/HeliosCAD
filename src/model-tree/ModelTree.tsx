@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { displayKind } from '../inspector/displayKind';
 import type { ModelTree as SdkModelTree, ModelTreeNode } from '@aetheris/cad';
 
@@ -31,6 +31,55 @@ export function ModelTree({ tree, selectedId, onSelect }: Props) {
     return matches;
   }, [nodes, query, selectedKind, tree]);
 
+  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const rows = useMemo(() => {
+    const list: { node: ModelTreeNode; depth: number }[] = [];
+    function add(id: string, depth: number) {
+      const node = nodes.get(id);
+      if (!node || (visible && !visible.has(id))) return;
+      list.push({ node, depth });
+      if (!closed.has(id)) for (const child of node.children) add(child, depth + 1);
+    }
+    if (tree) add(tree.rootId, 0);
+    return list;
+  }, [tree, nodes, visible, closed]);
+  const toggle = (id: string, open: boolean) => setClosed(previous => {
+    const next = new Set(previous);
+    if (open) next.delete(id); else next.add(id);
+    return next;
+  });
+
+  // Match the fixed row height in helios.css. Keep the scrollbar at full
+  // length while rendering a buffer on either side of the visible rows.
+  const height = 28, buffer = 12;
+  const scroll = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  const [page, setPage] = useState(16);
+  useLayoutEffect(() => {
+    const element = scroll.current!;
+    const size = () => setPage(Math.max(1, Math.ceil(element.clientHeight / height)));
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(size);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const start = Math.max(0, Math.min(rows.length - page, top) - buffer);
+  const end = Math.min(rows.length, start + page + 2 * buffer);
+  const focus = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (focus.current !== null) {
+      scroll.current?.querySelector<HTMLElement>(`[data-row="${focus.current}"]`)?.focus();
+      focus.current = null;
+    }
+  });
+  useLayoutEffect(() => {
+    const element = scroll.current!;
+    const index = selectedId ? rows.findIndex(row => row.node.id === selectedId) : -1;
+    if (index >= 0 && (index * height < element.scrollTop || (index + 1) * height > element.scrollTop + element.clientHeight))
+      element.scrollTop = Math.max(0, index - Math.floor(page / 2)) * height;
+    setTop(Math.floor(element.scrollTop / height));
+  }, [selectedId, rows, page]);
+
   return <section className="panel model-browser" aria-label="Model browser">
     <div className="panel-heading"><span>Model</span><span className="panel-meta">{tree?.nodes.length ?? 0}</span></div>
     <div className="tree-filters">
@@ -40,27 +89,44 @@ export function ModelTree({ tree, selectedId, onSelect }: Props) {
         {kinds.map(option => <option key={option} value={option}>{option}</option>)}
       </select>
     </div>
-    <div className="tree-scroll" role="tree" aria-label="Compiled model hierarchy">
-      {tree ? <TreeNode node={nodes.get(tree.rootId)!} nodes={nodes} selectedId={selectedId} visible={visible} onSelect={onSelect} depth={0} /> : <div className="empty-state">No model loaded</div>}
+    <div ref={scroll} className="tree-scroll" role="tree" aria-label="Compiled model hierarchy"
+      onScroll={event => setTop(Math.floor(event.currentTarget.scrollTop / height))}>
+      {!tree ? <div className="empty-state">No model loaded</div> :
+        <div style={{ paddingTop: start * height, paddingBottom: (rows.length - end) * height }}>
+          {rows.slice(start, end).map(({ node, depth }, i) => {
+            const index = start + i, open = !closed.has(node.id), branch = !!node.children.length;
+            return <div key={node.id} role="treeitem" tabIndex={0} aria-level={depth + 1}
+              aria-selected={selectedId === node.id} aria-expanded={branch ? open : undefined}
+              className={`tree-row ${selectedId === node.id ? 'selected' : ''}`}
+              style={{ paddingLeft: 10 + depth * 14 }} data-entity-id={node.id} data-row={index}
+              onClick={() => onSelect(node.id)} onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(node.id); }
+                if (branch && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) toggle(node.id, event.key === 'ArrowRight');
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+                  if (next < 0 || next >= rows.length) return;
+                  const row = scroll.current?.querySelector<HTMLElement>(`[data-row="${next}"]`);
+                  if (row) row.focus();
+                  else {
+                    focus.current = next;
+                    scroll.current!.scrollTop = next * height;
+                    setTop(next);
+                  }
+                }
+              }}>
+              <button className="disclosure" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`}
+                disabled={!branch} onClick={event => { event.stopPropagation(); toggle(node.id, !open); }}>
+                {branch ? (open ? '⌄' : '›') : '·'}
+              </button>
+              <span className={`kind-icon kind-${node.kind.toLowerCase()}`}>{kindGlyph(node.kind)}</span>
+              <span className="tree-name">{node.name}</span>
+              <span className="tree-kind" title={node.kind}>{displayKind(node.kind)}</span>
+            </div>;
+          })}
+        </div>}
     </div>
   </section>;
-}
-
-function TreeNode({ node, nodes, selectedId, visible, onSelect, depth }: { node: ModelTreeNode; nodes: Map<string, ModelTreeNode>; selectedId: string | null; visible: Set<string> | null; onSelect(id: string): void; depth: number }) {
-  const [open, setOpen] = useState(true);
-  if (!node) return null;
-  const children = node.children.map(id => nodes.get(id)).filter(Boolean) as ModelTreeNode[];
-  const matches = !visible || visible.has(node.id) || children.some(child => visible.has(child.id));
-  if (!matches) return null;
-  return <div className="tree-branch">
-    <div role="treeitem" tabIndex={0} aria-selected={selectedId === node.id} aria-expanded={children.length ? open : undefined} className={`tree-row ${selectedId === node.id ? 'selected' : ''}`} style={{ paddingLeft: 10 + depth * 14 }} onClick={() => onSelect(node.id)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(node.id); } if (event.key === 'ArrowRight') setOpen(true); if (event.key === 'ArrowLeft') setOpen(false); }} data-entity-id={node.id}>
-      <button className="disclosure" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`} onClick={event => { event.stopPropagation(); setOpen(value => !value); }}>{children.length ? (open ? '⌄' : '›') : '·'}</button>
-      <span className={`kind-icon kind-${node.kind.toLowerCase()}`}>{kindGlyph(node.kind)}</span>
-      <span className="tree-name">{node.name}</span>
-      <span className="tree-kind" title={node.kind}>{displayKind(node.kind)}</span>
-    </div>
-    {open && children.map(child => <TreeNode key={child.id} node={child} nodes={nodes} selectedId={selectedId} visible={visible} onSelect={onSelect} depth={depth + 1} />)}
-  </div>;
 }
 
 function kindGlyph(kind: string) {

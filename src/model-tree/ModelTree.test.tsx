@@ -28,3 +28,24 @@ describe('model tree', () => {
     expect(screen.getByText('Plate')).toBeVisible();
   });
 });
+
+it('windows large hierarchies, reveals the picked occurrence and preserves collapse and filter behavior', () => {
+  const children = Array.from({ length: 10000 }, (_, i) => ({ ...plate, id: 'item-' + i, name: 'Plate ' + i, children: [] }));
+  const large = { rootId: root.id, nodes: [{ ...root, children: children.map(child => child.id) }, ...children] };
+  const select = vi.fn();
+  const { rerender } = render(<ModelTree tree={large} selectedId={null} onSelect={select} />);
+  expect(screen.getAllByRole('treeitem').length).toBeLessThan(100);
+  expect(screen.queryByText('Plate 9999')).toBeNull();
+  rerender(<ModelTree tree={large} selectedId="item-9999" onSelect={select} />);
+  const last = screen.getByText('Plate 9999').closest('[role="treeitem"]')!;
+  expect(last).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(last, { key: 'ArrowUp' });
+  fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+  expect(select).toHaveBeenCalledWith('item-9998');
+  fireEvent.change(screen.getByLabelText('Filter model'), { target: { value: 'Plate 9999' } });
+  expect(screen.getAllByRole('treeitem')).toHaveLength(2);
+  fireEvent.click(screen.getByLabelText('Collapse WebBracket'));
+  expect(screen.queryByText('Plate 9999')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Expand WebBracket'));
+  expect(screen.getByText('Plate 9999')).toBeVisible();
+});

@@ -3,7 +3,11 @@ import { test, expect } from "@playwright/test";
 test("surface inspection preserves source selection through packed face isolation", async ({ page }) => {
   await page.goto("/tests/three-telos-witness.html");
   await page.waitForFunction(() => window.heliosTelosQualification?.compiled);
-  await page.getByText("Surface / trim inspection", { exact: true }).click();
+  const inspector = page.getByText("Surface / trim inspection", { exact: true });
+  const faces = page.getByLabel("Isolated display face");
+  await expect(faces.locator("option")).toHaveCount(1);
+  await inspector.click();
+  await expect.poll(() => faces.locator("option").count()).toBeGreaterThan(1);
   const canvas = page.getByLabel("Engineering WebGPU viewport");
   const state = () => canvas.evaluate(element => JSON.parse(element.getAttribute("data-surface-inspection") ?? "{}"));
   for (const [theme, id] of [["Apollonia", "apollonia"], ["Bronze Age", "bronze-age"]]) {
@@ -30,4 +34,9 @@ test("surface inspection preserves source selection through packed face isolatio
   const selected = await page.evaluate(() => window.heliosTelosQualification.selected);
   expect(selected?.faceId).toBe(String(hit.faceId));
   expect(selected?.occurrenceId).toBe(hit.occurrenceId);
+  await inspector.click();
+  await expect(faces.locator("option")).toHaveCount(1);
+  expect((await state()).isolatedFace).toEqual(isolated);
+  await inspector.click();
+  await expect(faces).toHaveValue(isolated.key);
 });
