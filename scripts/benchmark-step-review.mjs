@@ -149,6 +149,13 @@ try {
       }))
     )
   );
+  // Inspect a partial definition after the timed run, without moving the camera during loading.
+  const diagnose = process.env.HELIOS_STEP_DIAGNOSE;
+  if (diagnose) {
+    const row = dialog.locator('.step-list button').filter({ hasText: diagnose }).first();
+    await row.click();
+    console.log(JSON.stringify({ diagnostic: await dialog.locator('.step-card').innerText() }));
+  }
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   if ((await page.locator('.workspace-identity small').innerText()) !== title)
     throw Error('Changed editor workspace');

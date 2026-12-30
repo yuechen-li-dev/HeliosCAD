@@ -42,6 +42,24 @@ function distribute(ordered: PreviewPart[], count: number) {
   return homes.map((home) => home.reverse());
 }
 
+// A few dense rational patches can cost more than the rest of a solid.
+// Estimate weight count in the SDK's serialized constructors. This is only
+// a scheduling hint, never evidence of geometry equivalence or a thread.
+function densePatches(text: string) {
+  const tag = 'RATIONAL_B_SPLINE_SURFACE(';
+  let large = 0;
+  for (let i = text.indexOf(tag); i >= 0; i = text.indexOf(tag, i + tag.length)) {
+    let commas = 0;
+    for (let j = i + tag.length; j < text.length && text[j] !== ';'; j++) {
+      if (text[j] === ',' && ++commas === 1024) {
+        if (++large === 2) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 export class StepWorkers {
   private lanes = new Set<Lane>();
   private stopped = false;
@@ -52,9 +70,14 @@ export class StepWorkers {
   private readonly homes: PreviewPart[][];
   private readonly count: number;
   private readonly started = performance.now();
+  // Only the source index can prove equivalent definitions. Either sibling
+  // may go first (visibility and clicks still decide), with one owner per group.
+  private readonly groups = new Map<string, { remaining: number; busy: boolean; mesh?: DisplayMeshDefinition }>();
+  private reused = 0;
   private steals = 0;
   private packetMs = 0;
   private preparing = false;
+  private reserving?: Lane;
   private fallbacks = 0;
   private prioritized = 0;
   private faceJobs = 0;
@@ -85,6 +108,12 @@ export class StepWorkers {
     count = inspectionWorkers(queue.length)
   ) {
     this.pending = new Set(queue);
+    for (const part of queue)
+      if (part.equivalentTo) this.groups.set(part.equivalentTo, { remaining: 0, busy: false });
+    for (const part of queue) {
+      const group = this.groups.get(part.equivalentTo ?? part.id);
+      if (group) group.remaining++;
+    }
     this.count = count;
     this.homes = distribute(queue, Math.max(1, count - 1));
   }
@@ -147,6 +176,7 @@ export class StepWorkers {
       elapsedMs: Math.round(performance.now() - this.started),
       packetMs: Math.round(this.packetMs),
       steals: this.steals,
+      reused: this.reused,
       prioritized: this.prioritized,
       fallbacks: this.fallbacks,
       faceJobs: this.faceJobs,
@@ -160,7 +190,8 @@ export class StepWorkers {
     };
   }
   private claim(home?: PreviewPart[]) {
-    if (this.requested) {
+    const blocked = (p: PreviewPart) => this.groups.get(p.equivalentTo ?? p.id)?.busy;
+    if (this.requested && !blocked(this.requested)) {
       const part = this.requested;
       this.requested = undefined;
       this.prioritized++;
@@ -171,7 +202,7 @@ export class StepWorkers {
     const take = (queue: PreviewPart[]) => {
       for (let i = queue.length - 1; i >= 0; i--) {
         const part = queue[i];
-        if (this.hidden.has(part.id)) continue;
+        if (this.hidden.has(part.id) || blocked(part)) continue;
         queue.splice(i, 1);
         if (this.pending.has(part)) return part;
       }
@@ -194,6 +225,10 @@ export class StepWorkers {
     if (this.stopped || this.paused || this.preparing) return;
     for (const lane of this.lanes) {
       if (lane.busy || lane.assisting || !this.pending.size) continue;
+      // Hold two background slots during a dense import. The interactive
+      // reserve stays independent and the owner never waits for a helper.
+      if (this.reserving && lane.home && !this.requested &&
+          [...this.lanes].filter((l) => l.home && !l.busy && !l.assisting).length <= 2) continue;
       const part = this.claim(lane.home);
       if (!part) continue;
       this.pending.delete(part);
@@ -209,10 +244,12 @@ export class StepWorkers {
     if (this.done) this.dispose();
   }
 
-  // A worker can lend its WASM heap only after every visible definition
-  // has an owner. Keep the interactive lane and the source free for clicks.
-  private borrowFaces() {
-    if (this.stopped || this.paused || this.requested || this.pending.size !== this.hidden.size) return;
+  // Normally lend idle peers only once visible definitions have owners.
+  private borrowFaces(lane: Lane) {
+    const reserved = this.reserving === lane;
+    if (reserved) this.reserving = undefined;
+    if (this.stopped || this.paused || this.requested ||
+        (!reserved && (this.reserving || this.pending.size !== this.hidden.size))) return;
     const helpers = [...this.lanes]
       .filter((l) => l.home && !l.busy && !l.assisting && l.cad !== this.source)
       .slice(0, 2);
@@ -267,10 +304,10 @@ export class StepWorkers {
     if (this.stopped) return;
     const sent = performance.now();
     try {
-      const result = lane.cad.inspectStepPacket(
-        packet,
-        part.faces >= 64 && this.count >= 3 ? () => this.borrowFaces() : undefined
-      );
+      const split = part.faces >= 64 && this.count >= 3;
+      if (split && lane.home && this.count >= 4 && !this.reserving && densePatches(packet.entities))
+        this.reserving = lane;
+      const result = lane.cad.inspectStepPacket(packet, split ? () => this.borrowFaces(lane) : undefined);
       this.pump();
       return await result;
     } catch (e) {
@@ -280,6 +317,7 @@ export class StepWorkers {
       this.fallbacks++;
       return await direct();
     } finally {
+      if (this.reserving === lane) this.reserving = undefined;
       lane.workMs += performance.now() - sent;
     }
   }
@@ -287,14 +325,24 @@ export class StepWorkers {
   private async execute(lane: Lane, part: PreviewPart) {
     let mesh: DisplayMeshDefinition | undefined;
     let error: unknown;
+    const key = part.equivalentTo ?? part.id;
+    const group = this.groups.get(key);
+    if (group) group.busy = true;
     try {
-      mesh = await this.fetch(lane, part);
+      if (group?.mesh) {
+        this.reused++;
+        // The occurrence resolves local face/edge numbers against its own
+        // definition. The read-only typed arrays can be shared.
+        mesh = { ...group.mesh, id: part.id, identity: part.id };
+        await Promise.resolve();
+      } else mesh = await this.fetch(lane, part);
       if (mesh?.id !== part.id) throw Error('STEP worker returned the wrong definition');
     } catch (e) {
       mesh = undefined;
       error = e;
     }
     if (this.stopped) return;
+    if (group) group.busy = false;
     lane.busy = undefined;
     lane.jobs++;
     if (isWorkerError(error)) {
@@ -311,7 +359,14 @@ export class StepWorkers {
         return;
       }
       if ([...this.lanes].every((l) => !l.home)) next.home = this.homes[0];
-    } else this.complete(part, mesh, error);
+    } else {
+      if (group) {
+        if (--group.remaining === 0) this.groups.delete(key);
+        else if (mesh?.indices.length && !mesh.diagnostics?.length && mesh.ranges.every((r) => r.triangleCount))
+          group.mesh = mesh;
+      }
+      this.complete(part, mesh, error);
+    }
     if (this.done) this.dispose();
     else if (!this.paused) this.pump();
     else this.changed();
@@ -323,6 +378,7 @@ export class StepWorkers {
     for (const lane of this.lanes) if (lane.cad !== this.source) lane.cad.terminate();
     this.source.terminate();
     this.lanes.clear();
+    this.groups.clear();
   }
 }
 

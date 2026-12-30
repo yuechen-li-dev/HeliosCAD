@@ -88,11 +88,17 @@ it('bounds independent WASM heaps by work, cores and available memory hints', ()
   expect(inspectionWorkers(193, 64, 8)).toBe(8);
 });
 
-function pool(count: number, ids: string[], firstFaces = ids.length) {
+function pool(
+  count: number,
+  ids: string[],
+  firstFaces = ids.length,
+  { duplicate = false, gap = false, entities = '' } = {}
+) {
   const queue = ids.map<PreviewPart>((id, i) => ({
     id,
     name: id,
     root: i + 1,
+    equivalentTo: duplicate && i === 1 ? ids[0] : undefined,
     faces: i === 0 ? firstFaces : ids.length - i,
     lines: [],
     copies: 1,
@@ -100,7 +106,7 @@ function pool(count: number, ids: string[], firstFaces = ids.length) {
   }));
   const source = {
     terminate: vi.fn(),
-    stepInspectionPacket: vi.fn(async (_: string, id: string) => ({ id, root: ids.indexOf(id) + 1 }))
+    stepInspectionPacket: vi.fn(async (_: string, id: string) => ({ id, root: ids.indexOf(id) + 1, entities }))
   };
   const waiting = new Map<string, (error?: unknown) => void>();
   const lanes = Array.from({ length: count }, () => ({
@@ -111,7 +117,7 @@ function pool(count: number, ids: string[], firstFaces = ids.length) {
           waiting.set(id, (error) => {
             waiting.delete(id);
             if (error) reject(error);
-            else resolve({ id });
+            else resolve({ id, identity: id, indices: new Uint32Array([0, 1, 2]), ranges: [{ triangleCount: gap ? 0 : 1 }] });
           });
         })
     )
@@ -261,6 +267,61 @@ it('only lends unused background workers and keeps a lane for a pick during a fa
   lease.release({ bytes: 12345 });
   await vi.waitFor(() => expect(waiting.size).toBe(4));
   expect(workers.stats()).toMatchObject({ faceJobs: 1, faceBytes: 12345, faceFallbacks: 0 });
+  for (const finish of [...waiting.values()]) finish();
+  await vi.waitFor(() => expect(workers.done).toBe(true));
+});
+
+it('shares a verified duplicate preview even if the second definition loads first', async () => {
+  const { workers, waiting, queue, source, finish } = pool(3, ['bolt', 'copy'], 2, { duplicate: true });
+  workers.defer(new Set(['bolt']));
+  await vi.waitFor(() => expect(waiting.has('copy')).toBe(true));
+  workers.select(queue[0]);
+  expect(waiting.has('bolt')).toBe(false);
+  waiting.get('copy')!();
+  await vi.waitFor(() => expect(workers.done).toBe(true));
+  expect(source.stepInspectionPacket).toHaveBeenCalledTimes(1);
+  expect(workers.stats().reused).toBe(1);
+  expect(finish.mock.calls.map(([part, mesh]) => [part.id, mesh.id, mesh.identity])).toEqual([
+    ['copy', 'copy', 'copy'],
+    ['bolt', 'bolt', 'bolt']
+  ]);
+});
+
+it('retries an equivalent definition independently after losing a worker', async () => {
+  const { workers, waiting, source } = pool(4, ['bolt', 'copy'], 2, { duplicate: true });
+  await vi.waitFor(() => expect(waiting.has('bolt')).toBe(true));
+  waiting.get('bolt')!({ code: 'worker-error' });
+  await vi.waitFor(() => expect(waiting.has('bolt')).toBe(true));
+  waiting.get('bolt')!();
+  await vi.waitFor(() => expect(workers.done).toBe(true));
+  expect(source.stepInspectionPacket).toHaveBeenCalledTimes(2);
+  expect(workers.stats().reused).toBe(1);
+});
+
+it('keeps a partial mesh local to its definition and retries the other solid', async () => {
+  const { workers, waiting, source } = pool(3, ['bolt', 'copy'], 2, { duplicate: true, gap: true });
+  await vi.waitFor(() => expect(waiting.has('bolt')).toBe(true));
+  waiting.get('bolt')!();
+  await vi.waitFor(() => expect(waiting.has('copy')).toBe(true));
+  waiting.get('copy')!();
+  await vi.waitFor(() => expect(workers.done).toBe(true));
+  expect(source.stepInspectionPacket).toHaveBeenCalledTimes(2);
+  expect(workers.stats().reused).toBe(0);
+});
+
+it('reserves two peers for dense supports and releases them to the visible queue', async () => {
+  const entities = ('RATIONAL_B_SPLINE_SURFACE(((' + '1,'.repeat(1024) + '1)));').repeat(2);
+  const { workers, queue, lanes, waiting } = pool(4, ['thread', 'pin', 'nut', 'plate'], 110, { entities });
+  await vi.waitFor(() => expect(waiting.has('thread')).toBe(true));
+  const [, borrow] = lanes[0].inspectStepPacket.mock.calls[0] as unknown as Parameters<
+    Aetheris['inspectStepPacket']
+  >;
+  const lease = borrow!()!;
+  expect(lease.peers).toEqual([lanes[2], lanes[3]]);
+  workers.select(queue[1]);
+  await vi.waitFor(() => expect(lanes[1].inspectStepPacket).toHaveBeenCalledOnce());
+  lease.release({ bytes: 100 });
+  await vi.waitFor(() => expect(waiting.size).toBe(4));
   for (const finish of [...waiting.values()]) finish();
   await vi.waitFor(() => expect(workers.done).toBe(true));
 });
