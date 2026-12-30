@@ -21,6 +21,7 @@ export interface PreviewPart extends StepInspectionPart {
   mesh?: DisplayMeshDefinition;
 }
 export type PreviewState = {
+  bom?: StepInspection['bom'];
   parts: PreviewPart[];
   warnings: readonly string[];
   selected?: string;
@@ -156,6 +157,7 @@ export class StepStream {
     this.state = {
       ...this.state,
       parts,
+      bom: index.bom,
       warnings: index.warnings,
       copies: parts.reduce((n, p) => n + p.copies, 0)
     };

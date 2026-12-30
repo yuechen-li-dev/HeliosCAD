@@ -1,3 +1,4 @@
+import { BomButton } from '../bom/Bom';
 import { useStepReview } from './useStepReview';
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { DesignReference } from './DesignReference';
@@ -1474,6 +1475,8 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         <button disabled={pendingGraphFields} title="Download source, or a portable workspace with all imported assets · Ctrl+S" onClick={() => onSave ? void save() : downloadSource()}>{!onSave && Object.keys(projectDocuments.current).length > 1 ? 'Save workspace' : 'Save source'}</button>
         <button className="build-action" disabled={buildStarted !== null || !!busy || documentControlsBlocked} title={documentControlsHint ?? 'Build project · Ctrl+Enter'} onClick={() => void rebuildSource()}>{buildStarted !== null ? `Building · ${elapsedSeconds.toFixed(1)} s` : 'Build'}</button>
         <div className="area-tools" role="group" aria-label="Part workspaces">
+          {model?.mesh.bom && <BomButton bill={model.mesh.bom} disabled={!!busy || sourceRevision !== displayRevision}
+            locate={id => select(model.mesh.occurrences.find(o => o.id === id)?.semanticEntityId ?? id)} />}
           {([['CAM',camAction],['FEA',feaAction],['Quality',qualityAction]] as const).map(([area,command])=>
             <button key={area} disabled={!!command.unavailable} title={command.unavailable ?? command.detail}
               onClick={command.run}><AreaIcon area={area}/>{area}</button>)}

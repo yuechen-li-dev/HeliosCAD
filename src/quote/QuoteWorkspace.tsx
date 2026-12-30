@@ -1,7 +1,11 @@
+import { editInput, label, repeat, replacePart, type Draft, type Revision } from './revisions';
+import { QuoteHistory } from './QuoteHistory';
+import { LotOptions } from './LotOptions';
+import { QuotationDialog } from './QuotationDialog';
 import { useEffect, useRef, useState } from 'react';
 import { Aetheris, type QuoteDecision } from '@aetheris/cad';
 import { comparing, defaultPolicy, emptyLine, judge, estimate, price, reply, sampleRates, usd, type Batch, type Line } from './estimate';
-import { ingest, modes, type Mode } from './intake';
+import { ingest, plan as planStep, modes, type Mode } from './intake';
 import { useExchange } from '../desktop/useExchange';
 import { providerOf, translators } from '../desktop/exchange';
 import './quote.css';
@@ -71,6 +75,11 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
   const [busy,progress]=useState('');
   const [error,setError]=useState('');
   const [draft,setDraft]=useState(false);
+  const [pdf,setPdf]=useState(false);
+  const [documentDraft,setDocumentDraft]=useState<Draft>();
+  const [history,setHistory]=useState(false);
+  const [parent,setParent]=useState<Revision>();
+  const fileReplacement=useRef<HTMLInputElement>(null);
   const input=useRef<HTMLInputElement>(null);
   const exchange=useExchange();
   const worker=useRef<Aetheris|null>(null);
@@ -111,12 +120,26 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
   const buying=line?.basis==='Buy',sub=line?.basis==='Subcontract';
   const making=!buying&&!sub;
   const make=buying&&!compare?price({...line,input:{...line.input,route:'auto'}},batch.rates):undefined;
+  function replaceLine(next:Batch['items'][number]) {
+    setBatch({...batch,items:batch.items.map((item,i)=>i===index?next:item)});
+  }
   function edit(key:keyof Line,value:string){
-    const items=batch.items.slice();
-    // External quotes cover a particular specification and break quantity.
-    const reset=['part','quantity','material'].includes(key)?{subcontractRef:'',supplierRef:''}:{};
-    items[index]={...items[index],input:{...line.input,...reset,[key]:value}};
-    setBatch({...batch,items});
+    replaceLine(editInput(batch.items[index],key,value));
+  }
+  async function replace(file?:File){
+    if(!file || !line || busy) return;
+    if(!/\.(stp|step)$/i.test(file.name) || file.size>64*1024*1024){
+      setError('Choose one STEP part up to 64 MiB.');return;
+    }
+    progress('Checking '+file.name);setError('');
+    try {
+      worker.current=await Aetheris.create({worker:true});
+      const evidence=await planStep(worker.current,file.name,await file.text(),mode);
+      const next=replacePart(batch.items[index],evidence);
+      if(line.evidence?.sha256!==evidence.sha256 && !confirm('Replace '+line.input.part+' with '+file.name+'? Quantities and material stay. Recheck the drawing revision, scope, supplier pricing and extra costs.'))return;
+      replaceLine(next);
+    } catch(e){setError(e instanceof Error?e.message:String(e))}
+    finally {worker.current?.terminate();worker.current=null;progress('')}
   }
   const field=(key:keyof Line,label:string,hint='')=><label>{label}
     <input value={line.input[key]} placeholder={hint} onChange={e=>edit(key,e.target.value)}/></label>;
@@ -127,14 +150,24 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
   }
   const clear=()=>!count || confirm('Discard this batch? Save JSON first to keep your inputs.');
   return <main className="rfq" onDragOver={e=>e.preventDefault()} onDrop={e=>{
-    e.preventDefault();if(!draft)void add(Array.from(e.dataTransfer.files));
+    e.preventDefault();if(!draft && !pdf && !history)void add(Array.from(e.dataTransfer.files));
   }}>
     <header><button disabled={!!busy} onClick={()=>{if(clear())close()}}>{initial?'← CAM':'← Helios'}</button>
       <strong>Quotes</strong><input aria-label="Customer and RFQ reference" placeholder="Customer / RFQ reference" value={batch.reference} disabled={!!busy}
         onChange={e=>setBatch({...batch,reference:e.target.value})}/>
-      <span className="rfq-grow"/><button disabled={!count||!!busy} onClick={()=>{if(clear()){setBatch(blank);setReview(undefined);select(0);setError('')}}}>Reset</button>
+      <span className="rfq-grow"/><button disabled={!count||!!busy} onClick={()=>{if(clear()){setBatch(blank);setParent(undefined);setDocumentDraft(undefined);setReview(undefined);select(0);setError('')}}}>Reset</button>
       <button disabled={!count||!!busy} onClick={()=>save('estimate.json',JSON.stringify(report,null,2))}>Save JSON</button>
-      <button className="rfq-primary" disabled={report.totalCents===null||!!busy} onClick={()=>setDraft(true)}>Review reply ↗</button>
+      <button disabled={report.totalCents===null||!!busy} onClick={()=>setDraft(true)}>Review reply ↗</button>
+      <button className="rfq-primary" disabled={report.totalCents===null||!!busy} onClick={()=>setPdf(true)}>Quotation PDF</button>
+      <button disabled={!!busy} onClick={()=>setHistory(true)}>Saved quotes</button>
+      {pdf && <QuotationDialog report={report} previous={documentDraft} parent={parent && label(parent.offer)}
+        close={state=>{setDocumentDraft(state);setPdf(false)}}/>}
+      {history && <QuoteHistory close={()=>setHistory(false)} revise={(entry,list)=>{
+        if(!clear())return;
+        const restored=repeat(entry,list);
+        setBatch(restored.batch);setDocumentDraft(restored.draft);setParent(entry);
+        setHistory(false);setReview(undefined);setError('');setPaste(null);select(0);
+      }}/> }
     </header>
     {exchange.dialog}
     <fieldset disabled={!!busy}>
@@ -184,6 +217,8 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
           <button onClick={()=>setBatch({...batch,policy:defaultPolicy})}>Restore examples</button>
         </details>
       </section>}
+      {parent && <div className="rfq-plan">Revising {label(parent.offer)} · {parent.offer.customer}
+        <small>Reattach unchanged STEP files with Add files. For changed geometry, select the line and choose Replace STEP. Confirm all external offers again.</small></div>}
       <div className="rfq-grid"><div>
         {!count?<div className="rfq-drop">
           <div className="rfq-caps">Local files only</div><h2>Drop the RFQ here</h2>
@@ -193,18 +228,21 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
           <button onClick={()=>setPaste('Part,Qty,Material,BlankUsd,CycleMinutes,Setups,ExtraUsd\nMount,25,6061-T6,8,12,1,30\nShaft,10,Steel,15,22,2,0')}>Try sample rows</button>
         </div>:<>
           <div className="rfq-summary"><div><strong>{report.priced} / {count} priced</strong>
-            <small>{report.totalCents===null?'Partial subtotal · resolve missing lines':'Estimated total · before tax and freight'}</small></div>
+            <small>{report.totalCents===null?'Partial subtotal · resolve missing lines':report.hasBreaks?'First quantities only · excludes alternative lots':'Estimated total · before tax and freight'}</small></div>
             {report.totalRange?<div><b>{usd(report.totalRange.low)} – {usd(report.totalRange.high)}</b><small>Planning range · base {usd(report.totalCents!)}</small></div>:
               <b>{report.subtotalCents===null?'Out of range':usd(report.subtotalCents)}</b>}</div>
           <div className="rfq-list"><div className="rfq-row rfq-caps"><span>Part</span><span>Qty</span><span>Basis</span><span>Unit</span><span>Lot</span></div>
             {report.lines.map((l,j)=><button key={j} className="rfq-row" aria-pressed={index===j} onClick={()=>select(j)}>
-              <span>{l.input.part||'Untitled'}<small>{l.amount?.material||l.input.material||'—'}{l.assumptions.length?' *':''}</small>
+              <span>{l.input.part||'Untitled'}{l.input.drawingRev && ' · Rev '+l.input.drawingRev}
+                {!!l.options.length && <small>{l.options.length} alternative {l.options.length===1?'lot':'lots'}</small>}<small>{l.amount?.material||l.input.material||'—'}{l.assumptions.length?' *':''}</small>
                 {l.fixture && !['Buy','Subcontract'].includes(l.basis) && <small>Jaws · {l.fixture.decision}{l.jaws && l.jaws.saved>0?' · save '+usd(Math.round(l.jaws.saved*100))+' / lot':''}</small>}</span>
               <span>{l.input.quantity||'1'}</span><span className={!l.amount?'rfq-error':''}>{l.amount?l.decision?.winner?.id??l.basis:'Review'}{!comparing(l)&&l.process.purchaseCandidate&&l.basis!=='Buy'&&<small>Check buy</small>}</span>
               <span>{l.amount?usd(l.amount.unitCents):'—'}</span><b>{l.amount?usd(l.amount.lotCents):'—'}
                 {l.range && <small>{usd(l.range.low.lotCents)} – {usd(l.range.high.lotCents)}</small>}</b></button>)}
           </div>
-          <p>* Assumed values. Each row is a separate lot. Run alternative quantities in separate batches.</p>
+          <p>* Assumed values. Select a row to compare alternative lot sizes.</p>
+          {line && <LotOptions line={line} prior={line.priorIndex===undefined?undefined:parent?.report.lines[line.priorIndex]}
+            update={breaks=>replaceLine({...batch.items[index],breaks})}/>}
         </>}
         <details><summary>Pricing and import rules</summary>
           <p>Production shop CAM checks supported plates. One setup assumes a finished underside. Feed time excludes rapids, tool changes and loading. Allow for these in extra minutes. Review drawings, jaws, programming, inspection, scrap and finishing. Add any uncovered cost to Extra / lot.</p>
@@ -215,6 +253,16 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
       <aside>{line?<><div className="rfq-summary"><strong>Line {index+1}</strong>
         <button onClick={()=>{setBatch({...batch,items:batch.items.filter((_,j)=>j!==index)});select(Math.max(0,index-1))}}>Remove</button></div>
         <p>{line.source}</p>
+        <div className="rfq-fields">
+          {field('drawingRev','Drawing revision')}
+          <button onClick={()=>fileReplacement.current?.click()}>Replace STEP</button>
+          <input hidden ref={fileReplacement} type="file" accept=".step,.stp" onChange={e=>{void replace(e.target.files?.[0]);e.target.value=''}}/>
+        </div>
+        <details className="rfq-supplier" open={buying||sub||compare||!!line.input.supplierName}>
+          <summary>Supplier · internal only</summary>
+          {field('supplierName','Supplier name')}{field('supplierPart','Supplier part number')}{field('supplierContact','Supplier contact')}
+          <small>Changing the supplier or SKU clears the previous offers for all quantities.</small>
+        </details>
         {line.evidence?.translation&&<p>{line.evidence.file} · {translators[line.evidence.translation.provider]?.name} {line.evidence.translation.version} → AP242 · Geometry checked</p>}
         {line.document && <details open><summary>Check extracted text</summary><pre>{line.document}</pre></details>}
         {!line.issue && <div className="rfq-plan">
@@ -300,7 +348,7 @@ export default function QuoteWorkspace({close,initial}:{close:()=>void;initial?:
     </fieldset>
     {draft && <dialog ref={d=>{if(d&&!d.open)d.showModal()}} onCancel={()=>setDraft(false)}>
       <h2>Review budgetary estimate</h2><p>Confirm rates, quantities and scope before sharing. Nothing is sent automatically.</p>
-      {report.totalRange && <p className="rfq-error">Includes rough machining scenarios. Confirm feasibility and special operations with the shop.</p>}
+      {report.planning && <p className="rfq-error">Includes rough machining scenarios. Confirm feasibility and special operations with the shop.</p>}
       <pre>{reply(report)}</pre>
       <button onClick={()=>setDraft(false)}>Back</button> <button className="rfq-primary" onClick={()=>save('estimate.txt',reply(report))}>Download reply</button>
     </dialog>}

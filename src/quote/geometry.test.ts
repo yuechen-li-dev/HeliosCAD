@@ -1,3 +1,4 @@
+import { customerPricing } from './quotation';
 import {expect,it} from 'vitest';
 import type {DisplayMesh} from '@aetheris/cad';
 import {estimate,emptyLine,price,reply,sampleRates,type Item} from './estimate';
@@ -47,6 +48,10 @@ it('prices three scenarios consistently with cost drivers and explicit limits in
   expect(range!.drivers.reduce((s,d)=>s+d.lotUsd,0)).toBeCloseTo(amount!.costUsd.run);
   expect(report.totalRange?.low).toEqual(range!.low.unitCents*20);
   expect(reply(report)).toContain('Planning range only');
+  const prices=customerPricing(report);
+  expect(prices.range).toBe(true);
+  expect(prices.total).toContain(' – ');
+  expect(prices.lines[0].amount).toBe(prices.total);
   expect(reply(report)).not.toContain('roughing');
   expect(estimate(request(JSON.stringify(report),'saved')).totalCents).toBeNull();
 });

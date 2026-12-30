@@ -11,6 +11,7 @@ export const sampleRates = {
 };
 export type Rates = typeof sampleRates;
 export const emptyLine = {
+  drawingRev:'', supplierName:'', supplierPart:'', supplierContact:'',
   part:'', quantity:'', material:'', blankUsd:'', cycleMinutes:'', setups:'', extraUsd:'0', notes:'',
   route:'auto',packUsd:'',packSize:'1',supplierRef:'',jawBlanksUsd:'',
   subcontractUsd:'',subcontractRef:'',makeDays:'',buyDays:'',subcontractDays:'',dueDays:'',
@@ -22,7 +23,9 @@ export type Evidence = {
   file:string; sha256:string; error?:string; restoreHolding?:string; shape?:Shape; geometryError?:string;
   plan?:{stockMm:number[]; feedMinutes:number; setups:number; tools:string[]; revision:string; holding:string;contour?:{jawMinutes:number;preform:boolean;pending:string[]}};
 };
-export type Item = {input:Line; source:string; evidence?:Evidence; document?:string; issue?:string; fixture?:FixtureReview; needsFixture?:boolean};
+export const emptyBreak={quantity:'',packUsd:'',supplierRef:'',subcontractUsd:'',subcontractRef:''};
+export type QuantityBreak=typeof emptyBreak;
+export type Item = {input:Line; priorIndex?:number; breaks?:QuantityBreak[]; source:string; evidence?:Evidence; document?:string; issue?:string; fixture?:FixtureReview; needsFixture?:boolean};
 export const defaultPolicy={profile:'Economy',library};
 export type Batch = {reference:string; rates:Rates; items:Item[]; policy?:typeof defaultPolicy};
 export const usd = (cents:number) => (cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
@@ -48,6 +51,7 @@ export function price({input:i,evidence,issue,fixture,needsFixture}:Item,r:Rates
   if(!i.quantity) assumptions.push('Quantity 1');
   if(!external && !i.material.trim()) assumptions.push('6061-T6 aluminum');
   if(!i.part.trim()) problems.push('Name the part.');
+  if(material==='Unspecified') problems.push('Confirm the missing BOM material or enter As supplied.');
   if(/[\r\n]/.test(i.part+material)) problems.push('Keep the part and material on one line.');
   if(!Number.isSafeInteger(quantity)||quantity<1) problems.push('Enter a positive whole quantity.');
   const aluminum=/^(?:(?:al|aluminum|aluminium)\s*)?6061[- ]?t6(?: aluminum)?$/i.test(material);
@@ -142,13 +146,24 @@ function offers(item:Item,rates:Rates):QuoteLot {
     subcontract:offer('Subcontract',i.subcontractDays,i.subcontractRef)};
 }
 
-type Review={batch:Batch; decisions:Map<Item,QuoteDecision>};
+function quantities(item:Item):Item[] {
+  return [item,...(item.breaks??[]).map(tier=>({...item,input:{...item.input,...tier},breaks:undefined}))];
+}
+type Review={batch:Batch; decisions:Map<Item,QuoteDecision[]>};
 export async function judge(batch:Batch,worker:Pick<Aetheris,'judgeQuotes'>):Promise<Review> {
   const policy=batch.policy??defaultPolicy;
   const lines=batch.items.filter(comparing);
-  const decisions=await worker.judgeQuotes(policy.library,policy.profile,lines.map(item=>offers(item,batch.rates)));
-  if(decisions.length!==lines.length) throw Error('Incomplete sourcing review. Compare again.');
-  return {batch,decisions:new Map(lines.map((item,j)=>[item,decisions[j]]))};
+  const lots=lines.flatMap(quantities);
+  const decisions=await worker.judgeQuotes(policy.library,policy.profile,lots.map(item=>offers(item,batch.rates)));
+  if(decisions.length!==lots.length) throw Error('Incomplete sourcing review. Compare again.');
+  let offset=0;
+  const grouped=new Map<Item,QuoteDecision[]>();
+  for(const item of lines) {
+    const end=offset+1+(item.breaks?.length??0);
+    grouped.set(item,decisions.slice(offset,end));
+    offset=end;
+  }
+  return {batch,decisions:grouped};
 }
 
 export function estimate(batch:Batch,review?:Review) {
@@ -159,10 +174,8 @@ export function estimate(batch:Batch,review?:Review) {
     if(id && ids.has(id)) duplicates.add(id);
     ids.add(id);
   }
-  const lines=batch.items.map(item=>{
-    // Edits create a fresh batch. Never apply a prior decision to changed inputs.
+  function priceLot(item:Item,decision?:QuoteDecision) {
     const compare=comparing(item);
-    const decision=compare && review?.batch===batch ? review.decisions.get(item) : undefined;
     const result=compare?alternative(item,batch.rates,decision?.winner?.id??'Make'):price(item,batch.rates);
     if(compare&&!decision?.winner) {
       result.problems=[decision?'No eligible route. Review the reasons above.':'Run Compare routes to price this line.'];
@@ -172,12 +185,22 @@ export function estimate(batch:Batch,review?:Review) {
       result.jaws=undefined;
     }
     if(duplicates.has(key(item))) {
-      result.problems.push('Repeated part. Combine supporting documents into one line or price alternative quantities separately.');
+      result.problems.push('Repeated part. Combine supporting documents on one line and use + Quantity for alternative lots.');
       result.amount=null;
       result.range=undefined;
       result.buyThreshold=undefined;
     }
-    return {...item,...result,decision};
+    return {...result,decision};
+  }
+  const lines=batch.items.map(item=>{
+    const decisions=review?.batch===batch ? review.decisions.get(item) : undefined;
+    const [primary,...options]=quantities(item).map((lot,i)=>priceLot(lot,decisions?.[i]));
+    const qty=[item.input.quantity,...(item.breaks??[]).map(t=>t.quantity)];
+    if(options.length && (qty.some(s=>!s.trim()) || new Set(qty.map(Number)).size!==qty.length))
+      primary.problems.push('Enter a distinct quantity for every lot, including the first.');
+    if(options.some(o=>!o.amount)) primary.problems.push('Resolve the unpriced quantity breaks below.');
+    if(primary.problems.length) primary.amount=null;
+    return {...item,...primary,options};
   });
   const priced=lines.filter(l=>l.amount).length;
   const sum=lines.reduce((s,l)=>s+(l.amount?.lotCents??0),0);
@@ -185,7 +208,10 @@ export function estimate(batch:Batch,review?:Review) {
   const low=limit('low'),high=limit('high');
   const safeSum=Number.isSafeInteger(high) ? sum : null;
   const totalRange=priced===lines.length && safeSum!==null && lines.some(l=>l.range) ? {low,high} : undefined;
-  return {schema:'helios.rfq.v1',currency:'USD',reference:batch.reference,rates:batch.rates,policy:batch.policy??(batch.items.some(comparing)?defaultPolicy:undefined),lines,priced,
+  // Batch totals always use the first quantity on each line. Never sum alternatives.
+  const hasBreaks=lines.some(l=>l.options.length);
+  const planning=lines.some(l=>l.range || l.options.some(o=>o.range));
+  return {hasBreaks,planning,schema:'helios.rfq.v1',currency:'USD',reference:batch.reference,rates:batch.rates,policy:batch.policy??(batch.items.some(comparing)?defaultPolicy:undefined),lines,priced,
     subtotalCents:safeSum,totalCents:priced && priced===lines.length ? safeSum : null,totalRange};
 }
 
@@ -193,13 +219,21 @@ export function reply(report:ReturnType<typeof estimate>) {
   if(report.totalCents===null) throw Error('Resolve all missing costs before preparing a reply.');
   const reference=report.reference.replace(/[\r\n]+/g,' ').trim();
   return ['Budgetary estimate'+(reference?' · '+reference:''),'',
-    ...report.lines.map(l=>l.input.part+' — '+(l.basis==='Buy'?'Purchased · ':l.basis==='Subcontract'?'Subcontracted · ':'')+l.amount!.material+' · '+l.amount!.quantity+' × '+
-      (l.range?usd(l.range.low.unitCents)+'–'+usd(l.range.high.unitCents)+' per piece · lot '+usd(l.range.low.lotCents)+'–'+usd(l.range.high.lotCents)+' (geometry estimate)':
-        usd(l.amount!.unitCents)+' = '+usd(l.amount!.lotCents))),
-    '', 'Estimated total (USD)  '+(report.totalRange?usd(report.totalRange.low)+'–'+usd(report.totalRange.high):usd(report.totalCents)), '',
-    ...(report.totalRange?['Planning range only. Machining access, tooling and processes require review before acceptance.']:[]),
+    ...report.lines.flatMap(l=>[l,...l.options].map(lot=>{
+      const a=lot.amount!, r=lot.range;
+      return partLabel(l.input)+' — '+(lot.basis==='Buy'?'Purchased · ':lot.basis==='Subcontract'?'Subcontracted · ':'')+a.material+' · '+a.quantity+' × '+
+        (r?usd(r.low.unitCents)+'–'+usd(r.high.unitCents)+' per piece · lot '+usd(r.low.lotCents)+'–'+usd(r.high.lotCents)+' (geometry estimate)':
+          usd(a.unitCents)+' = '+usd(a.lotCents));
+    })),
+    '',report.hasBreaks?'Choose one quantity per part. Prices are for separate lots in USD.':
+      'Estimated total (USD)  '+(report.totalRange?usd(report.totalRange.low)+'–'+usd(report.totalRange.high):usd(report.totalCents)), '',
+    ...(report.planning?['Planning range only. Machining access, tooling and processes require review before acceptance.']:[]),
     ...(report.lines.some(l=>l.basis!=='Buy' && l.process.thread)?['Confirm thread pitch, fit, length and inspection.']:[]),
     ...(report.lines.some(l=>l.basis!=='Buy' && l.process.gearCandidate)?['Confirm tooth form, specialist tooling, heat treatment and gear inspection.']:[]),
     'Each line is a separate lot. Excludes freight and tax. Subject to drawing, tolerance, finish, inspection and availability review.',
     'Please confirm the revisions, materials and quantities above before ordering.'].join('\n');
+}
+
+export function partLabel(i:Line) {
+  return [i.part,i.drawingRev.trim()?'Rev '+i.drawingRev.trim():''].filter(Boolean).join(' · ');
 }

@@ -109,3 +109,5 @@
 .job-review ul { padding: 0 0 0 16px; font-size: 12px; }
 .job-review li { margin-bottom: 7px; }
 .review-open { padding: 8px 12px; border-left: 2px solid var(--gold); background: var(--gold-wash); }
+
+.cam-estimate { width:100vw; height:100dvh; max-width:none; max-height:none; padding:0; border:0; color:var(--text-primary); }

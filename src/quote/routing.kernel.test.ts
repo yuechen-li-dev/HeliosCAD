@@ -16,6 +16,12 @@ it('judges the same CAM lot three ways and sells only the selected route',async(
   expect(made.lines[0].basis).toBe('CAM feed');
   expect(made.lines[0].decision?.winner?.id).toBe('Make');
   const item=items[0];
+  const multi=await routing({...batch,items:[{...item,breaks:[
+    {quantity:'50',supplierRef:'Sample-B',packUsd:'1',subcontractRef:'',subcontractUsd:''}
+  ]}]});
+  expect(multi.lines[0].decision?.winner?.id).toBe('Make');
+  expect(multi.lines[0].options[0].decision?.winner?.id).toBe('Buy');
+  expect(multi.lines[0].options[0].amount?.quantity).toEqual(50);
   const fixture={originalStepSha256:'previous',stepSha256:item.evidence!.sha256,shopSha256:'example',
     profile:'test',mount:'test',reason:'test',newFeedMinutes:20,outstanding:[]};
   const withJaws=async(decision:'Keep'|'Recut'|'Replace')=>

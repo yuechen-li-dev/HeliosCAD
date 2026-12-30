@@ -1,3 +1,4 @@
+import { BomButton } from '../bom/Bom';
 import { useEffect, useRef, useState } from 'react';
 import { StepStream, type PreviewState } from './stepStream';
 import { pickPixel } from './pickPixel';
@@ -99,6 +100,8 @@ export default function StepReview({ file, finish }: Props) {
       <header>
         <strong>STEP inspection</strong>
         <span>{file.name}</span>
+        {state?.bom && <BomButton bill={state.bom} file={file.name} warnings={state.warnings}
+          locate={(id, definition) => { setMeasure(false); setPoints([]); stream.current?.select(definition, id); }} />}
         <small>{(file.size / 1048576).toFixed(1)} MiB · Read only</small>
         <button
           title="Start a separate editable import. Assembly size and geometry checks apply."

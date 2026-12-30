@@ -1,3 +1,6 @@
+import { createPortal } from 'react-dom';
+import QuoteWorkspace from '../quote/QuoteWorkspace';
+import { emptyLine, sampleRates, type Batch } from '../quote/estimate';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { WorkspaceTitle } from '../app/Workspaces';
 import { Aetheris, type ModelSession } from '@aetheris/cad';
@@ -134,6 +137,22 @@ export default function CamWorkspace({ preset, snapshot, analyze, source, model,
   const bookmark = useRef<StockView | null>(null);
   const bounds = useMemo(() => modelBounds(model.mesh), [model]);
   const job = result?.job;
+  const [quote, setQuote] = useState<Batch>();
+  async function quoteJob() {
+    if (!job?.controller || !job.canPost || !job.setups.every(s => s.process.timing)) return;
+    const b = job.removal.blank;
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+    const sha256 = Array.from(new Uint8Array(digest), v => v.toString(16).padStart(2, '0')).join('');
+    const file = preset.target.split('/').at(-1) + '.firmament';
+    setQuote({reference:'',rates:sampleRates,items:[{
+      source:'Verified CAM · ' + job.controller.sha256.slice(0,10),
+      input:{...emptyLine, part:preset.title, quantity:'1', material:'6061-T6'},
+      evidence:{file, sha256, plan:{revision:job.controller.sha256, holding:'Bonded pad',
+        stockMm:[b.width,b.depth,b.top-b.bottom], setups:job.setups.length,
+        tools:tools.map(t=>t.name),
+        feedMinutes:job.setups.reduce((sum,s)=>sum+s.process.timing!.feedMinutes,0)}}
+    }]});
+  }
   const process = job?.setups[0].process;
   const coverage = job?.coverage[0];
   const tools = job?.setups[0].tools.filter(t => process?.passes.some(pass => pass.slot === t.slot)) ?? [];
@@ -242,6 +261,12 @@ export default function CamWorkspace({ preset, snapshot, analyze, source, model,
       <button onClick={close}>← Design</button><WorkspaceTitle area="CAM" mode="+Z milling" part={preset.title}/>
       <div className="cam-state" role="status">{running ? 'Checking job · ' + elapsed + ' s' : job?.canPost ? 'Replay verified' :
         job || error ? 'Setup needs attention' : 'Setup unchecked'}</div>
+      {job?.canPost && job.controller && job.setups.every(s=>s.process.timing) &&
+        <button disabled={running} onClick={()=>void quoteJob()}>Quote this job</button>}
+      {quote && createPortal(<dialog aria-label="Job estimate" className="cam-estimate" ref={el=>{if(el&&!el.open)el.showModal()}}
+        onCancel={e=>{e.preventDefault(); if(confirm('Discard this estimate and return to CAM?'))setQuote(undefined);}}>
+        <QuoteWorkspace initial={quote} close={()=>setQuote(undefined)}/>
+      </dialog>,document.body)}
       {job && <button className="cam-primary" onClick={() => setPanel('Package')}>{job.canPost ? 'Export…' : 'Save review…'}</button>}
     </header>
     <form onSubmit={e => { e.preventDefault(); void verify(); }}>

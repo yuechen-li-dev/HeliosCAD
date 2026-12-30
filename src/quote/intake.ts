@@ -1,3 +1,4 @@
+import { bomHeader, purchasingHeader } from '../bom/partsCsv';
 import type { Aetheris } from '@aetheris/cad';
 import { importedProject, isStep, stepTextSha256 } from '../app/localProject';
 import { runPlate, settings } from '../cam/plateReview';
@@ -5,7 +6,7 @@ import { recoverShape } from './geometry';
 import { product } from './process';
 import { delimited } from '../quality/measurementFile';
 import { workbook } from '../quality/workbook';
-import { defaultPolicy, emptyLine, sampleRates, type Batch, type Evidence, type Item, type Line } from './estimate';
+import { defaultPolicy, emptyBreak, emptyLine, sampleRates, type Batch, type Evidence, type Item, type Line } from './estimate';
 import { readFixture, reuseSchema } from './fixture';
 import { providerOf, type ExchangeFile } from '../desktop/exchange';
 
@@ -32,6 +33,8 @@ export async function plan(worker:Aetheris,name:string,text:string,mode:Mode):Pr
 }
 
 const columns:Record<keyof Line,string[]>={
+  supplierName:['supplier','suppliername','vendor'],supplierPart:['supplierpart','supplierpn','sku'],
+  supplierContact:['suppliercontact'],drawingRev:['drawingrevision','drawingrev'],
   part:['part','partnumber','partno','pn','file','filename','step','drawing','item','零件号','图号','文件名'],
   quantity:['quantity','qty','pcs','数量','qtypcs'],material:['material','alloy','材质','材料'],
   blankUsd:['blankusd','stockusd','blankcostusd'], cycleMinutes:['cycleminutes','cyclemin','runmin','runminutes'],
@@ -45,6 +48,27 @@ const field=(s:string)=> (Object.keys(columns) as (keyof Line)[]).find(k=>column
 export function fromRows(rows:string[][],file:string):Item[] {
   const head=rows.findIndex(r=>r.some(s=>field(s)==='part') && r.filter(s=>field(s)).length>=2);
   if(head<0) throw Error('Include a Part or File header with Qty, Material or CycleMinutes.');
+  // Both Aetheris and Helios BOMs include an item ordinal and a part
+  // number. Neither the ordinal nor a blank supplier number is a part name.
+  const format=rows[head].join(',');
+  const sourcing=format===purchasingHeader;
+  const scaled=format===bomHeader||sourcing;
+  if (scaled || format==='Item,Part number,Revision,Description,Material,Qty,Definition,Status') {
+    const parts=rows.slice(head+1).filter(row=>row.some(s=>s.trim()));
+    if(!parts.length) throw Error('No parts in this bill of materials.');
+    return parts.map(row=>{
+      const [id,sku,rev,description,material,per]=row;
+      const qty=scaled?row[7]:per;
+      if(row.length!==rows[head].length || !/^[1-9]\d*$/.test(qty) || !Number.isSafeInteger(Number(qty)) ||
+        (scaled && (!/^[1-9]\d*$/.test(per) || !/^[1-9]\d*$/.test(row[6]) || Number(per)*Number(row[6])!==Number(qty))))
+        throw Error('Check per-assembly and total quantities for BOM item '+id+'.');
+      const part=[sku.trim()||description.replace(/\s+/g,' ').trim(),rev?'Rev '+rev:''].filter(Boolean).join(' ');
+      const status=row[scaled?9:7];
+      const notes=[description,row[scaled?8:6],status].join(' · ');
+      const supplier=sourcing?{supplierName:row[10],supplierPart:row[11],supplierContact:row[12]}:{};
+      return {source:file+' · item '+id+' · '+status, input:{...emptyLine,...supplier,part,quantity:qty,material:material.trim()||'Unspecified',notes}};
+    });
+  }
   const keys=rows[head].map(field);
   const known=keys.filter(Boolean);
   if(new Set(known).size!==known.length) throw Error('Multiple columns map to the same field. Keep one of each.');
@@ -86,9 +110,12 @@ export function request(text:string,source:string):Batch {
   return {reference:String(value.reference??''),rates:fields(value.rates??{},sampleRates),
     policy:value.policy===undefined?undefined:fields(value.policy,defaultPolicy),
     items:value.lines.map((row:Record<string,unknown>,index:number):Item=>{
-      if(!report) return {input:fields(row,emptyLine),source:source+' · '+(index+1)};
+      const {breaks,...base}=row;
+      if(breaks!==undefined && (!Array.isArray(breaks)||breaks.length>25)) throw Error('Use up to 25 quantity breaks per part.');
+      const tiers=Array.isArray(breaks)?{breaks:breaks.map(t=>fields(t,emptyBreak))}:{};
+      if(!report) return {...tiers,input:fields(base,emptyLine),source:source+' · '+(index+1)};
       const ev=row.evidence as Evidence|undefined;
-      return {input:fields(row.input,emptyLine),source:String(row.source??source),
+      return {...tiers,input:fields(row.input,emptyLine),source:String(row.source??source),
         needsFixture:row.fixture || row.needsFixture ? true : undefined,
         document:row.document?String(row.document):undefined,issue:ev?.plan?.contour?'Reopen the contour job in CAM and quote again to restore mounted setup evidence.':row.issue?String(row.issue):undefined,
         evidence:ev?{file:String(ev.file),sha256:String(ev.sha256),restoreHolding:String(ev.restoreHolding??ev.plan?.holding??''),

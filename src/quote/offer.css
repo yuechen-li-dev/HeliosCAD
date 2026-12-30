@@ -1,0 +1,18 @@
+.offer { width:min(1280px,96vw); height:94dvh; border:1px solid #adbbbf; padding:0; color:#102937; background:#fff; font:14px/1.4 system-ui; }
+.offer[open] { display:grid; grid-template: auto minmax(0,1fr) auto / minmax(330px,36%) 1fr; }
+.offer :is(header,footer) { display:flex; align-items:center; flex-wrap:wrap; padding:14px 20px; gap:12px; grid-column:1/-1; background:#102937; color:white; }
+.offer header strong { margin-right:auto; font-size:17px; }
+.offer :is(button,select) { font:inherit; border:1px solid #99aeb4; padding:7px 13px; color:#102937; background:white; }
+.offer header button:last-child,.offer-fields button { background:#096a66; color:white; border-color:#096a66; }
+.offer button:disabled { opacity:.55; }
+.offer button:hover:enabled { outline:2px solid #82d8c5; }
+.offer-fields { overflow:auto; padding:0 22px 22px; }
+.offer-fields h3 { font-size:16px; padding-bottom:8px; border-bottom:1px solid #cfdadc; margin:22px 0 14px; }
+.offer-fields label { display:block; margin-bottom:11px; color:#394d59; min-width:0; flex:1; }
+.offer-fields>div { display:flex; gap:12px; }
+.offer-fields :is(input,textarea) { display:block; margin-top:4px; font:inherit; box-sizing:border-box; width:100%; border:1px solid #a9b7bc; color:#102937; background:#fcfcfa; padding:7px; }
+.offer-paper { background:#d9e1e4; display:grid; place-items:center; }
+.offer-paper iframe { width:100%; height:100%; border:0; }
+.offer footer { justify-content:space-between; background:#e9f3f2; color:#12373d; }
+.offer footer input { accent-color:#096a66; vertical-align:middle; }
+@media(max-width:700px){.offer[open]{display:flex;flex-direction:column}.offer-paper{height:35%;flex-shrink:0}}

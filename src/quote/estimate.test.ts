@@ -1,3 +1,4 @@
+import { customerPricing, issue, newOffer } from './quotation';
 import {expect,it} from 'vitest';
 import {strToU8,zipSync} from 'fflate';
 import {estimate,reply,sampleRates,type Item} from './estimate';
@@ -69,4 +70,25 @@ it('reads wide values-only Excel with title and missing row addresses',async()=>
   const {items}=await ingest([{...file('test.xlsx',''),arrayBuffer:async()=>Uint8Array.from(bytes).buffer}],noCam,modes[0],()=>{});
   expect(items[0].input).toMatchObject({part:'P',quantity:'3',cycleMinutes:'12'});
   expect(calc(items).priced).toBe(1);
+});
+
+it('projects only customer prices and refuses incomplete or expired quotations',()=>{
+  const report=estimate(batch);
+  const offer=newOffer(report);
+  expect(offer.prices).toEqual({lines:[{description:'Pin',qty:3,material:'Steel',unit:'$48.34',amount:'$145.02'}],
+    range:false,total:'$145.02'});
+  expect(offer.firm).toBe(false);
+  expect(JSON.stringify(offer)).not.toMatch(/private|hourly|margin|costUsd|supplierRef/);
+  expect(()=>customerPricing(estimate({...batch,items:[]}))).toThrow(/every line/);
+  offer.number='Q1';offer.customer='Customer';offer.shop.shop='Shop';offer.shop.contact='Shop contact';
+  offer.expires='2000-01-01';
+  expect(issue(offer)).toMatch(/Validity/);
+  offer.expires=offer.issued;
+  expect(issue(offer)).toMatch(/scope/);
+  Object.assign(offer.shop,{lead:'2 weeks',payment:'Net 30',delivery:'Pickup'});
+  offer.scope='Per supplied drawing';
+  expect(issue(offer)).toBe('');
+  offer.prices.range=true;
+  offer.firm=true;
+  expect(issue(offer)).toMatch(/budgetary/);
 });

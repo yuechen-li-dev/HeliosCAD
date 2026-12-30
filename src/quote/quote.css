@@ -57,3 +57,17 @@
 .rfq-choice[data-winner=true] b { color:var(--accent) }
 @media(max-width:990px) { .rfq-grid { grid-template-columns:1fr } .rfq-rate { grid-template-columns:repeat(3,1fr) } }
 @media(max-width:580px) { .rfq-rate { grid-template-columns:repeat(2,1fr) } .rfq-tools>div:first-child { width:100% } }
+
+.rfq .rfq-history { width:min(760px,92vw); max-height:84vh; overflow:auto }
+.rfq-history>input { width:100% }
+.rfq-history section { padding:14px 0; border-bottom:1px solid var(--border) }
+.rfq-history section .rfq-summary:last-child { margin-top:10px }
+.rfq .rfq-breaks { background:var(--panel-bg); border:1px solid var(--border); padding:18px; overflow:auto }
+.rfq-breaks h3 { margin:0 }
+.rfq-breaks table { width:100%; border-collapse:collapse; text-align:right }
+.rfq-breaks th,.rfq-breaks td { border-bottom:1px solid var(--border); padding:9px 6px }
+.rfq-breaks :is(th,td):first-child { text-align:left; width:95px }
+.rfq-breaks td label { font-size:0; gap:0 }
+.rfq-breaks td input { max-width:94px }
+.rfq-breaks .rfq-fields,.rfq-supplier label { margin-top:10px }
+.rfq-previous { background:var(--panel-elevated); padding:12px; margin-bottom:10px }
