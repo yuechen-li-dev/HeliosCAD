@@ -36,6 +36,7 @@ function Findings({ title, items }: { title: string; items: readonly StepFinding
 
 export function StepInspection({ asset }: { asset: StepAsset }) {
   const q = asset.qualification;
+  const original = asset.originalQualification;
   const findings = geometryGroups(q);
   const gaps = q?.tolerances ?? [];
   return <div className="step-inspection">
@@ -44,9 +45,15 @@ export function StepInspection({ asset }: { asset: StepAsset }) {
       <dt title="Originating system as reported in the STEP header">CAD system</dt><dd>{asset.originatingSystem?.trim() || 'Not declared'}</dd>
       <dt>Exporter</dt><dd>{asset.exporter?.trim() || 'Not declared'}</dd>
       {asset.organization?.trim() && <><dt>Organization</dt><dd>{asset.organization.trim()}</dd></>}
-      <dt>Geometry</dt><dd>{q?.geometryStatus ?? 'Not assessed'}</dd>
+      {original && <><dt>Original STEP</dt><dd>{original.geometryStatus}</dd></>}
+      <dt>{original ? 'Revised STEP' : 'Geometry'}</dt><dd>{q?.geometryStatus ?? 'Not assessed'}</dd>
       {q?.displayedFaces != null && <><dt>Faces drawn</dt><dd>{q.displayedFaces} / {q.boundFaces} · {q.displayStatus}</dd></>}
     </dl>
+    {original && <>
+      <Findings title="Original gaps" items={original.tolerances ?? []} />
+      <Findings title="Original repairs" items={original.repairs ?? []} />
+      <Findings title="Original findings" items={original.reasons ?? []} />
+    </>}
     {q && <div className={gaps.length || findings.length ? 'step-review flagged' : 'step-review'}>
       <strong>{gaps.length || findings.length ? 'Review geometry' : 'Geometry checks'}</strong>
       <dl className="identity-list">

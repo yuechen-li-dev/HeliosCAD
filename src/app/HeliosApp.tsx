@@ -89,7 +89,7 @@ type PlateSession = { revision:number; open:boolean; previous?:import('../cam/pl
 
 type UtilityTab = { kind: 'files' } | { kind: 'inspector' } | { kind: 'examples' } | { kind: 'llm' } | { kind: 'version-control' } | { kind: 'tutorial' };
 
-const IMPORTED_PART_NOTE = 'Pick a bore wall to edit a through hole. Pick a face to finish its outer rim, or an edge to finish that edge. Use the Label tab for datums, sizes, tolerances and notes.';
+const IMPORTED_PART_NOTE = 'Pick a bore wall, seat or floor to edit the whole hole. Pick a face to finish its outer rim, or an edge to finish that edge. Use the Label tab for datums, sizes, tolerances and notes.';
 const IMPORTED_FINISH_RUNTIME_NOTE = 'This Aetheris runtime needs an update to finish imported edges or rims. Use the Label tab for datums, sizes, tolerances and notes.';
 
 export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', chooseBase = false, onShowcase, onSave, onPublish, onBack, onSignOut }: { project?: Project; initialWorkspace?: WorkspaceProject; initialArea?: DesignArea; chooseBase?: boolean; onShowcase?: () => void; onSave?: (source: string) => Promise<void>; onPublish?: (payload: { expectedRevisionId: string; title: string; description: string; category: string; tags: string[]; previewPngBase64: string }) => Promise<void>; onBack?: () => void; onSignOut?: () => void } = {}) {
@@ -840,8 +840,8 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const step = outline?.nodes.find(n => n.kind === 'InlineStep');
   const asset = model?.mesh.importedAsset;
   const stepHoles = step && asset?.holes;
-  function beginStepHole(hole?: import('@aetheris/cad').StepHole, remove = false) {
-    const item = palette.find(p => p.id === 'hole');
+  function beginStepHole(hole?: import('@aetheris/cad').StepHole, remove = false, tool = 'hole') {
+    const item = palette.find(p => p.id === tool);
     if (!item || !step || !asset || !model) return;
     let entry = selectedSelection?.support ? selectedSelection : null;
     if (hole) {
@@ -874,9 +874,9 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const commands: HeliosCommand[] = [
     ...palette.filter(item => HOLE_TOOLS.includes(item.id)).map((item): HeliosCommand => ({
       id: item.id, label: item.id === 'hole' ? 'Add hole…' : `${item.label}…`, short: BAR_SHORT[item.id], detail: item.description, group: 'feature',
-      surfaces: BAR_HOLES.includes(item.id) ? ['bar', 'node', 'palette'] : ['node', 'palette'], needs: modeling, reason: item.id === 'hole' && stepHoles ? null : authoredBodyProblem,
+      surfaces: BAR_HOLES.includes(item.id) ? ['bar', 'node', 'palette'] : ['node', 'palette'], needs: modeling, reason: stepHoles ? null : authoredBodyProblem,
       shortcut: item.id === 'hole' ? 'h' : undefined,
-      run: () => item.id === 'hole' && stepHoles ? beginStepHole() : beginAuthoring({ kind: 'feature', item }),
+      run: () => stepHoles ? beginStepHole(undefined, false, item.id) : beginAuthoring({ kind: 'feature', item }),
     })),
     { id: 'pocket', label: 'Pocket…', short: 'Pocket', detail: 'Cut a finite recess from a circle, rectangle or authored Profile.', group: 'feature',
       surfaces: ['bar', 'node', 'graph', 'palette'], needs: modeling, run: () => beginAuthoring({ kind: 'pocket' }) },
@@ -937,12 +937,12 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         reason: commandUnavailable(command, gate) ?? undefined, run: command.run })),
       palette: [...documentFeatures(), ...palette],
       featureTarget: targetBody ? { body: targetBody.name ?? targetBody.id } : 'reason' in target ? target : { reason: '' },
-      unavailable: (item: PaletteItem) => item.id === 'hole' && stepHoles ? null : targetBody?.kind === 'InlineStep' && item.placement === 'feature'
+      unavailable: (item: PaletteItem) => HOLE_TOOLS.includes(item.id) && stepHoles ? null : targetBody?.kind === 'InlineStep' && item.placement === 'feature'
         ? (item.id === 'fillet' || item.id === 'chamfer' ? 'Pick a STEP edge or face in the viewport to start a finish.'
           : 'This feature requires an authored body.')
         : item.requiresEmptyModel ? null : paletteUnavailable(item, outline, inspectedId),
       onInsert: (item: PaletteItem) => {
-        if (item.id === 'hole' && stepHoles) { beginStepHole(); return; }
+        if (HOLE_TOOLS.includes(item.id) && stepHoles) { beginStepHole(undefined, false, item.id); return; }
         if (item.placement === 'feature') { beginAuthoring({ kind: 'feature', item }); return; }
         if (item.requiresEmptyModel) { beginAuthoring({ kind: 'base', baseId: item.id }); return; }
         const operation = paletteOperation(item, outline, inspectedId);
@@ -989,10 +989,12 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         <p className="imported-part-note" role="note">{importedFinishSupported ? IMPORTED_PART_NOTE : IMPORTED_FINISH_RUNTIME_NOTE}</p>
         {stepHoles && <div className="node-feature-actions">
           <button disabled={!!reason} onClick={() => beginStepHole()}>Add through hole…</button>
-          {stepHoles.map(h => h.recessed
+          {palette.filter(p => HOLE_TOOLS.includes(p.id) && p.id !== 'hole').map(tool =>
+            <button key={tool.id} disabled={!!reason} onClick={() => beginStepHole(undefined, false, tool.id)}>{tool.label}…</button>)}
+          {stepHoles.map(h => h.recessed && !h.profile
             ? <small key={h.id}>Recessed bore · read-only</small>
             : <button key={h.id} disabled={!!reason} onClick={() => beginStepHole(h)}>
-            Edit Ø{Number(h.diameter.toFixed(4))} · {h.center.map((v, i) => i === h.axis ? '' : 'XYZ'[i] + ' ' + Number(v.toFixed(4))).filter(Boolean).join(' · ')}…
+            Edit {h.profile && (h.profile.family === 'Shaft' ? 'blind hole ' : h.profile.family.toLowerCase() + ' ')}Ø{Number(h.diameter.toFixed(4))} · {h.center.map((v, i) => i === h.axis ? '' : 'XYZ'[i] + ' ' + Number(v.toFixed(4))).filter(Boolean).join(' · ')}…
           </button>)}
         </div>}
         {importedFinishSupported && <div className="node-feature-actions">
@@ -1081,7 +1083,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
       : picks.length === 1 ? 'Click a second face or edge to measure to · Esc ends measuring'
       : 'Click another face or edge to start a new measurement · Esc ends measuring';
     if (!pendingAuthoring || previewModel && !placingHole) return null;
-    if (stepEdit) return stepEdit.remove ? null : stepEdit.hole ? 'Click or drag on the entry plane, or enter the new center and diameter.' : 'Click a flat face to drill through the part.';
+    if (stepEdit) return stepEdit.remove ? null : stepEdit.hole ? 'Click or drag on the entry plane, or enter the new center and diameter.' : 'Click a flat face to locate the hole. Its opening starts on the selected side.';
     if (placingHole && roundStock) return 'Bore from the top · Adjust the diameter and center in the panel · Esc cancels';
     if (placingHole) return placementGuide
       ? 'Drag the gold ring to move the hole, or type its center in the panel. Apply when the preview is ready · Esc cancels'
@@ -1107,11 +1109,11 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         : blocked(gate, ['fields', 'idle', 'built', 'outline'])
           ?? (!importedTarget ? 'Pick an original STEP edge or face. To resize an existing finish, select it in Graph.' : null);
       return <div className="edge-feature-actions" role="group" aria-label={label === 'edge' ? 'Selected edge actions' : 'Selected face rim actions'}>
-        {bore && (bore.recessed ? <small>Recessed bore · read-only. Choose a plain through hole.</small> : <>
+        {bore && (bore.recessed && !bore.profile ? <small>Recessed bore · read-only. Choose a plain through hole.</small> : <>
           <button disabled={holeBlocked} onClick={() => beginStepHole(bore)}>Edit hole…</button>
           <button disabled={holeBlocked} onClick={() => beginStepHole(bore, true)}>Remove hole…</button>
         </>)}
-        {stepHoles && selectedSelection.support && <button disabled={!!reason} onClick={() => beginStepHole()}>Drill here…</button>}
+        {stepHoles && !bore && selectedSelection.support && <button disabled={!!reason} onClick={() => beginStepHole()}>Drill here…</button>}
         {importedTarget && <small className="selected-edge-kind">STEP {label} {importedTarget.entity}</small>}
         {(['fillet', 'chamfer'] as const).map(kind => <button key={kind} disabled={!!reason || !palette.some(item => item.id === kind)}
           onClick={() => beginImportedFinish(kind)}>

@@ -26,3 +26,15 @@ it('does not infer geometry quality from header fields', () => {
   expect(screen.getByText('Not assessed')).toBeVisible();
   expect(screen.queryByText('Geometry checks')).toBeNull();
 });
+
+it('distinguishes the rechecked export from its original import and keeps supplier findings', () => {
+  render(<StepInspection asset={{ ...source,
+    originalQualification: { status: 'Qualified', geometryStatus: 'Qualified',
+      repairs: [{ code: 'rebuilt', message: 'Recovered an original trim.' }] },
+    qualification: { status: 'Qualified', geometryStatus: 'Qualified', displayedFaces: 12, boundFaces: 12, displayStatus: 'Complete' } }} />);
+  expect(screen.getByText('Original STEP')).toBeVisible();
+  expect(screen.getByText('Revised STEP')).toBeVisible();
+  expect(screen.getByText('12 / 12 · Complete')).toBeVisible();
+  fireEvent.click(screen.getByText('Original repairs (1)'));
+  expect(screen.getByText('Recovered an original trim.')).toBeVisible();
+});

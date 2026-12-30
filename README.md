@@ -117,6 +117,20 @@ together so you can reopen them. [Label guide](docs/public/label.md) ·
 
 ![A STEP part in Helios with a datum, a diameter tolerance, and the corresponding faces highlighted](docs/images/step-pmi-workspace.png)
 
+## Edit a hole in a STEP part
+
+Import [Plate A](fixtures/cam/Plate-A.step), open **Graph** and choose **Top**
+and **Faces**. Click the flat ring inside the middle hole and choose **Edit
+hole**. Change the counterbore depth from 3 to 4 mm. **Apply** commits the
+whole change. **Undo** brings back the original seat.
+
+Try **Blind hole** on a clear area of the plate. A 6 mm depth leaves 5 mm
+under the flat floor. For a counterbore or countersink, depth starts at the
+surface where you picked the hole and includes the recess. These edits need
+an isolated round opening and parallel flat faces perpendicular to X, Y or Z.
+Export **STEP AP242** for the revised solid or **Save workspace** to keep
+the source and editable changes.
+
 ## Try a two-setup machining review
 
 Open [Plate A](fixtures/cam/Plate-A.step) with **Import STEP**, then choose
