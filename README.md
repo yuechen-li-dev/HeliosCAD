@@ -153,6 +153,11 @@ walls, or choose the feature by center coordinates in **Selection**.
 Select a dimension and drag the gold arrow, or enter a value in millimetres.
 The preview checks nearby features and the material beneath the pocket.
 
+Choose **Remove pocket…** to fill just that pocket flush with the surrounding
+face. **Remove boss…** lowers the boss to that face. Choose **Keep bore** to
+leave the hole through the plate or **Fill bore** to close both ends.
+Compare the previews before pressing **Apply**. Undo restores the feature.
+
 Try changing the bearing hub to Ø48 and 17 mm high. Its Ø22 bore follows
 the hub. For the annotated bearing mount, explicitly exclude the old STEP
 annotations to create a geometry-only revision. Keep the original for

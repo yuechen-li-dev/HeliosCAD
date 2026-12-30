@@ -32,7 +32,7 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
     : '';
   const valid = !issue && Math.abs(distance) > 1e-6;
   const key = valid ? (relative ? 'offset: ' : 'size: ') + rounded(Number(input)) + 'mm\n    clearance: ' + rounded(Number(reserve)) + 'mm' : '';
-  const result = useStepResize(props, target, 'OffsetFace', key, false);
+  const result = useStepResize(props, target, 'OffsetFace', key || null, false);
   const current = Number.isFinite(size) ? size : g.size;
   useEffect(() => {
     const control: OffsetControl = { guide: g, rim, size: current, step, minimum, change, invalid: !!issue };
@@ -85,26 +85,26 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
 }
 
 export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 'node' | 'assetPath' | 'entity'>,
-  operation: 'OffsetFace' | 'ResizePocket' | 'ResizeBoss', key: string, exclude: boolean) {
+  operation: 'OffsetFace' | 'ResizePocket' | 'ResizeBoss' | 'RemovePocket' | 'RemoveBoss', key: string | null, exclude: boolean) {
   const { pending, documents, sourceName, source, root, runtime, onPreview } = props;
   const { node, assetPath, entity } = target;
   const token = JSON.stringify([operation, entity, key, exclude, pending.revision]);
   const [preview, setPreview] = useState<{ key: string; edit?: LanguageEdit; error?: string; warnings?: string[] }>();
   useEffect(() => {
-    if (!key) return;
+    if (key === null) return;
     let alive = true;
     let model: ModelSession | null = null;
     const timer = setTimeout(async () => {
       try {
         const pin = await importedFinishPrerequisites(node, { assetPath }, sourceName, documents);
         let n = 1;
-        while (source.includes('Resize' + n)) n++;
+        const prefix = operation.startsWith('Remove') ? 'Suppress' : 'Resize';
+        while (source.includes(prefix + n)) n++;
         const edit = await runtime.edit(source, [
           ...pin.filter(op => exclude || op.kind === 'setField' && op.field === 'textSha256'),
           { kind: 'insertDeclaration', parent: node.parentId, source: `Modify ${node.name} {
-  ${operation} Resize${n} {
-    on: ${node.name}.Face("#${entity}")
-    ${key}
+  ${operation} ${prefix}${n} {
+    on: ${node.name}.Face("#${entity}")${key ? '\n    ' + key : ''}
   }
 }` },
         ], sourceName, String(pending.revision));
@@ -114,7 +114,7 @@ export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 
         const failure = built.diagnostics.find(d => d.severity === 'error');
         if (!alive || !built.model || failure) {
           await built.model?.dispose();
-          if (alive) setPreview({ key: token, error: failure?.message ?? 'This edit could not be verified. Try a smaller move.' });
+          if (alive) setPreview({ key: token, error: failure?.message ?? 'This edit could not be verified. Check the selected feature and its neighbors.' });
           return;
         }
         model = built.model;
@@ -125,5 +125,5 @@ export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 
     return () => { clearTimeout(timer); alive = false; setPreview(undefined); if (model) { onPreview(null); void model.dispose(); } };
   }, [token, key, operation, exclude, node, assetPath, sourceName, documents, runtime, source, entity, root, pending.revision, onPreview]);
 
-  return key && preview?.key === token ? preview : undefined;
+  return key !== null && preview?.key === token ? preview : undefined;
 }

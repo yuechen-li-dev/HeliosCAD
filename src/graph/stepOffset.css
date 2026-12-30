@@ -25,3 +25,11 @@
 .offset-panel .active-dimension { border-left: 3px solid var(--gold); padding-left: 9px; font-weight: 600; }
 .offset-panel .authoring-fields .imported-geometry-consent { grid-template-columns: auto 1fr; align-items: start; line-height: 1.4; }
 .offset-panel .imported-geometry-consent input { width: auto; }
+
+.offset-panel .bore-options { border: 1px solid var(--border); margin: 0; padding: 8px; }
+.offset-panel .authoring-fields .bore-options label {
+  grid-template-columns: auto 1fr; align-items: start; padding: 10px; cursor: pointer; line-height: 1.45;
+}
+.offset-panel .bore-options label:has(input:checked) { box-shadow: inset 3px 0 var(--gold); }
+.offset-panel .bore-options input { width: auto; margin-top: 3px; accent-color: var(--gold); }
+.offset-panel .bore-options strong { display: block; }

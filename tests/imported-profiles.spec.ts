@@ -99,3 +99,50 @@ test('Bearing mount STEP · resize hub and pocket, keep other pocket and reject 
   await expect(page.getByRole('button', { name: /Edit pocket · X -35/ })).toBeEnabled();
   await save(page, 'mount-undo');
 });
+
+for (const mount of [false, true]) {
+  const part = mount ? 'mount' : 'block';
+  test('D5a · remove a pocket, then compare both boss choices on the ' + part, async ({page}) => {
+    if (mount) await loadStep(page, 'bearing-mount', 'showcase-bearing-mount.firmament');
+    else await loadStep(page, 'machined-block', '03-machined-block.firmament');
+    const panel = page.locator('.offset-panel');
+    const confirm = panel.getByRole('button', { name: 'Apply', exact: true });
+    const undo = page.getByRole('button', {name: 'Undo', exact: true});
+    const boss = page.getByRole('button', { name: /Edit boss ·/ });
+    const pockets = page.getByRole('button', { name: /Edit pocket ·/ });
+    await clickWorld(page, mount ? [-35,0,8] : [10,0,8]);
+    await page.getByRole('button', { name: 'Edit pocket…', exact: true }).click();
+    await panel.getByRole('button', {name: 'Remove pocket…'}).click();
+    if (mount) {
+      await expect(confirm).toBeDisabled();
+      await panel.getByLabel('Exclude original STEP').check();
+    }
+    await apply(page);
+    await expect(pockets).toHaveCount(mount ? 1 : 0);
+    if (mount) await expect(pockets).toContainText('X 35');
+    await save(page, part + '-no-pocket');
+    await undo.click();
+    await expect(pockets).toHaveCount(mount ? 2 : 1);
+
+    for (const action of ['Keep', 'Fill']) {
+      await boss.click();
+      await panel.getByRole('button', {name: 'Remove boss…'}).click();
+      await expect(confirm).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Drag face to resize' })).toHaveCount(0);
+      if (mount) await panel.getByLabel('Exclude original STEP').check();
+      await expect(confirm).toBeDisabled();
+      await panel.getByRole('radio', {name: action === 'Keep' ? /Fill bore/ : /Keep bore/}).check();
+      await expect(confirm).toBeEnabled();
+      await panel.getByRole('radio', {name: new RegExp(action + ' bore')}).check();
+      await expect(confirm).toBeEnabled();
+      await page.getByRole('button', { name: 'Iso', exact: true }).click();
+      await page.screenshot({path:test.info().outputPath(part + '-' + action + '.png')});
+      await apply(page);
+      await expect(boss).toHaveCount(0);
+      await expect(pockets).toHaveCount(mount ? 2 : 1);
+      await save(page, part + '-' + action);
+      await undo.click();
+      await expect(boss).toBeEnabled();
+    }
+  });
+}

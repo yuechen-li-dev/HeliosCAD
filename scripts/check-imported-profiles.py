@@ -22,6 +22,10 @@ def block():
     body = plate(70, 44, 12).fuse(Part.makeBox(16, 18, 9, V(-26, -11, 12)))
     body = body.cut(pocket(8, 1, 22, 17, 3, 6, 6))
     body = body.cut(Part.makeCylinder(3, 21, V(-18, -2, 0)))
+    return block_holes(body)
+
+
+def block_holes(body):
     for y in [13, -13]:
         body = body.cut(Part.makeCylinder(3, 12, V(26, y, 0)))
     body = body.cut(Part.makeCylinder(5.5, 3, V(26, 13, 12), down))
@@ -33,10 +37,36 @@ def mount(edited):
     body = body.cut(Part.makeCylinder(11, 31, V(0, 2, 0)))
     body = body.cut(pocket(35, 0, 16, 40, 4, 8, 6))
     body = body.cut(pocket(-36, 0, 17, 38, 5, 7, 7) if edited else pocket(-35, 0, 16, 40, 4, 8, 6))
+    return mount_holes(body)
+
+
+def mount_holes(body):
     for x in [-53, 53]:
         for y in [-33, 33]:
             body = body.cut(Part.makeCylinder(3.3, 14, V(x, y, 0)))
             body = body.cut(Part.makeCylinder(5.5, 6.5, V(x, y, 14), down))
+    return body
+
+
+def removal(part, action):
+    # Reconstruct the intended solid directly, without reading the input STEP.
+    if part == 'block':
+        body = block_holes(plate(70, 44, 12))
+        if action == 'no-pocket':
+            body = body.fuse(Part.makeBox(14, 14, 6, V(-23, -7, 12)))
+        else:
+            body = body.cut(pocket(10, 0, 20, 16, 4, 8, 4))
+        if action != 'Fill':
+            body = body.cut(Part.makeCylinder(3, 18, V(-16, 0, 0)))
+        return body
+    body = mount_holes(plate(130, 90, 14))
+    body = body.cut(pocket(35, 0, 16, 40, 4, 8, 6))
+    if action == 'no-pocket':
+        body = body.fuse(Part.makeCylinder(22, 14, V(0, 0, 14)))
+    else:
+        body = body.cut(pocket(-35, 0, 16, 40, 4, 8, 6))
+    if action != 'Fill':
+        body = body.cut(Part.makeCylinder(11, 28, V(0, 0, 0)))
     return body
 
 
@@ -53,6 +83,10 @@ def compare(path, ref):
 
 
 if __name__ == '__main__':
-    for name, target in [('edited-block', block()), ('edited-mount', mount(True)), ('mount-undo', mount(False))]:
+    targets = [(part + '-' + action, removal(part, action))
+               for part in ('block', 'mount') for action in ('no-pocket', 'Keep', 'Fill')]
+    if '--removal-only' not in sys.argv:
+        targets.extend([('edited-block', block()), ('edited-mount', mount(True)), ('mount-undo', mount(False))])
+    for name, target in targets:
         path, = Path(sys.argv[1]).rglob(name + '.step')
         compare(path, target)

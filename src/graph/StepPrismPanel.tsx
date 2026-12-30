@@ -44,6 +44,8 @@ export function StepPrismPanel(props: AuthoringProps & { target: PrismTarget }) 
   const original = { height: format(f.size), depth: format(f.size), centerX: format(p.x), centerY: format(p.y),
     diameter: format(p.width), width: format(p.width), length: format(p.length), cornerRadius: format(p.radius) };
   const [values, setValues] = useState(original);
+  const [removing, setRemoving] = useState(false);
+  const [bores, setBores] = useState<'Keep' | 'Fill'>();
   const [active, setActive] = useState<Field>(vertical);
   const [reserve, setReserve] = useState('1');
   const [step, setStep] = useState(1);
@@ -63,15 +65,19 @@ export function StepPrismPanel(props: AuthoringProps & { target: PrismTarget }) 
     : slot && (w-l)*Math.sign(p.width-p.length) < minimum ? 'Keep the slot longer than its width and retain its direction.' : '';
   const reviewPmi = target.hasPmi && !exclude;
   const changes = fields.filter(k => read(k) !== Number(original[k]));
-  const key = issue || reviewPmi || !changes.length ? '' : [...changes.map(k => k + ': ' + format(read(k)) + 'mm'),
+  const operation = removing ? (f.boss ? 'RemoveBoss' : 'RemovePocket') : (f.boss ? 'ResizeBoss' : 'ResizePocket');
+  const chooseBore = removing && f.bores > 0 && !bores;
+  const key = reviewPmi || chooseBore ? null
+    : removing ? (bores ? 'bores: ' + bores : '')
+    : issue || !changes.length ? null : [...changes.map(k => k + ': ' + format(read(k)) + 'mm'),
     'clearance: ' + format(clear) + 'mm'].join('\n    ');
-  const result = useStepResize(props, target, f.boss ? 'ResizeBoss' : 'ResizePocket', key, exclude);
-  const error = issue || (reviewPmi && changes.length
-    ? 'Original annotations could be wrong after a resize. Exclude them for this revision, then reapply the requirements.'
-    : '') || result?.error?.replace(/^firmament-imported-holes:\s*(Resize\d+:\s*)?/, '');
+  const result = useStepResize(props, target, operation, key, exclude);
+  const error = (!removing && issue) || (reviewPmi && (removing || changes.length)
+    ? 'Original annotations could be wrong after this edit. Exclude them for this revision, then reapply the requirements.'
+    : '') || result?.error?.replace(/^firmament-imported-holes:\s*((?:Resize|Suppress)\d+:\s*)?/, '');
   const value = read(active);
   useEffect(() => {
-    if (![w,l,r,x,y,size,value,clear].every(Number.isFinite)) { onOffset?.(null); return; }
+    if (removing || ![w,l,r,x,y,size,value,clear].every(Number.isFinite)) { onOffset?.(null); return; }
     const center = active === 'centerX' || active === 'centerY';
     const axis = active === vertical ? 2 : active === 'length' || active === 'centerY' ? 1 : 0;
     const z = f.level + (f.boss ? size : -size);
@@ -91,12 +97,29 @@ export function StepPrismPanel(props: AuthoringProps & { target: PrismTarget }) 
       change: v => setValues(prev => ({ ...prev, [active]: format(v) })),
     });
     return () => onOffset?.(null);
-  }, [active, clear, error, f, l, minimum, onOffset, p.kind, r, size, step, value, vertical, w, x, y]);
+  }, [active, clear, error, f, l, minimum, onOffset, p.kind, r, removing, size, step, value, vertical, w, x, y]);
 
-  return <aside className="authoring-panel offset-panel" aria-label={'Edit ' + name}>
-    <header><h2>Edit {name} · {p.kind === 'RoundedRect' ? 'Rounded rectangle' : p.kind === 'Rect' ? 'Rectangle' : p.kind}</h2>
+  const title = (removing ? 'Remove ' : 'Edit ') + name;
+  const boreLabel = f.bores === 1 ? 'bore' : 'all ' + f.bores + ' bores';
+  return <aside className="authoring-panel offset-panel" aria-label={title}>
+    <header><h2>{title} · {p.kind === 'RoundedRect' ? 'Rounded rectangle' : p.kind === 'Rect' ? 'Rectangle' : p.kind}</h2>
       <button onClick={props.onCancel}>Cancel</button></header>
     <div className="authoring-fields">
+      {removing ? <>
+        <div className="offset-readout">
+          <span>Center · X {original.centerX}, Y {original.centerY} mm</span>
+          <strong>{f.boss ? 'Lower to the surrounding face' : 'Fill flush with the surrounding face'}</strong>
+          <span>{f.boss ? 'Remove' : 'Fill'} {format(f.size)} mm · {circle ? 'Ø' + original.diameter : original.width + ' × ' + original.length} mm</span>
+        </div>
+        {f.bores > 0 && <fieldset className="bore-options">
+          <legend>What happens to the {f.bores === 1 ? 'bore' : 'bores'}?</legend>
+          <label><input type="radio" name="bores" checked={bores === 'Keep'} onChange={() => setBores('Keep')} />
+            <span><strong>Keep {boreLabel}</strong>Preserve position and diameter through the remaining {format(f.level-f.bottom)} mm.</span></label>
+          <label><input type="radio" name="bores" checked={bores === 'Fill'} onChange={() => setBores('Fill')} />
+            <span><strong>Fill {boreLabel}</strong>Close the opening through the full thickness, including the underside.</span></label>
+        </fieldset>}
+        {changes.length > 0 && <p>Removal uses the current part. Go back to resume your pending dimension edits.</p>}
+      </> : <>
       <p className="placement-hint">Select a dimension and drag the gold arrow, or type a value. Hold Shift for finer steps.</p>
       <div className="offset-readout"><span>{labels[active]} · mm</span>
         <strong>{original[active]} → {Number.isFinite(value) ? format(value) : '—'}</strong>
@@ -109,6 +132,7 @@ export function StepPrismPanel(props: AuthoringProps & { target: PrismTarget }) 
       <label>Drag step<select value={step} onChange={e => setStep(Number(e.target.value))}>
         {[5,1,.5,.1,.01].map(s => <option key={s} value={s}>{s} mm</option>)}</select></label>
       <label>Keep clear (mm)<input inputMode="decimal" value={reserve} onChange={e => setReserve(e.target.value)} /></label>
+      </>}
       {geometryOnly(node) && <p role="note">This revision excludes source annotations. Review the original STEP before manufacturing.</p>}
       {!geometryOnly(node) && (target.hasPmi || exclude || !!result?.error?.match(/annotations|PMI|geometryOnly/i)) && <label className="imported-geometry-consent">
         <input type="checkbox" checked={exclude} onChange={e => setExclude(e.target.checked)} />
@@ -116,11 +140,15 @@ export function StepPrismPanel(props: AuthoringProps & { target: PrismTarget }) 
       </label>}
     </div>
     <footer className="authoring-footer">
-      <p role={error ? 'alert' : 'status'}>{error || (!key ? 'Change a dimension to preview.' :
+      <p role={error ? 'alert' : 'status'}>{error || (chooseBore ? 'Choose how to handle the bore to preview removal.' :
+        key === null ? 'Change a dimension to preview.' :
         result?.edit ? 'Preview ready · STEP rechecked' : 'Checking the revised solid…')}</p>
       {result?.warnings?.map((warning,i) => <p key={i}>{warning}</p>)}
-      <div className="authoring-actions"><button onClick={() => {setValues(original);setReserve('1');}}>Reset</button>
-        <button className="primary" disabled={!result?.edit} onClick={() => result?.edit && props.onApply(result.edit, 'Edit ' + name)}>Apply</button>
+      <div className="authoring-actions">
+        {removing ? <button onClick={() => { setRemoving(false); setBores(undefined); }}>Back to dimensions</button>
+          : <><button onClick={() => setRemoving(true)}>Remove {name}…</button>
+            <button onClick={() => {setValues(original);setReserve('1');}}>Reset</button></>}
+        <button className="primary" disabled={!result?.edit} onClick={() => result?.edit && props.onApply(result.edit, title)}>Apply</button>
       </div>
     </footer>
   </aside>;
