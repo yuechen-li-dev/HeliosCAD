@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { LanguageEdit, ModelSession, OutlineNode, StepOffsetGuide } from '@aetheris/cad';
+import type { AuthoringProps } from './AuthoringPanel';
+import { importedFinishPrerequisites } from './importedEdgeFinish';
+import { type OffsetControl, rounded, snapSize } from '../viewport/offsetControl';
+import './stepOffset.css';
+
+export interface OffsetTarget {
+  node: OutlineNode; assetPath: string; entity: number; guide: StepOffsetGuide; rim: OffsetControl['rim'];
+}
+
+const mm = (n: number) => rounded(n) + ' mm';
+const signed = (n: number) => (n > 0 ? '+' : '') + mm(n);
+
+export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }) {
+  const { pending, target, documents, sourceName, source, root, runtime, onPreview, onOffset } = props;
+  const { guide: g, entity, node, assetPath, rim } = target;
+  const [relative, setRelative] = useState(false);
+  const [input, setInput] = useState(String(rounded(g.size)));
+  const [step, setStep] = useState(1);
+  const [reserve, setReserve] = useState(String(rounded(Math.max(g.clearance, Math.min(1, g.size - g.minimumSize + g.clearance)))));
+  const [preview, setPreview] = useState<{ key: string; edit?: LanguageEdit; error?: string; warnings?: string[] }>();
+  const axis = 'XYZ'[g.axis], direction = (g.sign > 0 ? '+' : '−') + axis;
+  const dimension = ['Width', 'Depth', 'Height'][g.axis];
+  const size = input.trim() ? Number(input) + (relative ? g.size : 0) : NaN;
+  const distance = size - g.size;
+  const gap = size - g.minimumSize + g.clearance;
+  const minimum = Math.ceil((g.minimumSize + Math.max(0, (Number(reserve) || 0) - g.clearance)) * 1e6 - 1e-7) / 1e6;
+  const change = useCallback((value: number) => setInput(String(rounded(value - (relative ? g.size : 0)))), [relative, g.size]);
+  const issue = !Number.isFinite(size) ? 'Enter a size in millimetres.'
+    : !Number.isFinite(Number(reserve)) || Number(reserve) < g.clearance ? 'Keep at least ' + mm(g.clearance) + ' of clearance.'
+    : size < minimum - 1e-9 ? 'Use ' + mm(minimum) + ' or more to clear ' + g.limit + '. Move the feature first if you need more travel.'
+    : '';
+  const valid = !issue && Math.abs(distance) > 1e-6;
+  const key = valid ? (relative ? 'offset: ' : 'size: ') + rounded(Number(input)) + 'mm\n    clearance: ' + rounded(Number(reserve)) + 'mm' : '';
+  const result = key && preview?.key === key ? preview : undefined;
+  const current = Number.isFinite(size) ? size : g.size;
+  useEffect(() => {
+    const control: OffsetControl = { guide: g, rim, size: current, step, minimum, change, invalid: !!issue };
+    onOffset?.(control);
+    return () => onOffset?.(null);
+  }, [onOffset, g, rim, current, step, minimum, change, issue]);
+
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    let model: ModelSession | null = null;
+    const timer = setTimeout(async () => {
+      try {
+        const pin = await importedFinishPrerequisites(node, { assetPath }, sourceName, documents);
+        let n = 1;
+        while (source.includes('Resize' + n)) n++;
+        const edit = await runtime.edit(source, [
+          ...pin.filter(op => op.kind === 'setField' && op.field === 'textSha256'),
+          { kind: 'insertDeclaration', parent: node.parentId, source: `Modify ${node.name} {
+  OffsetFace Resize${n} {
+    on: ${node.name}.Face("#${entity}")
+    ${key}
+  }
+}` },
+        ], sourceName, String(pending.revision));
+        if (!alive) return;
+        const project = { ...documents, [sourceName]: edit.text };
+        const built = await runtime.preview(project[root], root, pending.revision, project);
+        const failure = built.diagnostics.find(d => d.severity === 'error');
+        if (!alive || !built.model || failure) {
+          await built.model?.dispose();
+          if (alive) setPreview({ key, error: failure?.message ?? 'This edit could not be verified. Try a smaller move.' });
+          return;
+        }
+        model = built.model;
+        onPreview(model);
+        setPreview({ key, edit, warnings: built.diagnostics.filter(d => d.severity === 'warning').map(d => d.message) });
+      } catch (e) { if (alive) setPreview({ key, error: e instanceof Error ? e.message : String(e) }); }
+    }, 260);
+    return () => { clearTimeout(timer); alive = false; setPreview(undefined); if (model) { onPreview(null); void model.dispose(); } };
+  }, [key, node, assetPath, sourceName, documents, runtime, source, entity, root, pending.revision, onPreview]);
+
+  return <aside className="authoring-panel offset-panel" aria-label="Move face">
+    <header><h2>Move face · {direction}</h2><button onClick={props.onCancel}>Cancel</button></header>
+    <div className="authoring-fields">
+      <p className="placement-hint">Drag the gold arrow to grow or shrink. Hold Shift for finer steps. The opposite face stays fixed.</p>
+      <div className="offset-readout"><span>{dimension} · {axis}</span>
+        <strong>{rounded(g.size)} → {Number.isFinite(size) ? mm(size) : '—'}</strong>
+        <span>{Number.isFinite(size) ? signed(distance) : '—'} along {direction}</span>
+      </div>
+      <div className="offset-modes">{['Finished size', 'Offset'].map((label, i) =>
+        <button key={label} aria-pressed={relative === !!i} onClick={() => {
+          setRelative(!!i); setInput(String(rounded(current - (i ? g.size : 0))));
+        }}>{label}</button>)}</div>
+      <label>{relative ? 'Offset (mm)' : 'Finished size (mm)'}
+        <input autoFocus inputMode="decimal" value={input} onFocus={e => e.target.select()} onChange={e => setInput(e.target.value)}
+          onKeyDown={e => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+            e.preventDefault(); change(snapSize(current + (e.key === 'ArrowUp' ? 1 : -1) * step, step, minimum));
+          }} /></label>
+      <label>Drag step<select value={step} onChange={e => setStep(Number(e.target.value))}>
+        {[5, 1, .5, .1, .01].map(v => <option key={v} value={v}>{mm(v)}</option>)}
+      </select></label>
+      <label>Keep clear (mm)<input inputMode="decimal" value={reserve} onChange={e => setReserve(e.target.value)} /></label>
+      <div className="offset-effects">
+        <strong>Travel limit</strong>
+        <span>Minimum {dimension.toLowerCase()} {mm(minimum)} · limited by {g.limit}</span>
+        {Number.isFinite(gap) && <span>{gap >= 0 ? mm(gap) + ' clear' : mm(-gap) + ' past the limit'}</span>}
+        <strong>{g.through + g.blind ? 'Features on this face' : 'Other features stay fixed'}</strong>
+        {g.through > 0 && <span>Through holes ({g.through}) stay through.</span>}
+        {g.recesses > 0 && <span>Recesses ({g.recesses}) keep their diameter and depth.</span>}
+        {g.blind > 0 && <span>Blind holes ({g.blind}) keep their depth from this face.</span>}
+        {g.through + g.blind > 0 && <span>Hole centers stay fixed across the face.</span>}
+      </div>
+    </div>
+    <footer className="authoring-footer">
+      {result?.warnings?.map((warning, i) => <p key={i}>{warning}</p>)}
+      <p role={issue || result?.error ? 'alert' : 'status'}>{issue || result?.error ||
+        (!key ? 'Choose a different size to preview.' : result?.edit ? 'Preview ready · STEP rechecked' : 'Checking the revised solid…')}</p>
+      <div className="authoring-actions"><button onClick={() => change(g.size)}>Reset</button>
+        <button className="primary" disabled={!result?.edit} onClick={() => result?.edit && props.onApply(result.edit, 'Move face ' + direction)}>Apply</button>
+      </div>
+    </footer>
+  </aside>;
+}

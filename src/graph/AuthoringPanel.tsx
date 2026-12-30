@@ -12,9 +12,12 @@ import { geometryOnly, importedFinishPrerequisites, type ImportedFinishTarget } 
 import { edgePreviewAdvice, pickedRimFace, importedFinishAdvice } from './edgePreviewAdvice';
 import { holeFieldLabel, holePlacementProblem, holePreviewAdvice, isHoleTool, sideDrillLimit } from './holeAuthoring';
 
+import { StepOffsetPanel, type OffsetTarget } from './StepOffsetPanel';
+import type { OffsetControl } from '../viewport/offsetControl';
 import { StepHolePanel, type StepHoleTarget } from './StepHolePanel';
 
 export type AuthoringAction = { kind: 'base' | 'patternEditor' | 'pattern' | 'extrude' | 'pocket' | 'placement' | 'mate'; item?: never; baseId?: string }
+  | { kind: 'offset'; item?: never; target: OffsetTarget }
   | { kind: 'feature'; item: PaletteItem; stepHole?: StepHoleTarget; edge?: SelectionDescription; importedFinish?: ImportedFinishTarget;
       /** A finish whose target is a named Firmament Selection (`leftBore.Entry`): the panel sizes it and nothing else. */
       selection?: { readonly name: string; readonly reference: string } };
@@ -28,6 +31,7 @@ interface Props {
   onPreview(model: ModelSession | null): void; onApply(edit: LanguageEdit, label: string): void;
   onInspect?(node: string): void;
   placementRef?: React.MutableRefObject<PlacementActions | null>;
+  onOffset?(control: OffsetControl | null): void;
   onPlacementGuide?(guide: PlacementGuide | null): void;
   /** For a single-edge finish: the sizes the runtime's trial builds found, once known. */
   edgeRange?: { readonly edge: string; readonly range: EdgeFinishRange | null; readonly error?: string } | null;
@@ -48,7 +52,7 @@ export function edgeSizeProblem(size: number, range: EdgeFinishRange | null | un
   return null;
 }
 
-const titles = { base: 'Choose base shape', feature: 'Place feature', pattern: 'Grid a seed hole', patternEditor: 'Edit Patterns', extrude: 'Extrude a profile', pocket: 'Create pocket', placement: 'Place component', mate: 'Add mate' };
+const titles = { offset: 'Move face', base: 'Choose base shape', feature: 'Place feature', pattern: 'Grid a seed hole', patternEditor: 'Edit Patterns', extrude: 'Extrude a profile', pocket: 'Create pocket', placement: 'Place component', mate: 'Add mate' };
 
 /** A pending transaction. Only Preview compiles; only Apply changes the source.
  * The compiler owns every structural operation and geometry admission. */
@@ -56,6 +60,7 @@ export type AuthoringProps = Props;
 
 export function AuthoringPanel(props: Props) {
   const action = props.pending.action;
+  if (action.kind === 'offset') return <StepOffsetPanel {...props} target={action.target} />;
   if (action.kind === 'feature' && action.stepHole) return <StepHolePanel {...props} target={action.stepHole} />;
   return <StandardAuthoringPanel {...props} />;
 }
@@ -275,6 +280,7 @@ function StandardAuthoringPanel(props: Props) {
   };
   const operations = (): readonly LanguageEditOperation[] => {
     switch (pending.action.kind) {
+      case 'offset': throw new Error('Use the face dimension editor.');
       case 'base': {
         const item = bases.find(i => i.id === base); if (!item) throw new Error('Choose a base shape.');
         if (body) {

@@ -53,7 +53,26 @@ def main():
     plate = pair.cut(bore(-19, 5))
     check(plates / "Plate-A.step", plate)
     back = App.Vector(-18, -10, -2)
+    def raised(height, blind=None, x_center=-18, plain_x=-19):
+        top = height - 2
+        block = Part.makeBox(68, 40, height, App.Vector(-34, -20, -2))
+        for x, y in [(plain_x, 5), (0, -5), (20, 5)]:
+            block = block.cut(Part.makeCylinder(3, height, App.Vector(x, y, top), down))
+        block = block.cut(Part.makeCylinder(5, 3, App.Vector(0, -5, top), down))
+        block = block.cut(Part.makeCone(6, 3, 3, App.Vector(20, 5, top), down))
+        if blind:
+            block = block.cut(Part.makeCylinder(3, blind, App.Vector(x_center, -10, top), down))
+        return block
+
     expected = {
+        "thick": raised(13.25),
+        "undo-face": plate,
+        "cancel-face": plate,
+        "refined-position": raised(13, plain_x=-15),
+        "narrow": plate.cut(Part.makeBox(10, 50, 20, App.Vector(29, -25, -5))),
+        "raised-blind": raised(13, 6),
+        "deeper-blind": raised(13, 7),
+        "relocated-blind": raised(13, 7, -16),
         "ui-move": read(plates / "Plate-B.step"),
         "ui-refill": pair,
         "ui-drill": pair.cut(bore(-19, 5, 8)).cut(bore(-18, -10)),

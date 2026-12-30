@@ -2,6 +2,8 @@ import { measurementLines, pmiLines, pmiMeshes, pmiBodyMaterial, type Measuremen
 import './selectionActions.css';
 import { ViewportHighlights } from './viewportHighlights';
 import { pickPixel } from './pickPixel';
+import { OffsetHandle } from './OffsetHandle';
+import type { OffsetControl } from './offsetControl';
 import { PmiMarkers, type Project } from './PmiMarkers';
 import { drawingLabels, PmiDrawingDrag } from './PmiDrawingDrag';
 import { placeDrawingLabels, type Point3, type ViewRay } from './pmiDrawingLayout';
@@ -46,6 +48,7 @@ const LegacyViewport = lazy(() =>
 );
 
 interface Props extends FeaturePlacementProps {
+  offsetControl?: OffsetControl | null;
   pmiView?: string;
   pmiDocument?: number;
   /** Witness lines of the current selection's measurement. */
@@ -211,7 +214,8 @@ export function Viewport(props: Props) {
         measurement={modelView ? null : props.measurement} selectionActions={modelView ? null : props.selectionActions}
         pmiStyle={pmiStyle} pmiAnnotations={drawing} projectRef={projectRef} rayRef={rayRef} captureRef={rendererCapture} />
       {enabled && <div ref={controls} className="model-view-controls" data-view={modelView?.mode} />}
-      {markers && <PmiMarkers annotations={annotations} projectRef={projectRef} composeRef={composeRef} legendRef={legendRef} />}
+      {props.offsetControl && <OffsetHandle control={props.offsetControl} projectRef={projectRef} />}
+      {markers && !props.offsetControl && <PmiMarkers annotations={annotations} projectRef={projectRef} composeRef={composeRef} legendRef={legendRef} />}
       {canArrange && <PmiDrawingDrag key={`${props.model?.id}:${props.model?.revision}`} labels={labels} offsets={activeOffsets} projectRef={projectRef} rayRef={rayRef}
         preview={(key, offset) => setDraft({ key, offset })} commit={(key, offset) => {
           setDraft(null);

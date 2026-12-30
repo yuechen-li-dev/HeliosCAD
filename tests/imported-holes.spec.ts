@@ -224,3 +224,108 @@ test('D3 add a blind counterbore on the opposite face and keep its floor', async
   await apply(page);
   await save(page, 'back');
 });
+
+async function moveFace(page: Page, point: number[]) {
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+  await clickWorld(page, point);
+  await page.getByRole('button', { name: 'Move face…', exact: true }).click();
+  return page.locator('.offset-panel');
+}
+
+test('D4 resize Plate A from the top by dragging and entering the finished size', async ({ page }) => {
+  const panel = await moveFace(page, [-12, -12, 9]);
+  await expect(panel.getByLabel('Finished size (mm)')).toHaveValue('11');
+  await expect(panel).toContainText('Recesses (2)');
+  const button = page.getByRole('button', { name: 'Drag face to resize' });
+  await button.hover();
+  const rect = (await button.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2 - 23, { steps: 5 });
+  await page.mouse.up();
+  await expect(panel.getByLabel('Finished size (mm)')).toHaveValue('14');
+  await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await page.screenshot({ path: test.info().outputPath('drag.png') });
+  await panel.getByLabel('Finished size (mm)').fill('3');
+  await expect(panel.getByRole('alert')).toContainText('clear');
+  await expect(panel.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  await panel.getByLabel('Finished size (mm)').fill('13.25');
+  await apply(page);
+  await save(page, 'thick');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator('.status-ready')).toContainText('Ready');
+  await save(page, 'undo-face');
+});
+
+test('D4 stop before a side breaks into a hole and offset inwards', async ({ page }) => {
+  await page.getByRole('button', { name: 'Right', exact: true }).click();
+  const panel = await moveFace(page, [34, 0, 3]);
+  await expect(panel).toContainText('Minimum width 61 mm');
+  await panel.getByRole('button', { name: 'Offset', exact: true }).click();
+  await panel.getByLabel('Offset (mm)').fill('-8');
+  await expect(panel.getByRole('alert')).toContainText('61 mm');
+  await panel.getByLabel('Offset (mm)').fill('-5');
+  await panel.getByLabel('Keep clear (mm)').fill('4');
+  await expect(panel.getByRole('alert')).toContainText('64 mm');
+  await panel.getByLabel('Keep clear (mm)').fill('2');
+  await apply(page);
+  await save(page, 'narrow');
+});
+
+test('D4 drag in isometric view, clamp at the reserved wall, cancel', async ({ page }) => {
+  const panel = await moveFace(page, [-12, -12, 9]);
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  const handle = page.getByRole('button', { name: 'Drag face to resize' });
+  await expect(handle).toHaveAttribute('title', /along the arrow/);
+  await handle.hover();
+  const [x, y, angle] = await handle.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2, parseFloat(el.style.getPropertyValue('--angle'))];
+  });
+  await page.mouse.down();
+  const drag = (d: number) => page.mouse.move(x + d * Math.cos(angle), y + d * Math.sin(angle), { steps: 5 });
+  await drag(34);
+  await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  expect(Number(await panel.getByLabel('Finished size (mm)').inputValue())).toBeGreaterThan(11);
+  await page.screenshot({ path: test.info().outputPath('iso.png') });
+  await drag(-200);
+  await page.mouse.up();
+  await expect(panel.getByLabel('Finished size (mm)')).toHaveValue('4');
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(handle).toHaveCount(0);
+  await save(page, 'cancel-face');
+});
+
+test('D4 raise the face with a new blind hole and revise its depth again', async ({ page }) => {
+  await page.getByRole('button', { name: 'Blind hole…', exact: true }).click();
+  await clickWorld(page, [-18, -10, 9]);
+  await page.getByLabel('Center X (mm)').fill('-18');
+  await page.getByLabel('Center Y (mm)').fill('-10');
+  await page.getByLabel('Blind depth (mm)').fill('6');
+  await apply(page);
+  const panel = await moveFace(page, [-10, -12, 9]);
+  await expect(panel).toContainText('Blind holes (1)');
+  await panel.getByLabel('Finished size (mm)').fill('13');
+  await apply(page);
+  await save(page, 'raised-blind');
+  await page.getByRole('button', { name: /Edit blind hole Ø6/ }).click();
+  await page.getByLabel('Blind depth (mm)').fill('7');
+  await apply(page);
+  await save(page, 'deeper-blind');
+  await page.getByRole('button', { name: /Edit blind hole Ø6/ }).click();
+  await page.getByLabel('Center X (mm)').fill('-16');
+  await apply(page);
+  await save(page, 'relocated-blind');
+});
+
+test('D4 resize after moving a through hole, then refine its position', async ({ page }) => {
+  await page.getByRole('button', { name: /Edit Ø6 · X -19/ }).click();
+  await page.getByLabel('Center X (mm)').fill('-11');
+  await apply(page);
+  const panel = await moveFace(page, [-10, -12, 9]);
+  await panel.getByLabel('Finished size (mm)').fill('13');
+  await apply(page);
+  await page.getByRole('button', { name: /Edit Ø6 · X -11/ }).click();
+  await page.getByLabel('Center X (mm)').fill('-15');
+  await apply(page);
+  await save(page, 'refined-position');
+});

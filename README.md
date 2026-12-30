@@ -131,6 +131,20 @@ an isolated round opening and parallel flat faces perpendicular to X, Y or Z.
 Export **STEP AP242** for the revised solid or **Save workspace** to keep
 the source and editable changes.
 
+## Resize an imported plate
+
+On Plate A, select the flat top face and choose **Move face**. Switch to
+**Iso** to watch the change. Drag the gold arrow to snap the overall height
+to whole millimetres, hold Shift for finer steps, or type **13.25** into
+**Finished size**. The bottom stays put. The through holes grow longer
+and the counterbore and countersink keep their original depths.
+
+To take material off the right side, pick that face, switch to **Offset**
+and enter **-5**. At the default 1 mm clearance the handle stops at 61 mm
+overall width, before the side reaches the countersink. **Keep clear** sets
+a geometric margin for this edit. Check your process and material before
+choosing a wall thickness. **Apply** records the checked edit in Firmament.
+
 ## Try a two-setup machining review
 
 Open [Plate A](fixtures/cam/Plate-A.step) with **Import STEP**, then choose

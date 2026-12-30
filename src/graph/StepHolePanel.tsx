@@ -37,9 +37,13 @@ function operations(target: StepHoleTarget, name: string, face: string, center: 
 }`);
   if (!hole) return [drill];
   const { axis, depth, sign = 1 } = hole;
-  function bounds(at: readonly number[], size: number) {
-    const corner = (side: number) => point(at.map((v,i) => i === axis
-      ? v - (side === -sign ? sign * depth : 0) : v + side * (size / 2 + margin)));
+  function bounds(at: readonly number[], size: number, axial?: string[]) {
+    const corner = (side: number) => {
+      const coords = at.map((v, i) => i === axis
+        ? axial?.[side < 0 ? 0 : 1] ?? numeric(v - (side === -sign ? sign * depth : 0)) + 'mm'
+        : numeric(v + side * (size / 2 + margin)) + 'mm');
+      return 'Point3(' + coords.join(', ') + ')';
+    };
     return `{ min: ${corner(-1)}; max: ${corner(1)} }`;
   }
   const before = bounds(hole.center, hole.profile?.mouthDiameter ?? hole.diameter);
@@ -63,10 +67,25 @@ function operations(target: StepHoleTarget, name: string, face: string, center: 
       return [{ kind: 'removeDeclaration', node: parent.kind === 'Modify' && parent.children.length === 1 ? parent.id : feature.id }];
     }
     const set = (field: string, value: string): LanguageEditOperation => ({ kind: 'setField', node: feature.id, field, value });
+    // An earlier drill executes on the original plane, even if an OffsetFace
+    // subsequently moved it. Only edit in-plane coordinates on that statement.
+    const oldPoint = feature.fields.find(f => f.name.toLowerCase() === 'center')?.text;
+    const coords = oldPoint && /^Point3\(([^()]*)\)$/i.exec(oldPoint)?.[1].split(',');
+    if (center.every((v, i) => i === axis || numeric(v) === numeric(hole.center[i]))) {
+      delete fields.center;
+    } else if (coords && coords.length === 3) {
+      fields.center = `Point3(${center.map((v, i) => i === axis ? coords[i].trim() : numeric(v) + 'mm').join(', ')})`;
+    }
     const changes: LanguageEditOperation[] = Object.entries(fields).filter(([key]) => key !== 'on').map(([k,v]) => set(k,v));
     if (!blindDepth && feature.fields.some(f => f.name.toLowerCase() === 'termination'))
       changes.push({ kind: 'removeField', node: feature.id, field: 'termination' });
-    if (sourceBox) changes.push(set('within', '[' + sourceBox + ', ' + bounds(center, diameter) + ']'));
+    if (sourceBox) {
+      // A replacement must also retain the pre-resize axial limits of its two patches.
+      const axial = [...sourceBox.matchAll(/Point3\(([^()]*)\)/gi)].map(m => m[1].split(',')[axis]?.trim());
+      if (axial.length !== 2 || !axial.every(Boolean)) throw new Error('Edit the custom bounds for this replacement in Source.');
+      const destination = bounds(center, diameter, axial);
+      changes.push(set('within', '[' + sourceBox + ', ' + destination + ']'));
+    }
     return changes;
   }
   if (hole.profile) {
