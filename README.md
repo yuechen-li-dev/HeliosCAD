@@ -74,6 +74,24 @@ Set `HELIOS_CONNECTORS` to `fusion`, `solidworks`, or an empty string before
 packaging to limit the adapters to a supported subset or omit the worker.
 Linux and hosted builds use STEP directly.
 
+## Inspect a large STEP assembly
+
+Choose **Import STEP**. Assemblies from 8 to 64 MiB open in a read-only
+WebGPU viewer. Blue lines connect edge endpoints while parts load. Curves
+can look straight and closed edges can be absent at this stage. Click a
+line or select a part in the list to prioritize it. On multicore machines
+Helios can load it while other parts are still being built. Repeated parts
+share one mesh. **Pause** lets active parts finish. **Close** cancels them.
+
+Use **Isolate part** to see all copies of a component. **Measure** estimates
+the distance between two points on shaded triangles. Check **Gaps** for
+incomplete solids and read the file warnings for omitted surface models.
+This view does not verify tolerances, fits or collisions.
+
+**Close** returns to your existing design. **Import for editing** separately
+builds an editable project. Its generated files can exceed the workspace
+limit even if the original STEP fits.
+
 ## Add dimensions to a STEP part
 
 Use **Import STEP** with a supported single-part file. In **Label**, click a

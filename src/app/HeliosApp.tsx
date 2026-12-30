@@ -1,3 +1,4 @@
+import { useStepReview } from './useStepReview';
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { DesignReference } from './DesignReference';
 import type { ConstructProjection, Diagnostic, EdgeFinishKind, EdgeFinishRange, EditableProperty, FieldProjection, LanguageOutline, ModelSession, LanguageEditOperation, LanguageField, MotionPose, OutlineField, OutlineNode, PaletteItem, SelectionDescription, SemanticSchema, UnitValue } from '@aetheris/cad';
@@ -175,6 +176,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const fileInput = useRef<HTMLInputElement>(null);
   const exchange = useExchange();
   const addInput = useRef<HTMLInputElement>(null);
+  const stepReview = useStepReview();
   const stepImport = useRef<AbortController | null>(null);
   const [importingStep, setImportingStep] = useState(false);
   useEffect(() => () => stepImport.current?.abort(), []);
@@ -1501,7 +1503,10 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
             importController = new AbortController();
             stepImport.current = importController;
             setImportingStep(true);
-            const assembly = await prepareStepImport(file, importController.signal);
+            const action = await stepReview.review(file);
+            importController.signal.throwIfAborted();
+            if (action === 'close') return;
+            const assembly = action === 'single' ? null : await prepareStepImport(file, importController.signal);
             if (assembly) next = assembly;
             else {
               const text = await file.text();
@@ -1689,6 +1694,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
     </main>
     <WorkspaceStatus busy={importingStep ? 'Reading STEP solids' : busy ?? (workerFailed ? 'Worker failed' : null)} elapsed={elapsedSeconds} runtimeName={runtimeName} model={model} sourceRevision={sourceRevision} displayRevision={displayRevision} diagnostics={shownDiagnostics} timing={lastTiming} theme={theme} viewMode={viewMode} onRestart={() => { void buildClient.restart().then(() => submitBuild(source, sourceName)).catch(error => setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER-RESTART')])); }} />
     {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
+    {stepReview.dialog}
     {drawing && <DxfImport file={drawing} read={readDxf} onClose={() => setDrawing(null)} onOpen={(next, findings) => void openDrawing(next, findings)} />}
     <dialog className={linkedJob?'cam-help':'cam-help cam-plan'} ref={camHelp} aria-labelledby="cam-help-title"
       onClose={()=>setShowSetup(false)} onKeyDown={e=>e.stopPropagation()}>

@@ -1,3 +1,4 @@
+import { useStepReview } from '../app/useStepReview';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { checkImportSize, importedProject, isStep, readDesign, stepTextSha256 } from '../app/localProject';
 import { Checkpoints, type Checkpoint } from '../version-control/checkpoints';
@@ -29,6 +30,7 @@ export function ShowcaseApp() {
   const [chooseBase, setChooseBase] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const exchange = useExchange();
+  const stepReview = useStepReview();
   const [drafts, setDrafts] = useState<Checkpoint[]>([]);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -49,7 +51,9 @@ export function ShowcaseApp() {
       if (files.length===1 && isStep(files[0].name)) {
         const {prepareStepImport}=await import('../sdk/CadRuntime');
         const file=files[0];
-        const assembly=await prepareStepImport(file,new AbortController().signal);
+        const action=await stepReview.review(file);
+        if(action==='close') return;
+        const assembly=action==='single'?null:await prepareStepImport(file,new AbortController().signal);
         if (assembly) design=assembly;
         else {
           const text=await file.text();
@@ -99,6 +103,7 @@ export function ShowcaseApp() {
   if (quoting) return <Suspense fallback={<div className="app-loading">Opening quotes…</div>}><Quotes close={() => setQuoting(false)} /></Suspense>;
   if (fixtures) return <Suspense fallback={<div className="app-loading">Opening CAM…</div>}><ContourWorkspace close={()=>setFixtures(false)}/></Suspense>;
   return <div className="welcome-shell">
+    {stepReview.dialog}
     <header className="welcome-header"><a className="welcome-brand" href={routeHref('/')} aria-label="Aetheris Helios home"><KnotLogo /><span>Aetheris Helios</span></a><nav><a href={routeHref('/learn')}>Learn</a>{!artifactBuild && <><a href={routeHref('/discover')}>Explore</a><a href={routeHref('/projects')}>My projects</a></>}<button className="theme-toggle" aria-label={theme === 'bronze-age' ? 'Use light theme' : 'Use dark theme'} onClick={() => setTheme(theme === 'bronze-age' ? 'apollonia' : 'bronze-age')}>{theme === 'bronze-age' ? 'Light' : 'Dark'}</button>{!artifactBuild && <LocalHostControl />}</nav></header>
     <main className="welcome-main"><section className="welcome-hero" aria-label="Create a model">
       <div className="welcome-lockup"><KnotLogo hero /><h1 className="welcome-wordmark"><span className="welcome-family">Aetheris</span> Helios</h1></div>

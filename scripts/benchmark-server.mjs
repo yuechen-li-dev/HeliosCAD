@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { createServer } from 'node:http';
 
 // Serve only the installed SDK, Telos and Three on loopback for the browser benchmarks.
-export async function serveSdk(runtimeDir) {
+export async function serveSdk(runtimeDir, packetFile) {
   const root = resolve('node_modules/@aetheris/cad/dist');
   readFileSync(resolve(root, runtimeDir, '_framework/dotnet.js'));
   const server = createServer((req, res) => {
@@ -13,6 +13,11 @@ export async function serveSdk(runtimeDir) {
       return res.end(
         '<title>CAD benchmark</title><script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>'
       );
+    }
+    if (packetFile && path === '/packet.ndjson') {
+      res.setHeader('Content-Type', 'application/x-ndjson');
+      createReadStream(packetFile).on('error', () => res.destroy()).pipe(res);
+      return;
     }
     if (path === '/favicon.ico') {
       res.writeHead(204);
