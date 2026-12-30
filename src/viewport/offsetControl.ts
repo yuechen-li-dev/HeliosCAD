@@ -1,7 +1,8 @@
 import type { DisplayMeshDefinition, StepOffsetGuide } from '@aetheris/cad';
 
 export interface OffsetControl {
-  guide: StepOffsetGuide; rim: Rim;
+  guide: Pick<StepOffsetGuide, 'axis' | 'sign' | 'size' | 'anchor'>; rim: Rim;
+  maximum?: number; label?: string; ratio?: number;
   size: number; minimum: number; step: number; invalid: boolean;
   change(size: number): void;
 }

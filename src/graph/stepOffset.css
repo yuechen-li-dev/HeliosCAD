@@ -21,3 +21,7 @@
 }
 .offset-guide button:active { cursor: grabbing; }
 .offset-guide button span { transform: rotate(var(--angle)); font-size: 1.4em; line-height: 1; }
+
+.offset-panel .active-dimension { border-left: 3px solid var(--gold); padding-left: 9px; font-weight: 600; }
+.offset-panel .authoring-fields .imported-geometry-consent { grid-template-columns: auto 1fr; align-items: start; line-height: 1.4; }
+.offset-panel .imported-geometry-consent input { width: auto; }

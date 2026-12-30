@@ -145,6 +145,19 @@ overall width, before the side reaches the countersink. **Keep clear** sets
 a geometric margin for this edit. Check your process and material before
 choosing a wall thickness. **Apply** records the checked edit in Firmament.
 
+## Edit a pocket or boss on an imported STEP
+
+Export **Machined block** or **Bearing mount** as STEP, then import that file
+and open **Graph → Faces**. Pick a pocket floor, a boss top or one of its
+walls, or choose the feature by center coordinates in **Selection**.
+Select a dimension and drag the gold arrow, or enter a value in millimetres.
+The preview checks nearby features and the material beneath the pocket.
+
+Try changing the bearing hub to Ø48 and 17 mm high. Its Ø22 bore follows
+the hub. For the annotated bearing mount, explicitly exclude the old STEP
+annotations to create a geometry-only revision. Keep the original for
+review. **Auto** restores annotations hidden while picking faces.
+
 ## Try a two-setup machining review
 
 Open [Plate A](fixtures/cam/Plate-A.step) with **Import STEP**, then choose

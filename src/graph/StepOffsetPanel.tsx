@@ -13,13 +13,12 @@ const mm = (n: number) => rounded(n) + ' mm';
 const signed = (n: number) => (n > 0 ? '+' : '') + mm(n);
 
 export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }) {
-  const { pending, target, documents, sourceName, source, root, runtime, onPreview, onOffset } = props;
-  const { guide: g, entity, node, assetPath, rim } = target;
+  const { target, onOffset } = props;
+  const { guide: g, rim } = target;
   const [relative, setRelative] = useState(false);
   const [input, setInput] = useState(String(rounded(g.size)));
   const [step, setStep] = useState(1);
   const [reserve, setReserve] = useState(String(rounded(Math.max(g.clearance, Math.min(1, g.size - g.minimumSize + g.clearance)))));
-  const [preview, setPreview] = useState<{ key: string; edit?: LanguageEdit; error?: string; warnings?: string[] }>();
   const axis = 'XYZ'[g.axis], direction = (g.sign > 0 ? '+' : '−') + axis;
   const dimension = ['Width', 'Depth', 'Height'][g.axis];
   const size = input.trim() ? Number(input) + (relative ? g.size : 0) : NaN;
@@ -33,48 +32,13 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
     : '';
   const valid = !issue && Math.abs(distance) > 1e-6;
   const key = valid ? (relative ? 'offset: ' : 'size: ') + rounded(Number(input)) + 'mm\n    clearance: ' + rounded(Number(reserve)) + 'mm' : '';
-  const result = key && preview?.key === key ? preview : undefined;
+  const result = useStepResize(props, target, 'OffsetFace', key, false);
   const current = Number.isFinite(size) ? size : g.size;
   useEffect(() => {
     const control: OffsetControl = { guide: g, rim, size: current, step, minimum, change, invalid: !!issue };
     onOffset?.(control);
     return () => onOffset?.(null);
   }, [onOffset, g, rim, current, step, minimum, change, issue]);
-
-  useEffect(() => {
-    if (!key) return;
-    let alive = true;
-    let model: ModelSession | null = null;
-    const timer = setTimeout(async () => {
-      try {
-        const pin = await importedFinishPrerequisites(node, { assetPath }, sourceName, documents);
-        let n = 1;
-        while (source.includes('Resize' + n)) n++;
-        const edit = await runtime.edit(source, [
-          ...pin.filter(op => op.kind === 'setField' && op.field === 'textSha256'),
-          { kind: 'insertDeclaration', parent: node.parentId, source: `Modify ${node.name} {
-  OffsetFace Resize${n} {
-    on: ${node.name}.Face("#${entity}")
-    ${key}
-  }
-}` },
-        ], sourceName, String(pending.revision));
-        if (!alive) return;
-        const project = { ...documents, [sourceName]: edit.text };
-        const built = await runtime.preview(project[root], root, pending.revision, project);
-        const failure = built.diagnostics.find(d => d.severity === 'error');
-        if (!alive || !built.model || failure) {
-          await built.model?.dispose();
-          if (alive) setPreview({ key, error: failure?.message ?? 'This edit could not be verified. Try a smaller move.' });
-          return;
-        }
-        model = built.model;
-        onPreview(model);
-        setPreview({ key, edit, warnings: built.diagnostics.filter(d => d.severity === 'warning').map(d => d.message) });
-      } catch (e) { if (alive) setPreview({ key, error: e instanceof Error ? e.message : String(e) }); }
-    }, 260);
-    return () => { clearTimeout(timer); alive = false; setPreview(undefined); if (model) { onPreview(null); void model.dispose(); } };
-  }, [key, node, assetPath, sourceName, documents, runtime, source, entity, root, pending.revision, onPreview]);
 
   return <aside className="authoring-panel offset-panel" aria-label="Move face">
     <header><h2>Move face · {direction}</h2><button onClick={props.onCancel}>Cancel</button></header>
@@ -118,4 +82,48 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
       </div>
     </footer>
   </aside>;
+}
+
+export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 'node' | 'assetPath' | 'entity'>,
+  operation: 'OffsetFace' | 'ResizePocket' | 'ResizeBoss', key: string, exclude: boolean) {
+  const { pending, documents, sourceName, source, root, runtime, onPreview } = props;
+  const { node, assetPath, entity } = target;
+  const token = JSON.stringify([operation, entity, key, exclude, pending.revision]);
+  const [preview, setPreview] = useState<{ key: string; edit?: LanguageEdit; error?: string; warnings?: string[] }>();
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    let model: ModelSession | null = null;
+    const timer = setTimeout(async () => {
+      try {
+        const pin = await importedFinishPrerequisites(node, { assetPath }, sourceName, documents);
+        let n = 1;
+        while (source.includes('Resize' + n)) n++;
+        const edit = await runtime.edit(source, [
+          ...pin.filter(op => exclude || op.kind === 'setField' && op.field === 'textSha256'),
+          { kind: 'insertDeclaration', parent: node.parentId, source: `Modify ${node.name} {
+  ${operation} Resize${n} {
+    on: ${node.name}.Face("#${entity}")
+    ${key}
+  }
+}` },
+        ], sourceName, String(pending.revision));
+        if (!alive) return;
+        const project = { ...documents, [sourceName]: edit.text };
+        const built = await runtime.preview(project[root], root, pending.revision, project);
+        const failure = built.diagnostics.find(d => d.severity === 'error');
+        if (!alive || !built.model || failure) {
+          await built.model?.dispose();
+          if (alive) setPreview({ key: token, error: failure?.message ?? 'This edit could not be verified. Try a smaller move.' });
+          return;
+        }
+        model = built.model;
+        onPreview(model);
+        setPreview({ key: token, edit, warnings: built.diagnostics.filter(d => d.severity === 'warning').map(d => d.message) });
+      } catch (e) { if (alive) setPreview({ key: token, error: e instanceof Error ? e.message : String(e) }); }
+    }, 260);
+    return () => { clearTimeout(timer); alive = false; setPreview(undefined); if (model) { onPreview(null); void model.dispose(); } };
+  }, [token, key, operation, exclude, node, assetPath, sourceName, documents, runtime, source, entity, root, pending.revision, onPreview]);
+
+  return key && preview?.key === token ? preview : undefined;
 }

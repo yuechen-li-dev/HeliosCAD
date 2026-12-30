@@ -1,0 +1,101 @@
+import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { kernel } from '../src/test/kernel';
+import { apply, clickWorld, save } from './stepEditHelpers';
+
+// Export in a separate session. The browser receives only the neutral file.
+async function loadStep(page: Page, folder: string, sourceName: string) {
+  const cad = await kernel();
+  const source = await readFile('fixtures/showcase/' + folder + '/' + sourceName, 'utf8');
+  const { model, diagnostics } = await cad.compile(source, { sourceName });
+  if (!model) throw new Error(JSON.stringify(diagnostics));
+  const [step] = await model.exportArtifacts(['step']);
+  await model.dispose();
+  await page.goto('/local');
+  await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
+  await page.getByRole('banner').locator('input[type=file]').setInputFiles({
+    name: folder + '.step', mimeType: 'application/step', buffer: Buffer.from(step.bytes),
+  });
+  await page.getByRole('tab', { name: 'Graph', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Edit boss ·/ })).toBeEnabled({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await page.getByRole('button', { name: 'Faces', exact: true }).click();
+}
+
+test('Machined block STEP · edit a picked pocket and relocate its bored pad', async ({page}) => {
+  await loadStep(page, 'machined-block', '03-machined-block.firmament');
+  await clickWorld(page, [10,0,8]);
+  await page.getByRole('button', { name: 'Edit pocket…', exact: true }).click();
+  const panel = page.locator('.offset-panel');
+  await expect(panel.getByLabel('Depth (mm)')).toHaveValue('4');
+  await panel.getByLabel('Depth (mm)').fill('12');
+  await expect(panel.getByRole('alert')).toContainText('floor');
+  await panel.getByLabel('Depth (mm)').fill('6');
+  await panel.getByLabel('Width X (mm)').fill('22');
+  await panel.getByLabel('Length Y (mm)').fill('17');
+  await panel.getByLabel('Corner radius (mm)').fill('9');
+  await expect(panel.getByRole('alert')).toContainText('radius');
+  await panel.getByLabel('Corner radius (mm)').fill('3');
+  await panel.getByLabel('Center X (mm)').fill('8');
+  await panel.getByLabel('Center Y (mm)').fill('1');
+  await apply(page);
+  await page.getByRole('button', { name: /Edit boss ·/ }).click();
+  await panel.getByLabel('Height (mm)').fill('9');
+  await panel.getByLabel('Width X (mm)').fill('16');
+  await panel.getByLabel('Length Y (mm)').fill('18');
+  await panel.getByLabel('Center X (mm)').fill('-18');
+  await panel.getByLabel('Center Y (mm)').fill('-2');
+  await apply(page);
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  await page.screenshot({path:test.info().outputPath('block.png')});
+  await save(page, 'edited-block');
+  await page.getByRole('button', { name: /Edit pocket · X 8/ }).click();
+  await expect(panel.getByLabel('Corner radius (mm)')).toHaveValue('3');
+});
+
+test('Bearing mount STEP · resize hub and pocket, keep other pocket and reject breakouts', async ({page}) => {
+  await loadStep(page, 'bearing-mount', 'showcase-bearing-mount.firmament');
+  await expect(page.getByRole('button', { name: /Edit pocket ·/ })).toHaveCount(2);
+  await clickWorld(page, [16,0,28]);
+  await page.getByRole('button', { name: 'Edit boss…', exact: true }).click();
+  const panel = page.locator('.offset-panel');
+  await expect(panel).toContainText('through bore');
+  await expect(panel.getByLabel('Diameter (mm)')).toHaveValue('44');
+  await panel.getByLabel('Diameter (mm)').fill('48');
+  await expect(panel.getByRole('alert')).toContainText('annotations');
+  await expect(panel.getByRole('button', { name:'Apply' })).toBeDisabled();
+  await panel.getByLabel('Exclude original STEP').check();
+  await panel.getByLabel('Center Y (mm)').fill('2');
+  await panel.getByLabel('Height (mm)').focus();
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  const handle = page.getByRole('button', { name: 'Drag face to resize' });
+  await expect(handle).toHaveAttribute('title', /along the arrow/);
+  await handle.hover();
+  const pos = (await handle.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(pos.x+pos.width/2,pos.y+pos.height/2-18,{ steps: 4 });
+  await page.mouse.up();
+  expect(Number(await panel.getByLabel('Height (mm)').inputValue())).toBeGreaterThan(14);
+  await panel.getByLabel('Height (mm)').fill('17');
+  await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await page.screenshot({path:test.info().outputPath('hub.png')});
+  await apply(page);
+  await page.getByRole('button', { name: /Edit pocket · X -35/ }).click();
+  await panel.getByLabel('Center X (mm)').fill('-20');
+  await expect(panel.getByRole('alert')).toContainText('nearby');
+  await expect(panel.getByRole('button', { name:'Apply' })).toBeDisabled();
+  await panel.getByLabel('Center X (mm)').fill('-36');
+  await panel.getByLabel('Depth (mm)').fill('7');
+  await panel.getByLabel('Width X (mm)').fill('17');
+  await panel.getByLabel('Length Y (mm)').fill('38');
+  await panel.getByLabel('Corner radius (mm)').fill('5');
+  await expect(panel.getByRole('button', { name:'Apply' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await expect(page.getByRole('button',{name:'Drag face to resize'})).toContainText('Corner radius 5 mm');
+  await page.screenshot({path:test.info().outputPath('pocket.png')});
+  await apply(page);
+  await save(page, 'edited-mount');
+  await page.getByRole('button', { name:'Undo', exact:true }).click();
+  await expect(page.getByRole('button', { name: /Edit pocket · X -35/ })).toBeEnabled();
+  await save(page, 'mount-undo');
+});

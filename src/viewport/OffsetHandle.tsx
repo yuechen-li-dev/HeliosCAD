@@ -63,7 +63,8 @@ export function OffsetHandle({ control, projectRef }: { control: OffsetControl; 
         const d = drag.current;
         if (!d || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
         const delta = ((e.clientX - d.x) * d.dx + (e.clientY - d.y) * d.dy) / d.scale;
-        change(snapSize(d.start + delta, e.shiftKey ? step / 10 : step, minimum));
+        change(Math.min(control.maximum ?? Infinity,
+          snapSize(d.start + delta * (control.ratio ?? 1), e.shiftKey ? step / 10 : step, minimum)));
       }}
       onLostPointerCapture={() => { drag.current = null; }}
       onPointerCancel={() => { if (drag.current) change(drag.current.start); drag.current = null; }}
@@ -71,9 +72,9 @@ export function OffsetHandle({ control, projectRef }: { control: OffsetControl; 
         if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
         e.preventDefault();
         const tick = e.shiftKey ? step / 10 : step;
-        change(snapSize(size + (e.key === 'ArrowUp' || e.key === 'ArrowRight' ? tick : -tick), tick, minimum));
+        change(Math.min(control.maximum ?? Infinity, snapSize(size + (e.key === 'ArrowUp' || e.key === 'ArrowRight' ? tick : -tick), tick, minimum)));
       }}>
-      <span>➜</span>{rounded(size)} mm
+      <span>➜</span>{control.label && control.label + ' '}{rounded(size)} mm
     </button>
   </div>;
 }
