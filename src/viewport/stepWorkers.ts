@@ -56,6 +56,20 @@ export class StepWorkers {
   private preparing = false;
   private fallbacks = 0;
   private prioritized = 0;
+  private hidden = new Set<string>();
+
+  get deferred() {
+    return this.hidden.size;
+  }
+
+  defer(ids: Set<string>) {
+    if (this.stopped) return;
+    const next = new Set([...this.pending].filter((p) => ids.has(p.id)).map((p) => p.id));
+    if (this.hidden.size === next.size && [...next].every((id) => this.hidden.has(id))) return;
+    this.hidden = next;
+    this.pump();
+    if (this.paused || this.preparing) this.changed();
+  }
 
   constructor(
     private source: Aetheris,
@@ -146,13 +160,24 @@ export class StepWorkers {
       return part;
     }
     if (!home) return;
-    while (this.pending.size) {
-      const from = home.length ? home : this.homes.reduce((a, b) => (a.length >= b.length ? a : b));
-      const part = from.pop();
-      if (!part) return;
-      if (!this.pending.has(part)) continue;
-      if (from !== home) this.steals++;
-      return part;
+    // Sleeping entries retain their position and can wake up on the next view.
+    const take = (queue: PreviewPart[]) => {
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const part = queue[i];
+        if (this.hidden.has(part.id)) continue;
+        queue.splice(i, 1);
+        if (this.pending.has(part)) return part;
+      }
+    };
+    const own = take(home);
+    if (own) return own;
+    for (const other of [...this.homes].sort((a, b) => b.length - a.length)) {
+      if (other === home) continue;
+      const part = take(other);
+      if (part) {
+        this.steals++;
+        return part;
+      }
     }
   }
 
@@ -165,6 +190,7 @@ export class StepWorkers {
       const part = this.claim(lane.home);
       if (!part) continue;
       this.pending.delete(part);
+      this.hidden.delete(part.id);
       lane.busy = part;
       part.state = 'loading';
       void this.execute(lane, part).catch((e) => {

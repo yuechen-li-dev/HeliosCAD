@@ -81,7 +81,9 @@ export default function StepReview({ file, finish }: Props) {
           ? current
             ? 'Finishing active parts'
             : 'Paused'
-          : 'Loading surfaces';
+          : state.deferred && !loading.length && state.deferred === parts.length - completed.length
+            ? 'View loaded'
+            : 'Loading surfaces';
 
   return (
     <dialog
@@ -126,7 +128,16 @@ export default function StepReview({ file, finish }: Props) {
                 {loading.length > 1 ? ' + ' + (loading.length - 1) + ' more' : ''}
               </small>
             )}
-            {state && !state.done && !error && (
+            {!!state?.deferred && !error && (
+              <>
+                <small className="step-deferred">
+                  {state.deferred} parts deferred ·{' '}
+                  {state.isolated ? 'Show all or select another part.' : 'Orbit or select a part to load it.'}
+                </small>
+                <button onClick={() => stream.current?.loadAll()}>Load all parts</button>
+              </>
+            )}
+            {state && !state.done && (!state.deferred || current || state.paused) && !error && (
               <button onClick={() => stream.current?.pause()}>{state.paused ? 'Resume' : 'Pause'}</button>
             )}
           </div>

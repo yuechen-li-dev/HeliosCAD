@@ -1,3 +1,6 @@
+import { Matrix4 } from 'three';
+import type { TelosLine } from '@aetheris/three-telos';
+import { inspectionBounds, visibilityBatch } from './stepVisibility';
 import { expect, it, vi } from 'vitest';
 import { StepStream, type PreviewPart } from './stepStream';
 import { inspectionWorkers, StepWorkers } from './stepWorkers';
@@ -194,4 +197,49 @@ it('releases a speculative worker even if indexing was cancelled first', async (
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('tests all occurrences, keeps uncertain bounds eager and wakes offscreen copies when panning', () => {
+  const line = (id: string, x: number, z = 0.5) =>
+    ({
+      identity: { definitionId: id, occurrenceId: id },
+      id,
+      points: [-0.1, -0.1, 0, 0.1, 0.1, 0],
+      transform: new Matrix4().makeTranslation(x, 0, z).toArray()
+    }) as TelosLine;
+  const bounds = inspectionBounds([
+    line('pin', 0),
+    line('pin', 0.5),
+    line('off', 3),
+    line('near', 0, 0),
+    line('back', 0)
+  ]);
+  const waiting = new Set(['pin', 'off', 'near', 'back', 'unknown']);
+  const batch = visibilityBatch(bounds, waiting, new Matrix4(), 800, 600);
+  expect(batch.rectangles.length).toBe(15);
+  expect(batch.deferred([false, true, false])).toEqual(new Set(['off', 'back']));
+  expect(batch.deferred()).toEqual(new Set(['off']));
+  const moved = visibilityBatch(bounds, waiting, new Matrix4().makeTranslation(-3, 0, 0), 800, 600);
+  expect(moved.deferred([true]).has('off')).toBe(false);
+});
+
+it('skips hidden packets, allows an explicit pick and drains on load all', async () => {
+  const { workers, waiting, source, queue, finish } = pool(3, ['case', 'pin', 'shaft', 'guard']);
+  workers.defer(new Set(['pin', 'shaft', 'guard']));
+  await vi.waitFor(() => expect(waiting.has('case')).toBe(true));
+  waiting.get('case')!();
+  await vi.waitFor(() => expect(finish).toHaveBeenCalledOnce());
+  expect(workers.done).toBe(false);
+  expect(source.stepInspectionPacket).toHaveBeenCalledTimes(1);
+  workers.select(queue[2]);
+  await vi.waitFor(() => expect(waiting.has('shaft')).toBe(true));
+  expect(workers.deferred).toBe(2);
+  waiting.get('shaft')!();
+  workers.defer(new Set());
+  await vi.waitFor(() => expect(waiting.size).toBe(2));
+  waiting.get('guard')!();
+  waiting.get('pin')!();
+  await vi.waitFor(() => expect(workers.done).toBe(true));
+  expect(source.stepInspectionPacket).toHaveBeenCalledTimes(4);
+  expect(source.terminate).toHaveBeenCalledOnce();
 });

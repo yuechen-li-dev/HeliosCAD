@@ -86,3 +86,60 @@ test('large inspection dispatches an independent geometry packet for each defini
   expect(stats.lanes.reduce((n: number, lane: { jobs: number }) => n + lane.jobs, 0)).toBe(10);
   await page.keyboard.press('Escape');
 });
+
+for (const action of ['orbit', 'load all']) {
+  test('opaque depth defers hidden packets until a pick and ' + action, async ({ page }) => {
+    // Keep a single loader to make dispatch reproducible across CI machines.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 2 }));
+    await page.goto('/local');
+    await expect(page.locator('.status-ready')).toContainText('Ready');
+    // Scale the fixture about its own origin and place the small copies behind
+    // the solid left of the central opening, along the initial line of sight.
+    const shell = plate
+      .slice(plate.indexOf('#16 ='), plate.indexOf('#352 ='))
+      .replace(/#(\d+)/g, (_, n) => '#' + (Number(n) + 1000))
+      .replace(
+        /CARTESIAN_POINT\('',\(([^)]+)\)\)/g,
+        (_, coords) =>
+          "CARTESIAN_POINT('',(" +
+          coords
+            .split(',')
+            .map((n: string, i: number) => (Number(n) * 0.075 + [-36, 36, -20][i]).toFixed(6))
+            .join(',') +
+          '))'
+      )
+      .replace(
+        /((?:CIRCLE|CYLINDRICAL_SURFACE|CONICAL_SURFACE)\('',#\d+,)([\d.]+)/g,
+        (_, start, radius) => start + (Number(radius) * 0.075).toFixed(6)
+      );
+    const copies = Array.from(
+      { length: 32 },
+      (_, i) => '#' + (900000 + i) + " = MANIFOLD_SOLID_BREP('Back " + i + "',#1016);"
+    ).join('\n');
+    await page
+      .getByRole('banner')
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({
+        ...file,
+        buffer: Buffer.from(data.replace('#352 =', shell + '\n' + copies + '\n#352 ='))
+      });
+    const dialog = page.getByRole('dialog', { name: 'STEP inspection' });
+    await expect(dialog.getByRole('status').locator('strong')).toHaveText('View loaded', { timeout: 30000 });
+    const hidden = dialog.locator('[data-status=waiting]');
+    const waiting = await hidden.count();
+    expect(waiting).toBeGreaterThan(1);
+    const row = await hidden.first().elementHandle();
+    await row!.click();
+    await page.waitForFunction((el) => el.dataset.status === 'ready', row!);
+    await expect(hidden).toHaveCount(waiting - 1);
+    if (action === 'orbit') {
+      const box = (await dialog.locator('canvas').boundingBox())!;
+      await page.mouse.move(box.x + 100, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 370, box.y + box.height / 2, { steps: 8 });
+      await page.mouse.up();
+    } else await dialog.getByRole('button', { name: 'Load all parts' }).click();
+    await expect(dialog.locator('[data-status=ready]')).toHaveCount(33, { timeout: 30000 });
+  });
+}

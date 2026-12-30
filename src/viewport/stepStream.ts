@@ -1,3 +1,4 @@
+import { inspectionBounds, visibilityBatch } from './stepVisibility';
 import { StepWorkers, inspectionWorkers } from './stepWorkers';
 import {
   Aetheris,
@@ -27,6 +28,7 @@ export type PreviewState = {
   copies: number;
   done: boolean;
   paused: boolean;
+  deferred: number;
 };
 
 function priority(part: PreviewPart) {
@@ -63,6 +65,7 @@ export class StepStream {
     copies: 0,
     isolated: false,
     done: false,
+    deferred: 0,
     paused: false
   };
   private outlines: TelosLine[] = [];
@@ -77,6 +80,14 @@ export class StepStream {
   private framed = false;
   private abort = new AbortController();
   private occurrence?: string;
+  private eager = false;
+  private viewGeneration = 0;
+  private checking = false;
+  private cameraKey = '';
+  private needsVisibility = true;
+  private depthChecks = 0;
+  private maxDeferred = 0;
+  private stopVisibility?: () => void;
   private lookup = new Map<string, PreviewPart>();
 
   constructor(
@@ -165,15 +176,59 @@ export class StepStream {
       queue,
       () => {
         this.state.done = this.workers!.done;
+        this.state.deferred = this.workers!.deferred;
+        this.maxDeferred = Math.max(this.maxDeferred, this.state.deferred);
         this.notify();
       },
       (part, mesh, error) => this.complete(part, mesh, error),
       this.fail
     );
+    if (queue.length >= 8 && host.beforeFrame) {
+      const bounds = inspectionBounds(this.outlines);
+      this.stopVisibility = host.beforeFrame(() => this.scheduleView(host, bounds));
+    }
     this.cad = undefined;
     this.workers.start(this.warm);
     this.warm = undefined;
     return true;
+  }
+
+  private scheduleView(host: TelosHost, bounds: ReturnType<typeof inspectionBounds>) {
+    if (this.eager || this.state.done || this.stopped || this.state.isolated) return;
+    const { viewProjection, width, height } = host.camera;
+    const key = [width, height, ...viewProjection.elements].join(',');
+    if (key !== this.cameraKey) {
+      this.cameraKey = key;
+      this.viewGeneration++;
+      this.needsVisibility = true;
+    }
+    if (!this.needsVisibility || this.checking || !width || !height) return;
+    this.needsVisibility = false;
+    const pending = this.state.parts.filter((p) => p.state === 'waiting');
+    if (!pending.length) return;
+    const batch = visibilityBatch(bounds, new Set(pending.map((p) => p.id)), viewProjection, width, height);
+    if (!this.visibleMeshes.length || !batch.rectangles.length) {
+      this.workers?.defer(batch.deferred());
+      return;
+    }
+    const generation = this.viewGeneration;
+    this.checking = true;
+    void host.queryVisibility(batch.rectangles).then((visible) => {
+      this.checking = false;
+      if (this.stopped || this.eager || this.state.isolated || this.state.done) return;
+      // A later mesh only adds occluders. Camera/visibility changes invalidate the result.
+      if (generation === this.viewGeneration) {
+        if (visible) this.depthChecks++;
+        this.workers?.defer(batch.deferred(visible));
+      }
+      if (this.needsVisibility) host.invalidate();
+    });
+  }
+
+  loadAll() {
+    this.eager = true;
+    this.workers?.defer(new Set());
+    if (this.state.paused) this.pause();
   }
 
   private complete(part: PreviewPart, mesh?: DisplayMeshDefinition, error?: unknown) {
@@ -216,11 +271,13 @@ export class StepStream {
       part.issue = e instanceof Error ? e.message : String(e);
     }
     this.state.done = this.workers!.done;
+    this.state.deferred = this.workers!.deferred;
     // Present the first mesh and requested parts immediately, coalesce background updates.
     if (
       !this.canvas.dataset.firstMesh ||
       this.state.selected === part.id ||
       this.state.done ||
+      (this.state.deferred && !this.state.parts.some((p) => p.state === 'loading')) ||
       this.state.paused
     )
       this.paint();
@@ -253,6 +310,7 @@ export class StepStream {
     const lines = this.outlines.filter(
       (l) => matches(l.identity.definitionId) && !this.lookup.get(l.identity.definitionId!)?.mesh
     );
+    this.needsVisibility = true;
     this.visibleMeshes = scene.meshes;
     this.visibleOutlines = lines;
     host.setScene({
@@ -267,7 +325,12 @@ export class StepStream {
     this.canvas.dataset.unmeshedFaces = String(
       definitions.reduce((n, m) => n + m.ranges.filter((r) => !r.triangleCount).length, 0)
     );
-    if (this.workers) this.canvas.dataset.scheduling = JSON.stringify(this.workers.stats());
+    if (this.workers)
+      this.canvas.dataset.scheduling = JSON.stringify({
+        ...this.workers.stats(),
+        depthChecks: this.depthChecks,
+        maxDeferred: this.maxDeferred
+      });
     this.canvas.dataset.outlines = String(lines.length);
     this.canvas.dataset.instances = String(scene.meshes.length);
     if (!this.canvas.dataset.firstMesh && scene.meshes.length)
@@ -292,10 +355,12 @@ export class StepStream {
     const wasIsolated = this.state.isolated;
     this.occurrence = occurrence;
     this.state.selected = id;
-    if (!id) this.state.isolated = false;
-    this.workers?.select(id ? this.lookup.get(id) : undefined);
     if (wasIsolated) {
       this.state.isolated = !!id && !!(this.lookup.get(id)?.mesh || this.lookup.get(id)?.lines.length);
+      this.limitToSelection();
+    }
+    this.workers?.select(id ? this.lookup.get(id) : undefined);
+    if (wasIsolated) {
       this.paint();
       this.fit();
     } else {
@@ -335,8 +400,18 @@ export class StepStream {
   fit() {
     this.host?.fit();
   }
+  private limitToSelection() {
+    this.viewGeneration++;
+    if (this.eager) return;
+    if (this.state.isolated)
+      this.workers?.defer(
+        new Set(this.state.parts.filter((p) => p.id !== this.state.selected).map((p) => p.id))
+      );
+    else this.needsVisibility = true;
+  }
   isolate() {
     this.state.isolated = !this.state.isolated;
+    this.limitToSelection();
     this.paint();
     this.fit();
   }
@@ -349,6 +424,7 @@ export class StepStream {
     if (this.stopped) return;
     this.stopped = true;
     clearTimeout(this.paintTimer);
+    this.stopVisibility?.();
     this.abort.abort();
     void this.warm?.then((cad) => cad?.terminate());
     this.workers?.dispose();

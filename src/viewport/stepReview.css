@@ -89,6 +89,9 @@ dialog.step-review {
 .step-load > :nth-child(n + 3) {
   grid-column: 1/-1;
 }
+.step-load small.step-deferred {
+  white-space: normal;
+}
 .step-load progress {
   width: 100%;
   accent-color: var(--accent);

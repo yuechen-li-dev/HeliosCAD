@@ -83,6 +83,11 @@ line or select a part in the list to prioritize it. On multicore machines
 Helios can load it while other parts are still being built. Repeated parts
 share one mesh. **Pause** lets active parts finish. **Close** cancels them.
 
+Helios defers parts that appear hidden or outside the view. It checks every
+copy against the shaded surfaces. Orbit, pan or select a part in the list
+to bring it in. The outlines are approximate, so use **Load all parts**
+to process every solid and check for gaps before a complete review.
+
 Use **Isolate part** to see all copies of a component. **Measure** estimates
 the distance between two points on shaded triangles. Check **Gaps** for
 incomplete solids and read the file warnings for omitted surface models.

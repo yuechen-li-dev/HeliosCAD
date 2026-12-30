@@ -117,6 +117,18 @@ try {
         await shot('priority');
       }
     }
+    if (process.env.HELIOS_STEP_LOAD_ALL === '1' && s.stage === 'Loading surfaces') {
+      const load = dialog.getByRole('button', { name: 'Load all parts' });
+      if (await load.isVisible()) {
+        await load.click();
+        console.log(JSON.stringify({ ms, action: 'load all' }));
+      }
+    }
+    if (s.stage === 'View loaded') {
+      console.log(JSON.stringify({ ms, ...s }));
+      await shot('view');
+      await dialog.getByRole('button', { name: 'Load all parts' }).click();
+    }
     if (done) {
       complete = true;
       break;
