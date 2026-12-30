@@ -173,7 +173,14 @@ Export STEP and reopen it to try the reverse edit on the new fillet.
 
 For Firmament, `aetheris imported-features inspect part.step --json` lists
 the recognized groups and supplies `RemoveFinish` and `ReplaceFinish` snippets.
-This covers straight isolated finishes and complete uniform polygon rims.
+For circular rims, match `inspection.circularRims` to `circularRimTemplates`.
+
+In **Graph → Edges**, click the bore opening on an imported **Bearing
+mount** and choose **Chamfer hole entry**. Try 0.75 mm. Pick any arc of
+the outside hub and choose **Fillet circular rim** for a 1.5 mm round.
+**Selection → Circular rims and hole entries** also lists the openings
+by diameter and center. The two ends of a bore are independent. Removing
+an entry chamfer leaves the bore open, even on a 90° countersink.
 
 ## Try a two-setup machining review
 

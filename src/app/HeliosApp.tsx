@@ -93,7 +93,7 @@ type UtilityTab = { kind: 'files' } | { kind: 'inspector' } | { kind: 'examples'
 // Imported files may put every PMI record in one bundle. Leave the user's
 // filter intact while picking a face or dragging a dimension.
 const noEditAnnotations: [] = [];
-const IMPORTED_PART_NOTE = 'Pick a pocket, boss, chamfer or fillet to edit or remove it. Pick a bore wall or seat to edit a hole. Pick a face to finish its outer rim, or an edge to finish that edge. Use the Label tab for datums, sizes, tolerances and notes.';
+const IMPORTED_PART_NOTE = 'Pick a pocket, boss, chamfer or fillet to edit or remove it. Pick a bore wall or seat to edit a hole. Pick a circular edge to finish a hole entry or a whole rim. Pick a straight edge to finish it individually. Use the Label tab for datums, sizes, tolerances and notes.';
 const IMPORTED_FINISH_RUNTIME_NOTE = 'This Aetheris runtime needs an update to finish imported edges or rims. Use the Label tab for datums, sizes, tolerances and notes.';
 
 export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', chooseBase = false, onShowcase, onSave, onPublish, onBack, onSignOut }: { project?: Project; initialWorkspace?: WorkspaceProject; initialArea?: DesignArea; chooseBase?: boolean; onShowcase?: () => void; onSave?: (source: string) => Promise<void>; onPublish?: (payload: { expectedRevisionId: string; title: string; description: string; category: string; tags: string[]; previewPngBase64: string }) => Promise<void>; onBack?: () => void; onSignOut?: () => void } = {}) {
@@ -846,9 +846,12 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const step = outline?.nodes.find(n => n.kind === 'InlineStep');
   const asset = model?.mesh.importedAsset;
   const stepHoles = step && asset?.holes;
-  function editStepFinish(finish: import('@aetheris/cad').StepFinish) {
+  const pickingStepGeometry = (selectionMode === 'face' || selectionMode === 'edge') &&
+    !!(asset?.sections?.length || asset?.finishes?.length || asset?.circularRims?.length);
+  function editStepFinish(finish: import('@aetheris/cad').StepFinish | import('@aetheris/cad').StepCircularRim,
+    initial?: 'Fillet' | 'Chamfer') {
     if (step && asset) beginAuthoring({ kind: 'finishEdit', target: {
-      finish, entity: finish.entity, node: step, assetPath: asset.path,
+      finish, initial, entity: finish.entity, node: step, assetPath: asset.path,
       hasPmi: !!model?.mesh.annotations?.length, tolerance: asset.importTolerance ?? .001,
     } });
   }
@@ -1005,7 +1008,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
       const reason = blocked(gate, ['idle', 'outline']);
       return <div className="node-construction-actions">
         <p className="imported-part-note" role="note">{importedFinishSupported ? IMPORTED_PART_NOTE : IMPORTED_FINISH_RUNTIME_NOTE}
-          {!!(asset?.sections?.length || asset?.finishes?.length) && !!model?.mesh.annotations?.length && selectionMode === 'face' && ' Switch to Auto to show annotations again.'}
+          {pickingStepGeometry && !!model?.mesh.annotations?.length && ' Switch to Auto to show annotations again.'}
         </p>
         {stepHoles && <div className="node-feature-actions">
           <button disabled={!!reason} onClick={() => beginStepHole()}>Add through hole…</button>
@@ -1023,6 +1026,15 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
             Edit {h.profile && (h.profile.family === 'Shaft' ? 'blind hole ' : h.profile.family.toLowerCase() + ' ')}Ø{Number(h.diameter.toFixed(4))} · {h.center.map((v, i) => i === h.axis ? '' : 'XYZ'[i] + ' ' + Number(v.toFixed(4))).filter(Boolean).join(' · ')}…
           </button>)}
         </div>}
+        {!!asset?.circularRims?.length && <details>
+          <summary>Circular rims and hole entries ({asset.circularRims.length})</summary>
+          <div className="node-feature-actions">
+            {asset.circularRims.map(r => <button key={r.entity} disabled={!!reason} onClick={() => editStepFinish(r)}>
+              {r.kind ? 'Edit ' + r.kind.toLowerCase() : 'Finish'} · {r.hole ? 'hole entry' : 'outer circle'} Ø{Number(r.diameter.toFixed(4))}
+              {' · ' + [r.x, r.y, r.z].map((v, i) => 'XYZ'[i] + ' ' + Number(v.toFixed(4))).join(' · ')}…
+            </button>)}
+          </div>
+        </details>}
         {importedFinishSupported && <div className="node-feature-actions">
           <button disabled={!!reason} title={reason ?? undefined} onClick={() => chooseSelectionMode('edge')}>Pick edge…</button>
           <button disabled={!!reason} title={reason ?? undefined} onClick={() => chooseSelectionMode('face')}>Pick face rim…</button>
@@ -1129,6 +1141,9 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
     if (importedOnly && selectedSelection) {
       const label = selectedSelection.topologyKind === 'Edge' ? 'edge' : 'face rim';
       const bore = label !== 'edge' && stepHoles?.find(h => h.faces.some(id => selectedSelection.faceId === 'face:' + id));
+      const ring = asset?.circularRims?.find(r => label === 'edge'
+        ? r.edges.some(id => selectedSelection.faceId === 'edge:' + id)
+        : r.faces.some(id => selectedSelection.faceId === 'face:' + id));
       const finish = label !== 'edge' && asset?.finishes?.find(f => f.faces.some(id => selectedSelection.faceId === 'face:' + id));
       const section = label !== 'edge' && asset?.sections?.find(s =>
         [s.cap, ...s.walls].some(id => selectedSelection.faceId === 'face:' + id));
@@ -1157,11 +1172,18 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
             } })}>Move face…</button>
           : <small>{offset.reason}</small>)}
         {stepHoles && !bore && selectedSelection.support && <button disabled={!!reason} onClick={() => beginStepHole()}>Drill here…</button>}
+        {ring ? <>
+          <small>{ring.hole ? 'Hole entry' : 'Outer circle'} · Ø{Number(ring.diameter.toFixed(4))} mm</small>
+          {ring.kind ? <button disabled={holeBlocked} onClick={() => editStepFinish(ring)}>Edit {ring.kind.toLowerCase()}…</button> :
+            (['Fillet','Chamfer'] as const).map(type => <button key={type} disabled={holeBlocked} onClick={() => editStepFinish(ring, type)}>
+              {type} {ring.hole ? 'hole entry' : 'circular rim'}</button>)}
+        </> : <>
         {importedTarget && <small className="selected-edge-kind">STEP {label} {importedTarget.entity}</small>}
         {(['fillet', 'chamfer'] as const).map(kind => <button key={kind} disabled={!!reason || !palette.some(item => item.id === kind)}
           onClick={() => beginImportedFinish(kind)}>
           {kind === 'fillet' ? 'Fillet selected ' : 'Chamfer selected '}{label}</button>)}
         {reason && <small className="edge-finish-notes">{reason}</small>}
+        </>}
       </div>;
     }
     if (keyedSelection) {
@@ -1701,7 +1723,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
           {selectionActions()}
           {previewModel && <div className="authoring-preview-banner" role="status">Preview · {wireframePreview ? 'gold boundaries · ' : ''}source unchanged · Apply or Cancel</div>}
         </>}
-          pmiAnnotations={editorMode === 'graph' && ((asset?.sections?.length || asset?.finishes?.length) && selectionMode === 'face' || !!offsetControl) ? noEditAnnotations : undefined}
+          pmiAnnotations={editorMode === 'graph' && (pickingStepGeometry || !!offsetControl) ? noEditAnnotations : undefined}
           pmiView={pmiView} pmiDocument={pmiDocument} offsetControl={offsetControl} placingFeature={placingHole} placementGuide={placementGuide} placementActions={placementActions} measurement={previewModel ? null : selectionMeasurement.result}
           pmiOffsets={pmiOffsets} onPmiOffsetsChange={setPmiOffsets} arrangePmi={!previewModel && !pendingAuthoring && !busy && buildStarted === null}
           extraSelections={previewModel ? undefined : extraSelections} candidateFaces={holeCandidates} showConcepts={showConcepts} pose={previewModel ? null : pose} busyMessage={busy === 'Worker failed' ? null : busy} errorMessage={shownDiagnostics.some(item => item.severity === 'error') ? shownDiagnostics.every(item => item.severity !== 'error' || exportFailures.current.has(item)) ? 'Export failed. The model is unchanged; see Problems for the reason.' : (model ? 'Build failed. The last valid model remains visible; see Problems for details.' : 'Build needs attention. See Problems for the compiler diagnostic.') : null} model={wireframePreview ? model : previewModel ?? model} wireframePreview={wireframePreview} selectedEntityId={previewModel ? null : selectedEntityId} selectedTopologyId={previewModel ? null : selectedFaceId} selectedOccurrenceId={previewModel ? null : selectedSelection?.occurrenceId} theme={theme} displayMode={displayMode} viewMode={viewMode} viewCommand={previewModel && !offsetControl && !editingImportedShape && !dimensionsOpen && !wireframePreview ? `fit-preview-${previewModel.id}` : viewCommand} selectionMode={selectionMode} finishHighlight={finishPick && !pendingAuthoring && !previewModel ? finishHighlight(finishPick, finishes.state(finishPick)) : null} onSelect={previewModel || busy === 'Checking label' ? () => {} : select} captureRef={capturePreview}>

@@ -85,10 +85,11 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
 }
 
 export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 'node' | 'assetPath' | 'entity'>,
-  operation: 'OffsetFace' | 'ResizePocket' | 'ResizeBoss' | 'RemovePocket' | 'RemoveBoss' | 'RemoveFinish' | 'ReplaceFinish<Fillet>' | 'ReplaceFinish<Chamfer>', key: string | null, exclude: boolean) {
+  operation: 'OffsetFace' | 'ResizePocket' | 'ResizeBoss' | 'RemovePocket' | 'RemoveBoss' | 'RemoveFinish' | 'ReplaceFinish<Fillet>' | 'ReplaceFinish<Chamfer>' | 'EdgeFinish<Fillet>' | 'EdgeFinish<Chamfer>',
+  key: string | null, exclude: boolean, selector: 'Edge' | 'Face' = 'Face') {
   const { pending, documents, sourceName, source, root, runtime, onPreview } = props;
   const { node, assetPath, entity } = target;
-  const token = JSON.stringify([operation, entity, key, exclude, pending.revision]);
+  const token = JSON.stringify([operation, selector, entity, key, exclude, pending.revision]);
   const [preview, setPreview] = useState<{ key: string; edit?: LanguageEdit; error?: string; warnings?: string[] }>();
   useEffect(() => {
     if (key === null) return;
@@ -98,13 +99,13 @@ export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 
       try {
         const pin = await importedFinishPrerequisites(node, { assetPath }, sourceName, documents);
         let n = 1;
-        const prefix = operation.startsWith('Remove') ? 'Suppress' : operation.startsWith('Replace') ? 'Refinish' : 'Resize';
+        const prefix = operation.startsWith('Remove') ? 'Suppress' : operation.startsWith('Replace') ? 'Refinish' : operation.startsWith('EdgeFinish') ? 'BreakRim' : 'Resize';
         while (source.includes(prefix + n)) n++;
         const edit = await runtime.edit(source, [
           ...pin.filter(op => exclude || op.kind === 'setField' && op.field === 'textSha256'),
           { kind: 'insertDeclaration', parent: node.parentId, source: `Modify ${node.name} {
   ${operation} ${prefix}${n} {
-    on: ${node.name}.Face("#${entity}")${key ? '\n    ' + key : ''}
+    on: ${node.name}.${selector}("#${entity}")${key ? '\n    ' + key : ''}
   }
 }` },
         ], sourceName, String(pending.revision));
@@ -123,7 +124,7 @@ export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 
       } catch (e) { if (alive) setPreview({ key: token, error: e instanceof Error ? e.message : String(e) }); }
     }, 260);
     return () => { clearTimeout(timer); alive = false; setPreview(undefined); if (model) { onPreview(null); void model.dispose(); } };
-  }, [token, key, operation, exclude, node, assetPath, sourceName, documents, runtime, source, entity, root, pending.revision, onPreview]);
+  }, [token, key, operation, selector, exclude, node, assetPath, sourceName, documents, runtime, source, entity, root, pending.revision, onPreview]);
 
   return key !== null && preview?.key === token ? preview : undefined;
 }

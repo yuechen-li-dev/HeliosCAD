@@ -215,3 +215,57 @@ for (const mount of [false, true]) {
     await reopened.close();
   });
 }
+
+for (const mount of [false, true]) {
+  const part = mount ? 'mount' : 'block';
+  test('D5c · pick, round and reimport the ' + part + ' bore', async ({page, context}) => {
+    if (mount) await loadStep(page, 'bearing-mount', 'showcase-bearing-mount.firmament');
+    else await loadStep(page, 'machined-block', '03-machined-block.firmament');
+    const panel = page.locator('.offset-panel');
+    await page.getByRole('button', { name: 'Edges', exact: true }).click();
+    await clickWorld(page, mount ? [0,-11,28] : [-16,-3,18]);
+    await page.getByRole('button', { name: 'Fillet hole entry', exact: true }).click();
+    if (mount) await panel.getByLabel('Exclude original STEP').check();
+    await panel.getByLabel('Radius (mm)').fill('15');
+    await expect(panel.getByRole('alert')).toContainText('straight wall');
+    await expect(panel.getByRole('button',{name:'Apply'})).toBeDisabled();
+    await panel.getByLabel('Radius (mm)').fill('1');
+    await expect(panel.getByRole('button',{name:'Apply'})).toBeEnabled();
+    await page.screenshot({path: test.info().outputPath(part + '-entry-preview.png')});
+    await apply(page);
+    const neutral = await save(page, part + '-entry');
+    const list = page.locator('details').filter({hasText:'Circular rims and hole entries'});
+    await list.locator('summary').click();
+    const entry = mount ? /hole entry Ø22 .*Z 28/ : /hole entry Ø6 .*Z 18/;
+    await list.getByRole('button',{name:entry}).click();
+    await panel.getByRole('button',{name:'Chamfer',exact:true}).click();
+    await panel.getByLabel('Distance (mm)').fill('0.75');
+    await apply(page);
+    await save(page, part + '-entry-bevel');
+    if (mount) {
+      await page.getByRole('button', { name: 'Top', exact: true }).click();
+      await page.getByRole('button', { name: 'Edges', exact: true }).click();
+      await clickWorld(page, [-13.2, -17.6, 28]);
+      await page.getByRole('button', { name: 'Fillet circular rim', exact: true }).click();
+      await panel.getByLabel('Radius (mm)').fill('1.5');
+      await apply(page);
+      await save(page, 'mount-both');
+      await page.getByRole('button', { name: 'Iso', exact: true }).click();
+      await page.screenshot({path: test.info().outputPath('mount-both.png')});
+    }
+
+    const fresh = await context.newPage();
+    await fresh.goto('/local');
+    await expect(fresh.locator('.status-ready')).toContainText('Ready',{timeout:120000});
+    await fresh.getByRole('banner').locator('input[type=file]').setInputFiles({
+      name: 'entry.step', mimeType: 'application/step', buffer: Buffer.from(neutral),
+    });
+    await fresh.getByRole('tab',{name:'Graph',exact:true}).click();
+    await fresh.getByText(/Circular rims and hole entries/).click();
+    await fresh.getByRole('button',{name:entry}).click();
+    await fresh.locator('.offset-panel').getByRole('button',{name:'Remove',exact:true}).click();
+    await apply(fresh);
+    await save(fresh, part + '-entry-restored');
+    await fresh.close();
+  });
+}

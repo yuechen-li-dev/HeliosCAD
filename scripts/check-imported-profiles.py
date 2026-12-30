@@ -83,6 +83,8 @@ def finished(part, action):
     rim = [e for e in stock.Edges if e.BoundBox.ZMin == height]
     if action in ('round', 'smaller'):
         stock = stock.makeFillet(2 if action == 'round' else 1, rim)
+    elif action == 'original':
+        stock = stock.makeChamfer(1, rim)
     elif action == 'bevel':
         stock = stock.makeChamfer(1.5, rim)
     if part == 'block':
@@ -93,6 +95,19 @@ def finished(part, action):
     for x in (-35, 35):
         body = body.cut(pocket(x, 0, 16, 40, 4, 8, 6))
     return body.cut(Part.makeCylinder(11, 28, V(0, 0, 0)))
+
+
+def circular(part, entry=None, outer=None):
+    stock = finished(part, 'original')
+    x, height, radius = (-16, 18, 3) if part == 'block' else (0, 28, 11)
+    for r, edit in [(radius, entry), (22, outer)]:
+        if edit:
+            kind, size = edit
+            edge, = [e for e in stock.Edges if isinstance(e.Curve, Part.Circle)
+                     and abs(e.Curve.Radius - r) < 1e-7
+                     and (e.Curve.Center - V(x, 0, height)).Length < 1e-7]
+            stock = (stock.makeFillet if kind == 'Fillet' else stock.makeChamfer)(size, [edge])
+    return stock
 
 
 def compare(path, ref, *, mitred_fillet=False):
@@ -123,6 +138,29 @@ def external(cli, folder):
         return payload
 
     for part, height in [('block', 12), ('mount', 14)]:
+        # Start with a neutral OCCT solid and use only the published Firmament templates.
+        for kind, target in [('Fillet', 'entry'), ('Chamfer', 'entry'), ('Fillet', 'outer'), ('Chamfer', 'outer')]:
+            if target == 'outer' and part == 'block':
+                continue
+            def reference(edit):
+                return circular(part, edit if target == 'entry' else None, edit if target == 'outer' else None)
+
+            name = f'{part}-{target}-{kind}'
+            reference((kind, 1)).exportStep(str(folder / (name + '.step')))
+            report = run('imported-features', 'inspect', name + '.step')['inspection']
+            ring, = [r for r in report['circularRims'] if r['hole'] == (target == 'entry')
+                     and r['z'] == (18 if part == 'block' else 28)]
+            if ring['kind'] != kind or abs(ring['size']-1) > 1e-7 or ring['edgeSelector']:
+                raise ValueError(ring)
+            t, = [t for t in report['circularRimTemplates'] if t['entity'] == ring['entity']]
+            for action in ('remove', 'chamfer' if kind == 'Fillet' else 'fillet'):
+                stem = name + '-' + action
+                source = (f'Model Revised {{ units: mm InlineStep part {{ path: "{name}.step" '
+                          f'textSha256: "{report["sourceHash"]}" geometryOnly: true }} '
+                          f'Modify part {{ {t[action]} }} }}')
+                (folder / (stem + '.firmament')).write_text(source, encoding='utf-8')
+                run('build', stem + '.firmament', '--output', stem + '.step')
+                compare(folder / (stem + '.step'), reference(None if action == 'remove' else (action.title(), .5)))
         sharp = finished(part, 'sharp')
         rim = [e for e in sharp.Edges if abs(e.BoundBox.ZMin-height) < 1e-7
                and isinstance(e.Curve, Part.Line) and e.Length > 40]
@@ -160,6 +198,15 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
             external(Path(sys.argv[2]).resolve(), Path(tmp))
         sys.exit(0)
+    if '--circular-only' in sys.argv or len(sys.argv) == 2:
+        for part in ('block','mount'):
+            for action, entry in [('entry', ('Fillet', 1)), ('entry-bevel', ('Chamfer', .75)), ('entry-restored', None)]:
+                path, = Path(sys.argv[1]).rglob(part + '-' + action + '.step')
+                compare(path, circular(part, entry))
+        path, = Path(sys.argv[1]).rglob('mount-both.step')
+        compare(path, circular('mount', ('Chamfer', .75), ('Fillet', 1.5)))
+        if '--circular-only' in sys.argv:
+            sys.exit(0)
     if '--removal-only' not in sys.argv:
         for part in ('block', 'mount'):
             for action in ('sharp', 'round', 'smaller', 'unround', 'bevel'):
