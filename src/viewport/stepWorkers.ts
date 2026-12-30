@@ -10,6 +10,7 @@ type Lane = {
   cad: Aetheris;
   home?: PreviewPart[]; // no home = interactive reserve
   busy?: PreviewPart;
+  assisting?: boolean;
   workMs: number;
   jobs: number;
 };
@@ -56,6 +57,9 @@ export class StepWorkers {
   private preparing = false;
   private fallbacks = 0;
   private prioritized = 0;
+  private faceJobs = 0;
+  private faceBytes = 0;
+  private faceFallbacks = 0;
   private hidden = new Set<string>();
 
   get deferred() {
@@ -145,6 +149,9 @@ export class StepWorkers {
       steals: this.steals,
       prioritized: this.prioritized,
       fallbacks: this.fallbacks,
+      faceJobs: this.faceJobs,
+      faceBytes: this.faceBytes,
+      faceFallbacks: this.faceFallbacks,
       lanes: [...this.lanes].map((l) => ({
         jobs: l.jobs,
         workMs: Math.round(l.workMs),
@@ -186,7 +193,7 @@ export class StepWorkers {
     // amount of work in front of an interactive request at the source.
     if (this.stopped || this.paused || this.preparing) return;
     for (const lane of this.lanes) {
-      if (lane.busy || !this.pending.size) continue;
+      if (lane.busy || lane.assisting || !this.pending.size) continue;
       const part = this.claim(lane.home);
       if (!part) continue;
       this.pending.delete(part);
@@ -200,6 +207,33 @@ export class StepWorkers {
     }
     this.changed();
     if (this.done) this.dispose();
+  }
+
+  // A worker can lend its WASM heap only after every visible definition
+  // has an owner. Keep the interactive lane and the source free for clicks.
+  private borrowFaces() {
+    if (this.stopped || this.paused || this.requested || this.pending.size !== this.hidden.size) return;
+    const helpers = [...this.lanes]
+      .filter((l) => l.home && !l.busy && !l.assisting && l.cad !== this.source)
+      .slice(0, 2);
+    if (!helpers.length) return;
+    const start = performance.now();
+    for (const helper of helpers) helper.assisting = true;
+    return {
+      peers: helpers.map((l) => l.cad),
+      release: ({ bytes, error }: { bytes: number; error?: string }) => {
+        for (const helper of helpers) {
+          helper.assisting = false;
+          helper.workMs += performance.now() - start;
+        }
+        this.faceBytes += bytes;
+        if (error) {
+          this.faceFallbacks++;
+          console.warn('STEP face work returned to the importing worker', error);
+        } else this.faceJobs++;
+        this.pump();
+      }
+    };
   }
 
   private async fetch(lane: Lane, part: PreviewPart) {
@@ -233,7 +267,10 @@ export class StepWorkers {
     if (this.stopped) return;
     const sent = performance.now();
     try {
-      const result = lane.cad.inspectStepPacket(packet);
+      const result = lane.cad.inspectStepPacket(
+        packet,
+        part.faces >= 64 && this.count >= 3 ? () => this.borrowFaces() : undefined
+      );
       this.pump();
       return await result;
     } catch (e) {

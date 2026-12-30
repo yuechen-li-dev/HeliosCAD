@@ -88,12 +88,12 @@ it('bounds independent WASM heaps by work, cores and available memory hints', ()
   expect(inspectionWorkers(193, 64, 8)).toBe(8);
 });
 
-function pool(count: number, ids: string[]) {
+function pool(count: number, ids: string[], firstFaces = ids.length) {
   const queue = ids.map<PreviewPart>((id, i) => ({
     id,
     name: id,
     root: i + 1,
-    faces: ids.length - i,
+    faces: i === 0 ? firstFaces : ids.length - i,
     lines: [],
     copies: 1,
     state: 'waiting'
@@ -242,4 +242,25 @@ it('skips hidden packets, allows an explicit pick and drains on load all', async
   await vi.waitFor(() => expect(workers.done).toBe(true));
   expect(source.stepInspectionPacket).toHaveBeenCalledTimes(4);
   expect(source.terminate).toHaveBeenCalledOnce();
+});
+
+it('only lends unused background workers and keeps a lane for a pick during a face job', async () => {
+  const { workers, queue, lanes, waiting } = pool(4, ['cover', 'peg', 'nut', 'pin'], 1086);
+  workers.defer(new Set(['peg', 'nut', 'pin']));
+  await vi.waitFor(() => expect(waiting.has('cover')).toBe(true));
+  const [, borrow] = lanes[0].inspectStepPacket.mock.calls[0] as unknown as Parameters<
+    Aetheris['inspectStepPacket']
+  >;
+  const lease = borrow!()!;
+  expect(lease.peers).toEqual([lanes[2], lanes[3]]);
+  expect(borrow!()).toBeUndefined();
+  workers.select(queue[1]);
+  await vi.waitFor(() => expect(lanes[1].inspectStepPacket).toHaveBeenCalledOnce());
+  workers.defer(new Set());
+  expect(lanes[2].inspectStepPacket).not.toHaveBeenCalled();
+  lease.release({ bytes: 12345 });
+  await vi.waitFor(() => expect(waiting.size).toBe(4));
+  expect(workers.stats()).toMatchObject({ faceJobs: 1, faceBytes: 12345, faceFallbacks: 0 });
+  for (const finish of [...waiting.values()]) finish();
+  await vi.waitFor(() => expect(workers.done).toBe(true));
 });
