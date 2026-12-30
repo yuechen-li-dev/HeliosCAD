@@ -146,3 +146,72 @@ for (const mount of [false, true]) {
     }
   });
 }
+
+for (const mount of [false, true]) {
+  const part = mount ? 'mount' : 'block';
+  test('D5b · remove, replace and reimport the ' + part + ' rim', async ({page, context}) => {
+    if (mount) await loadStep(page, 'bearing-mount', 'showcase-bearing-mount.firmament');
+    else await loadStep(page, 'machined-block', '03-machined-block.firmament');
+    const panel = page.locator('.offset-panel');
+    const button = (name: string) => panel.getByRole('button', { name, exact: true });
+    const rim = page.getByRole('button', { name: /Edit chamfer · rim 1 mm/ });
+    await expect(rim).toHaveCount(1);
+    await clickWorld(page, mount ? [0,-44.5,13.5] : [0,-21.5,11.5]);
+    await page.getByRole('button', { name: 'Edit chamfer…', exact: true }).click();
+    await expect(panel).toContainText('4 connected faces');
+    await expect(button('Apply')).toBeDisabled();
+    await button('Remove').click();
+    if (mount) {
+      await expect(button('Apply')).toBeDisabled();
+      await panel.getByLabel('Exclude original STEP').check();
+    }
+    await apply(page);
+    await expect(rim).toHaveCount(0);
+    await save(page, part + '-sharp');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await rim.click();
+    if (mount) await panel.getByLabel('Exclude original STEP').check();
+    await button('Fillet').click();
+    await panel.getByLabel('Radius (mm)').fill('20');
+    await expect(panel.getByRole('alert')).toContainText(/Reduce|clearance/);
+    await expect(button('Apply')).toBeDisabled();
+    await panel.getByLabel('Radius (mm)').fill('2');
+    await expect(button('Apply')).toBeEnabled();
+    await page.getByRole('button', { name: 'Iso', exact: true }).click();
+    // Wait for the isometric camera so the capture shows the new round in profile.
+    await expect.poll(async () => {
+      const canvas = page.locator('[data-testid="viewport"] canvas');
+      const { position, target } = JSON.parse((await canvas.getAttribute('data-surface-inspection'))!).camera;
+      return Math.abs(position[0] - target[0]);
+    }).toBeGreaterThan(1);
+    await page.screenshot({path:test.info().outputPath(part + '-round.png')});
+    await apply(page);
+    const neutral = await save(page, part + '-round');
+    await page.getByRole('button', { name: /Edit fillet · rim 2 mm/ }).click();
+    await panel.getByLabel('Radius (mm)').fill('1');
+    await apply(page);
+    await save(page, part + '-smaller');
+
+    // A fresh workspace has no knowledge of the generating features.
+    const reopened = await context.newPage();
+    await reopened.goto('/local');
+    await expect(reopened.locator('.status-ready')).toContainText('Ready', {timeout: 120000});
+    await reopened.getByRole('banner').locator('input[type=file]').setInputFiles({
+      name: 'round.step', mimeType: 'application/step', buffer: Buffer.from(neutral),
+    });
+    await reopened.getByRole('tab', { name: 'Graph', exact: true }).click();
+    const round = reopened.getByRole('button', { name: /Edit fillet · rim 2 mm/ });
+    await round.click();
+    const editor = reopened.locator('.offset-panel');
+    await editor.getByRole('button',{name:'Remove',exact:true}).click();
+    await apply(reopened);
+    await save(reopened, part + '-unround');
+    await reopened.getByRole('button',{name:'Undo',exact:true}).click();
+    await round.click();
+    await editor.getByRole('button',{name:'Chamfer',exact:true}).click();
+    await editor.getByLabel('Distance (mm)').fill('1.5');
+    await apply(reopened);
+    await save(reopened, part + '-bevel');
+    await reopened.close();
+  });
+}

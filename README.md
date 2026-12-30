@@ -163,6 +163,18 @@ the hub. For the annotated bearing mount, explicitly exclude the old STEP
 annotations to create a geometry-only revision. Keep the original for
 review. **Auto** restores annotations hidden while picking faces.
 
+## Change an imported edge finish
+
+In **Graph → Faces**, pick the sloping chamfer on **Machined block** or
+**Bearing mount**, or choose **Edit chamfer** in Selection. Switch to
+**Fillet**, enter a 2 mm radius and check the preview before applying.
+A complete rim changes on all sides. **Remove** restores the sharp edges.
+Export STEP and reopen it to try the reverse edit on the new fillet.
+
+For Firmament, `aetheris imported-features inspect part.step --json` lists
+the recognized groups and supplies `RemoveFinish` and `ReplaceFinish` snippets.
+This covers straight isolated finishes and complete uniform polygon rims.
+
 ## Try a two-setup machining review
 
 Open [Plate A](fixtures/cam/Plate-A.step) with **Import STEP**, then choose

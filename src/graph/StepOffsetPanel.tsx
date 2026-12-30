@@ -85,7 +85,7 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
 }
 
 export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 'node' | 'assetPath' | 'entity'>,
-  operation: 'OffsetFace' | 'ResizePocket' | 'ResizeBoss' | 'RemovePocket' | 'RemoveBoss', key: string | null, exclude: boolean) {
+  operation: 'OffsetFace' | 'ResizePocket' | 'ResizeBoss' | 'RemovePocket' | 'RemoveBoss' | 'RemoveFinish' | 'ReplaceFinish<Fillet>' | 'ReplaceFinish<Chamfer>', key: string | null, exclude: boolean) {
   const { pending, documents, sourceName, source, root, runtime, onPreview } = props;
   const { node, assetPath, entity } = target;
   const token = JSON.stringify([operation, entity, key, exclude, pending.revision]);
@@ -98,7 +98,7 @@ export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 
       try {
         const pin = await importedFinishPrerequisites(node, { assetPath }, sourceName, documents);
         let n = 1;
-        const prefix = operation.startsWith('Remove') ? 'Suppress' : 'Resize';
+        const prefix = operation.startsWith('Remove') ? 'Suppress' : operation.startsWith('Replace') ? 'Refinish' : 'Resize';
         while (source.includes(prefix + n)) n++;
         const edit = await runtime.edit(source, [
           ...pin.filter(op => exclude || op.kind === 'setField' && op.field === 'textSha256'),

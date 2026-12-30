@@ -1,4 +1,11 @@
-"""Run with FreeCAD's Python on the Playwright imported-profiles downloads."""
+"""Run with FreeCAD's Python on the Playwright imported-profiles downloads.
+
+Pass --external-cli path/to/aetheris.dll instead to test independent STEP
+inputs and consume the compiler's inspection templates without the browser.
+"""
+import json
+import subprocess
+import tempfile
 import sys
 from pathlib import Path
 import FreeCAD as App
@@ -70,19 +77,96 @@ def removal(part, action):
     return body
 
 
-def compare(path, ref):
+def finished(part, action):
+    width, length, height = (70, 44, 12) if part == 'block' else (130, 90, 14)
+    stock = Part.makeBox(width, length, height, V(-width/2, -length/2, 0))
+    rim = [e for e in stock.Edges if e.BoundBox.ZMin == height]
+    if action in ('round', 'smaller'):
+        stock = stock.makeFillet(2 if action == 'round' else 1, rim)
+    elif action == 'bevel':
+        stock = stock.makeChamfer(1.5, rim)
+    if part == 'block':
+        body = block_holes(stock).fuse(Part.makeBox(14, 14, 6, V(-23, -7, 12)))
+        body = body.cut(pocket(10, 0, 20, 16, 4, 8, 4))
+        return body.cut(Part.makeCylinder(3, 18, V(-16, 0, 0)))
+    body = mount_holes(stock).fuse(Part.makeCylinder(22, 14, V(0, 0, 14)))
+    for x in (-35, 35):
+        body = body.cut(pocket(x, 0, 16, 40, 4, 8, 6))
+    return body.cut(Part.makeCylinder(11, 28, V(0, 0, 0)))
+
+
+def compare(path, ref, *, mitred_fillet=False):
     actual = Part.read(str(path.resolve()))
     for shape in (actual, ref):
         if not shape.isValid() or not shape.isClosed() or len(shape.Solids) != 1:
             raise ValueError(f'{path} expected one valid closed solid')
     extra = actual.cut(ref).Volume
     missing = ref.cut(actual).Volume
-    print(f'{path.name} volume {actual.Volume:.6f}, extra {extra:g}, missing {missing:g} mm^3')
-    if not max(abs(actual.Volume-ref.Volume), abs(extra), abs(missing)) < 1e-5:
+    delta = abs(actual.Volume - ref.Volume)
+    print(f'{path.name} volume {actual.Volume:.6f}, delta {delta:g}, extra {extra:g}, missing {missing:g} mm^3')
+    # OCCT integrates elliptical mitres differently after STEP translation.
+    # Keep both Boolean residual limits fixed, also check integrated volume.
+    volume_tol = max(1e-5, 2e-9 * ref.Volume) if mitred_fillet else 1e-5
+    if not (delta < volume_tol and max(abs(extra), abs(missing)) < 1e-5):
         raise ValueError(f'{path} does not match the target')
 
 
+def external(cli, folder):
+    def run(*args):
+        result = subprocess.run(['dotnet', str(cli), *args, '--json'], cwd=folder,
+                                capture_output=True, text=True, encoding='utf-8')
+        if result.returncode:
+            raise RuntimeError(result.stdout + result.stderr)
+        payload = json.loads(result.stdout)
+        if not payload['success']:
+            raise ValueError(payload)
+        return payload
+
+    for part, height in [('block', 12), ('mount', 14)]:
+        sharp = finished(part, 'sharp')
+        rim = [e for e in sharp.Edges if abs(e.BoundBox.ZMin-height) < 1e-7
+               and isinstance(e.Curve, Part.Line) and e.Length > 40]
+        if len(rim) != 4:
+            raise ValueError(f'{part}: expected four exterior edges')
+        for initial, kind, size in [('round', 'Fillet', 2), ('bevel', 'Chamfer', 1.5)]:
+            name = f'{part}-{initial}'
+            finished(part, initial).exportStep(str(folder / (name + '.step')))
+            report = run('imported-features', 'inspect', name + '.step')['inspection']
+            finish, = report['finishes']
+            template, = report['finishTemplates']
+            if (finish['kind'] != kind or not finish['rim'] or len(finish['faces']) != 4
+                    or abs(finish['size']-size) > 1e-7 or template['entity'] != finish['entity']):
+                raise ValueError(finish)
+            for action in ('remove', 'replace'):
+                stem = name + '-' + action
+                source = f'''Model Edited {{
+  units: mm
+  InlineStep part {{ path: "{name}.step" textSha256: "{report['sourceHash']}" geometryOnly: true }}
+  Modify part {{
+    {template[action]}
+  }}
+}}
+'''
+                (folder / (stem + '.firmament')).write_text(source, encoding='utf-8')
+                run('build', stem + '.firmament', '--output', stem + '.step')
+                ref = sharp
+                if action == 'replace':
+                    ref = sharp.makeChamfer(size, rim) if kind == 'Fillet' else sharp.makeFillet(size, rim)
+                compare(folder / (stem + '.step'), ref, mitred_fillet=action == 'replace' and kind == 'Chamfer')
+
+
 if __name__ == '__main__':
+    if sys.argv[1] == '--external-cli':
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
+            external(Path(sys.argv[2]).resolve(), Path(tmp))
+        sys.exit(0)
+    if '--removal-only' not in sys.argv:
+        for part in ('block', 'mount'):
+            for action in ('sharp', 'round', 'smaller', 'unround', 'bevel'):
+                path, = Path(sys.argv[1]).rglob(part + '-' + action + '.step')
+                compare(path, finished(part, action), mitred_fillet=action in ('round', 'smaller'))
+    if '--finishes-only' in sys.argv:
+        sys.exit(0)
     targets = [(part + '-' + action, removal(part, action))
                for part in ('block', 'mount') for action in ('no-pocket', 'Keep', 'Fill')]
     if '--removal-only' not in sys.argv:
