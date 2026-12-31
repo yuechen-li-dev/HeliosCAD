@@ -269,3 +269,71 @@ for (const mount of [false, true]) {
     await fresh.close();
   });
 }
+
+test('D6 · pick one counterbore and revise all four on a neutral mount', async ({page,context}) => {
+  await loadStep(page, 'bearing-mount', 'showcase-bearing-mount.firmament');
+  const pattern = page.getByRole('button', {name:/Edit hole pattern · 2 × 2/});
+  await expect(pattern).toHaveCount(1);
+  await clickWorld(page, [-48.6, -33, 7.5]);
+  await expect(page.getByRole('button',{name:'Edit hole…',exact:true})).toBeEnabled();
+  await page.getByRole('button', {name:'Edit pattern · 4 holes…'}).click();
+  const panel = page.locator('.offset-panel');
+  const confirm = panel.getByRole('button', {name:'Apply'});
+  const pitch = panel.getByLabel('Pitch X (mm)');
+  await expect(pitch).toHaveValue('106');
+  await expect(panel.getByLabel('Pitch Y (mm)')).toHaveValue('66');
+  await pitch.fill('120');
+  await expect(panel.getByRole('alert')).toContainText('annotations');
+  await panel.getByLabel('Exclude original STEP').check();
+  await expect(panel.getByRole('alert')).toContainText('Hole 1');
+  await expect(confirm).toBeDisabled();
+  await pitch.fill('104');
+  await panel.getByLabel('Pitch Y (mm)').fill('64');
+  await panel.getByLabel('Shaft diameter (mm)').fill('7');
+  await panel.getByLabel('Counterbore diameter (mm)').fill('12');
+  await panel.getByLabel('Counterbore depth (mm)').fill('6');
+  await expect(confirm).toBeEnabled();
+  await page.screenshot({path:test.info().outputPath('mount-pattern.png')});
+  await apply(page);
+  const neutral = await save(page,'mount-pattern');
+  await pattern.click();
+  await expect(pitch).toHaveValue('104');
+  await panel.getByLabel('Center Y (mm)').fill('1');
+  await apply(page);
+  await save(page,'mount-shift');
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await save(page,'mount-pattern-undo');
+  const fresh = await context.newPage();
+  await fresh.goto('/local');
+  await expect(fresh.locator('.status-ready')).toContainText('Ready',{timeout:120000});
+  await fresh.getByRole('banner').locator('input[type=file]').setInputFiles({
+    name:'revised.step',mimeType:'application/step',buffer:Buffer.from(neutral),
+  });
+  await fresh.getByRole('tab',{name:'Graph',exact:true}).click();
+  await fresh.getByRole('button',{name:/Edit hole pattern · 2 × 2/}).click();
+  await expect(fresh.getByLabel('Counterbore depth (mm)')).toHaveValue('6');
+  await expect(fresh.getByLabel('Pitch X (mm)')).toHaveValue('104');
+  await fresh.close();
+});
+
+test('D6 · choose both pockets explicitly and keep the original hole pattern', async ({page}) => {
+  await loadStep(page, 'bearing-mount', 'showcase-bearing-mount.firmament');
+  await clickWorld(page, [-35,0,8]);
+  await expect(page.getByRole('button',{name:'Edit pocket…',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Edit pattern · 2 pockets…'}).click();
+  const panel = page.locator('.offset-panel');
+  await panel.getByLabel('Exclude original STEP').check();
+  await expect(panel.getByLabel('Pitch X (mm)')).toHaveValue('70');
+  await panel.getByLabel('Pitch X (mm)').fill('56');
+  await expect(panel.getByRole('alert')).toContainText('nearby feature');
+  await panel.getByLabel('Pitch X (mm)').fill('72');
+  await panel.getByLabel('Depth (mm)').fill('7');
+  await expect(panel.getByRole('button',{name:'Apply'})).toBeEnabled();
+  await page.screenshot({path:test.info().outputPath('pocket-pattern.png')});
+  await apply(page);
+  await save(page, 'pocket-pattern');
+  await expect(page.getByRole('button',{name:/Edit hole pattern · 2 × 2/})).toBeEnabled();
+  await page.getByRole('button',{name:/Edit pocket pattern · 2 × 1/}).click();
+  await expect(panel.getByLabel('Pitch X (mm)')).toHaveValue('72');
+  await expect(panel.getByLabel('Depth (mm)')).toHaveValue('7');
+});

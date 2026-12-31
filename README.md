@@ -182,6 +182,18 @@ the outside hub and choose **Fillet circular rim** for a 1.5 mm round.
 by diameter and center. The two ends of a bore are independent. Removing
 an entry chamfer leaves the bore open, even on a 90° countersink.
 
+## Edit matching features together
+
+Export the bearing mount as STEP, then import that file. In **Graph**, click
+the shoulder of a mounting hole. Choose **Edit hole** for one opening or
+**Edit pattern · 4 holes** for the full grid. Try **Pitch X** at 104 mm and
+**Pitch Y** at 64 mm. Check the highlighted holes before **Apply**. If the
+file carries annotations, continuing with geometry only drops that PMI.
+
+You can also pick a pocket floor and choose **Edit pattern · 2 pockets**.
+Try 72 mm between centers. One **Undo** restores both pockets. The **Source**
+tab shows the Firmament edit behind each change.
+
 ## Try a two-setup machining review
 
 Open [Plate A](fixtures/cam/Plate-A.step) with **Import STEP**, then choose

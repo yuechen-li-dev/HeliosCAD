@@ -47,12 +47,19 @@ def mount(edited):
     return mount_holes(body)
 
 
-def mount_holes(body):
-    for x in [-53, 53]:
-        for y in [-33, 33]:
-            body = body.cut(Part.makeCylinder(3.3, 14, V(x, y, 0)))
-            body = body.cut(Part.makeCylinder(5.5, 6.5, V(x, y, 14), down))
+def mount_holes(body, pitch_x=106, pitch_y=66, shift=0, shaft=6.6, mouth=11, depth=6.5):
+    for x in [-pitch_x/2, pitch_x/2]:
+        for y in [shift-pitch_y/2, shift+pitch_y/2]:
+            body = body.cut(Part.makeCylinder(shaft/2, 14, V(x, y, 0)))
+            body = body.cut(Part.makeCylinder(mouth/2, depth, V(x, y, 14), down))
     return body
+
+
+def patterned_mount(pocket_pitch=70, pocket_depth=6, **holes):
+    body = plate(130, 90, 14).fuse(Part.makeCylinder(22, 14, V(0, 0, 14)))
+    for x in (-pocket_pitch/2, pocket_pitch/2):
+        body = body.cut(pocket(x, 0, 16, 40, 4, 14-pocket_depth, pocket_depth))
+    return mount_holes(body.cut(Part.makeCylinder(11, 28, V(0, 0, 0))), **holes)
 
 
 def removal(part, action):
@@ -126,6 +133,22 @@ def compare(path, ref, *, mitred_fillet=False):
         raise ValueError(f'{path} does not match the target')
 
 
+def row_part(kind, pitch):
+    body = plate(80, 40, 14)
+    for x in (-pitch, 0, pitch):
+        pos = V(x, 0, 14)
+        if kind == 'bosses':
+            body = body.fuse(Part.makeCylinder(5, 6, pos))
+        elif kind == 'blind':
+            body = body.cut(Part.makeCylinder(3, 8, pos, down))
+        else:
+            body = body.cut(Part.makeCylinder(3, 14, pos, down))
+            body = body.cut(Part.makeCone(5, 3, 2, pos, down))
+    if kind == 'blind':
+        body.rotate(V(), V(1, 0, 0), 90)
+    return body
+
+
 def external(cli, folder):
     def run(*args):
         result = subprocess.run(['dotnet', str(cli), *args, '--json'], cwd=folder,
@@ -137,6 +160,29 @@ def external(cli, folder):
             raise ValueError(payload)
         return payload
 
+    for kind in ('bosses', 'blind', 'countersinks'):
+        row_part(kind, 20).exportStep(str(folder / 'row.step'))
+        report = run('imported-features', 'inspect', 'row.step')['inspection']
+        key = 'sectionPatternTemplates' if kind == 'bosses' else 'holePatternTemplates'
+        template, = report[key]
+        source = (f'Model Revised {{ units: mm InlineStep part {{ path: "row.step" '
+                  f'textSha256: "{report["sourceHash"]}" }} '
+                  f'Modify part {{ {template["edit"]} }} }}')
+        (folder / 'row.firmament').write_text(source, encoding='utf-8')
+        run('build', 'row.firmament', '--output', kind + '.step')
+        compare(folder / (kind + '.step'), row_part(kind, 19.6 if kind == 'bosses' else 19))
+
+    patterned_mount().exportStep(str(folder / 'grid.step'))
+    report = run('imported-features', 'inspect', 'grid.step')['inspection']
+    for key, reference in [('holePatternTemplates', patterned_mount(pitch_x=100.7)),
+                           ('sectionPatternTemplates', patterned_mount(pocket_pitch=68.6))]:
+        template, = report[key]
+        source = (f'Model Revised {{ units: mm InlineStep part {{ path: "grid.step" '
+                  f'textSha256: "{report["sourceHash"]}" geometryOnly: true }} '
+                  f'Modify part {{ {template["edit"]} }} }}')
+        (folder / 'grid.firmament').write_text(source, encoding='utf-8')
+        run('build', 'grid.firmament', '--output', key + '.step')
+        compare(folder / (key + '.step'), reference)
     for part, height in [('block', 12), ('mount', 14)]:
         # Start with a neutral OCCT solid and use only the published Firmament templates.
         for kind, target in [('Fillet', 'entry'), ('Chamfer', 'entry'), ('Fillet', 'outer'), ('Chamfer', 'outer')]:
@@ -198,6 +244,14 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
             external(Path(sys.argv[2]).resolve(), Path(tmp))
         sys.exit(0)
+    if '--patterns-only' in sys.argv or len(sys.argv) == 2:
+        grid = dict(pitch_x=104, pitch_y=64, shaft=7, mouth=12, depth=6)
+        for stem, shape in [('mount-pattern', patterned_mount(**grid)), ('mount-shift', patterned_mount(shift=1, **grid)),
+                            ('mount-pattern-undo', patterned_mount(**grid)), ('pocket-pattern', patterned_mount(72,7))]:
+            path, = Path(sys.argv[1]).rglob(stem + '.step')
+            compare(path, shape)
+        if '--patterns-only' in sys.argv:
+            sys.exit(0)
     if '--circular-only' in sys.argv or len(sys.argv) == 2:
         for part in ('block','mount'):
             for action, entry in [('entry', ('Fillet', 1)), ('entry-bevel', ('Chamfer', .75)), ('entry-restored', None)]:

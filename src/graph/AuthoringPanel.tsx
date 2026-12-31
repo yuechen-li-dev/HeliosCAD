@@ -15,10 +15,12 @@ import { holeFieldLabel, holePlacementProblem, holePreviewAdvice, isHoleTool, si
 import { StepPrismPanel, type PrismTarget } from './StepPrismPanel';
 import { StepOffsetPanel, type OffsetTarget } from './StepOffsetPanel';
 import type { OffsetControl } from '../viewport/offsetControl';
+import { StepHolePatternPanel, type HolePatternTarget } from './StepHolePatternPanel';
 import { StepFinishPanel, type FinishTarget } from './StepFinishPanel';
 import { StepHolePanel, type StepHoleTarget } from './StepHolePanel';
 
 export type AuthoringAction = { kind: 'base' | 'patternEditor' | 'pattern' | 'extrude' | 'pocket' | 'placement' | 'mate'; item?: never; baseId?: string }
+  | { kind: 'holePattern'; item?: never; target: HolePatternTarget }
   | { kind: 'finishEdit'; item?: never; target: FinishTarget }
   | { kind: 'prism'; item?: never; target: PrismTarget }
   | { kind: 'offset'; item?: never; target: OffsetTarget }
@@ -56,7 +58,7 @@ export function edgeSizeProblem(size: number, range: EdgeFinishRange | null | un
   return null;
 }
 
-const titles = { finishEdit: 'Edit edge finish', prism: 'Resize feature', offset: 'Move face', base: 'Choose base shape', feature: 'Place feature', pattern: 'Grid a seed hole', patternEditor: 'Edit Patterns', extrude: 'Extrude a profile', pocket: 'Create pocket', placement: 'Place component', mate: 'Add mate' };
+const titles = { holePattern: 'Edit hole pattern', finishEdit: 'Edit edge finish', prism: 'Resize feature', offset: 'Move face', base: 'Choose base shape', feature: 'Place feature', pattern: 'Grid a seed hole', patternEditor: 'Edit Patterns', extrude: 'Extrude a profile', pocket: 'Create pocket', placement: 'Place component', mate: 'Add mate' };
 
 /** A pending transaction. Only Preview compiles; only Apply changes the source.
  * The compiler owns every structural operation and geometry admission. */
@@ -64,6 +66,7 @@ export type AuthoringProps = Props;
 
 export function AuthoringPanel(props: Props) {
   const action = props.pending.action;
+  if (action.kind === 'holePattern') return <StepHolePatternPanel {...props} target={action.target} />;
   if (action.kind === 'finishEdit') return <StepFinishPanel {...props} target={action.target} />;
   if (action.kind === 'prism') return <StepPrismPanel {...props} target={action.target} />;
   if (action.kind === 'offset') return <StepOffsetPanel {...props} target={action.target} />;
@@ -286,6 +289,7 @@ function StandardAuthoringPanel(props: Props) {
   };
   const operations = (): readonly LanguageEditOperation[] => {
     switch (pending.action.kind) {
+      case 'holePattern':
       case 'finishEdit':
       case 'prism':
       case 'offset': throw new Error('Use the face dimension editor.');
