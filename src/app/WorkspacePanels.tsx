@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AuthorPanel } from '../author/AuthorPanel';
 import { artifactAccount, Checkpoints, type Checkpoint } from '../version-control/checkpoints';
 import { VersionControlPanel } from '../version-control/VersionControlPanel';
+import type { Revision } from '../compare/revisions';
 import type { EditableWorkspace, ProjectSnapshot } from './projectSnapshot';
 import { ReferenceLibrary } from '../author/ReferenceLibrary';
 import { artifactBuild, claudeEdition } from '../platform/target';
@@ -10,7 +11,7 @@ const history = new Checkpoints(claudeEdition ? artifactAccount : null);
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** Shared checkpoint ownership; both tabs stay mounted when inspecting other utilities. */
-export function WorkspacePanels({ workspace, active }: { workspace: EditableWorkspace; active: string }) {
+export function WorkspacePanels({ workspace, active, onCompare = () => {} }: { workspace: EditableWorkspace; active: string; onCompare?(pair?: { before: Revision; after: Revision }): void }) {
   const current = useRef(workspace);
   const [referenceIds, setReferenceIds] = useState<string[]>([]);
   const [requirements, setRequirements] = useState('');
@@ -69,7 +70,8 @@ export function WorkspacePanels({ workspace, active }: { workspace: EditableWork
       requirements={requirements} onRequirementsChange={setRequirements} onCheckpoint={checkpoint}
       restoredRevision={restoredRevision} onBusyChange={setAgentBusy} /></div>}
     <div hidden={active !== 'version-control'}><VersionControlPanel checkpoints={checkpoints} busy={busy}
-      restoring={restoring} error={error} onSave={() => void save()} onRestore={saved => void restore(saved)} /></div>
+      restoring={restoring} error={error} onSave={() => void save()} onRestore={saved => void restore(saved)}
+      onCompare={saved => onCompare(saved && { before: { name: `${saved.title}, ${new Date(saved.createdAt).toLocaleString()}`, project: saved.project }, after: { name: 'Current project', project: current.current.snapshot().project } })} /></div>
     {!artifactBuild && <div className="reference-library-container" hidden={active !== 'files'}><ReferenceLibrary selected={referenceIds} disabled={busy} onBusyChange={setReferenceBusy} onChange={ids => {
       setReferenceIds(ids); setRestoredRevision(revision => revision + 1);
     }} /></div>}

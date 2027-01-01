@@ -1,5 +1,6 @@
 import { BomButton } from '../bom/Bom';
 import { useStepReview } from './useStepReview';
+import type { Revision } from '../compare/revisions';
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { DesignReference } from './DesignReference';
 import type { ConstructProjection, Diagnostic, EdgeFinishKind, EdgeFinishRange, EditableProperty, FieldProjection, LanguageOutline, ModelSession, LanguageEditOperation, LanguageField, MotionPose, OutlineField, OutlineNode, PaletteItem, SelectionDescription, SemanticSchema, UnitValue } from '@aetheris/cad';
@@ -82,6 +83,7 @@ import { PartdownPanel } from '../partdown/PartdownPanel';
 
 const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ default: m.LearnCenter })));
 const FeaWorkspace = lazy(() => import('../fea/FeaWorkspace'));
+const CompareView = lazy(() => import('../compare/CompareView'));
 const QualityWorkspace = lazy(() => import('../quality/QualityWorkspace'));
 const CamWorkspace = lazy(() => import('../cam/CamWorkspace'));
 const PlateCam = lazy(() => import('../cam/PlateCam'));
@@ -182,6 +184,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const exchange = useExchange();
   const addInput = useRef<HTMLInputElement>(null);
   const stepReview = useStepReview();
+  const [comparing, setComparing] = useState<{ before?: Revision; after?: Revision } | null>(null);
   const stepImport = useRef<AbortController | null>(null);
   const [importingStep, setImportingStep] = useState(false);
   useEffect(() => () => stepImport.current?.abort(), []);
@@ -1577,6 +1580,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
     { id: 'assembly', label: 'Open assembly example', run: () => loadSample('assembly') },
     { id: 'source', label: 'Go to source', run: goToSource },
     ...(['front', 'top', 'bottom', 'right', 'iso', 'fit', 'fitselection'] as const).map(view => ({ id: view, label: `${view === 'iso' ? 'Isometric' : view === 'fitselection' ? 'Fit selection' : view[0].toUpperCase() + view.slice(1)} view`, run: () => view === 'fit' || view === 'fitselection' ? setViewCommand(`${view}-${Date.now()}`) : namedView(view) })),
+    { id: 'compare', label: 'Compare revisions…', detail: 'What changed between two STEP files, or between a STEP file and this part', run: () => setComparing({ after: model ? { name: partName, project: { root: projectRoot.current ?? sourceName, documents: { ...projectDocuments.current, [sourceName]: source } } } : undefined }) },
     { id: 'action-bar', label: shellLayout.actionBarOpen ? 'Hide modeling commands' : 'Show modeling commands', detail: 'The action bar under the viewport · Ctrl+Shift+B', run: () => shellLayout.setActionBarOpen(open => !open) },
     ...offered(commands, 'palette').map(command => ({ id: command.id, label: command.label, detail: command.detail, unavailable: commandUnavailable(command, gate), run: command.run })),
   ];
@@ -1815,7 +1819,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
             llm: () => null,
             'version-control': () => null,
           })}
-          <WorkspacePanels key={project?.id ?? 'local-workspace'} active={utilityTab.kind} workspace={{
+          <WorkspacePanels key={project?.id ?? 'local-workspace'} active={utilityTab.kind} onCompare={pair => setComparing(pair ?? {})} workspace={{
               id: project?.id ?? 'local-workspace',
               busy: !!busy || buildStarted !== null,
               snapshot: () => ({ revision: sourceRevisionRef.current, project: {
@@ -1844,6 +1848,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
     <WorkspaceStatus busy={importingStep ? 'Reading STEP solids' : busy ?? (workerFailed ? 'Worker failed' : null)} elapsed={elapsedSeconds} runtimeName={runtimeName} model={model} sourceRevision={sourceRevision} displayRevision={displayRevision} diagnostics={shownDiagnostics} timing={lastTiming} theme={theme} viewMode={viewMode} onRestart={() => { void buildClient.restart().then(() => submitBuild(source, sourceName)).catch(error => setDiagnostics([toDiagnostic(error, 'HELIOS-WORKER-RESTART')])); }} />
     {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
     {stepReview.dialog}
+    {comparing && <Suspense fallback={null}><CompareView {...comparing} onClose={() => setComparing(null)} /></Suspense>}
     {drawing && <DxfImport file={drawing} read={readDxf} onClose={() => setDrawing(null)} onOpen={(next, findings) => void openDrawing(next, findings)} />}
     <dialog className={linkedJob?'cam-help':'cam-help cam-plan'} ref={camHelp} aria-labelledby="cam-help-title"
       onClose={()=>setShowSetup(false)} onKeyDown={e=>e.stopPropagation()}>
