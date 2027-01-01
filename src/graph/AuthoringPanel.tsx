@@ -13,7 +13,7 @@ import { edgePreviewAdvice, pickedRimFace, importedFinishAdvice } from './edgePr
 import { holeFieldLabel, holePlacementProblem, holePreviewAdvice, isHoleTool, sideDrillLimit } from './holeAuthoring';
 
 import { StepPrismPanel, type PrismTarget } from './StepPrismPanel';
-import { StepOffsetPanel, type OffsetTarget } from './StepOffsetPanel';
+import { type FaceTarget, StepFaceOffsetPanel, StepOffsetPanel, type OffsetTarget } from './StepOffsetPanel';
 import type { OffsetControl } from '../viewport/offsetControl';
 import { StepHolePatternPanel, type HolePatternTarget } from './StepHolePatternPanel';
 import { StepFinishPanel, type FinishTarget } from './StepFinishPanel';
@@ -24,6 +24,7 @@ export type AuthoringAction = { kind: 'base' | 'patternEditor' | 'pattern' | 'ex
   | { kind: 'finishEdit'; item?: never; target: FinishTarget }
   | { kind: 'prism'; item?: never; target: PrismTarget }
   | { kind: 'offset'; item?: never; target: OffsetTarget }
+  | { kind: 'faceOffset'; item?: never; target: FaceTarget }
   | { kind: 'feature'; item: PaletteItem; stepHole?: StepHoleTarget; edge?: SelectionDescription; importedFinish?: ImportedFinishTarget;
       /** A finish whose target is a named Firmament Selection (`leftBore.Entry`): the panel sizes it and nothing else. */
       selection?: { readonly name: string; readonly reference: string } };
@@ -58,7 +59,7 @@ export function edgeSizeProblem(size: number, range: EdgeFinishRange | null | un
   return null;
 }
 
-const titles = { holePattern: 'Edit hole pattern', finishEdit: 'Edit edge finish', prism: 'Resize feature', offset: 'Move face', base: 'Choose base shape', feature: 'Place feature', pattern: 'Grid a seed hole', patternEditor: 'Edit Patterns', extrude: 'Extrude a profile', pocket: 'Create pocket', placement: 'Place component', mate: 'Add mate' };
+const titles = { holePattern: 'Edit hole pattern', finishEdit: 'Edit edge finish', prism: 'Resize feature', offset: 'Move face', faceOffset: 'Move face', base: 'Choose base shape', feature: 'Place feature', pattern: 'Grid a seed hole', patternEditor: 'Edit Patterns', extrude: 'Extrude a profile', pocket: 'Create pocket', placement: 'Place component', mate: 'Add mate' };
 
 /** A pending transaction. Only Preview compiles; only Apply changes the source.
  * The compiler owns every structural operation and geometry admission. */
@@ -70,6 +71,7 @@ export function AuthoringPanel(props: Props) {
   if (action.kind === 'finishEdit') return <StepFinishPanel {...props} target={action.target} />;
   if (action.kind === 'prism') return <StepPrismPanel {...props} target={action.target} />;
   if (action.kind === 'offset') return <StepOffsetPanel {...props} target={action.target} />;
+  if (action.kind === 'faceOffset') return <StepFaceOffsetPanel {...props} target={action.target} />;
   if (action.kind === 'feature' && action.stepHole) return <StepHolePanel {...props} target={action.stepHole} />;
   return <StandardAuthoringPanel {...props} />;
 }
@@ -292,7 +294,7 @@ function StandardAuthoringPanel(props: Props) {
       case 'holePattern':
       case 'finishEdit':
       case 'prism':
-      case 'offset': throw new Error('Use the face dimension editor.');
+      case 'offset': case 'faceOffset': throw new Error('Use the face dimension editor.');
       case 'base': {
         const item = bases.find(i => i.id === base); if (!item) throw new Error('Choose a base shape.');
         if (body) {
@@ -302,7 +304,7 @@ function StandardAuthoringPanel(props: Props) {
       }
       case 'feature': {
         if (importedFinish) {
-          if (!importedBody || !excludeSourceAnnotations) throw new Error('Allow a geometry-only revision before previewing.');
+          if (!importedBody) throw new Error('Select an edge or face of the imported part.');
           return [{ kind: 'insertFeature', node: importedBody.id, source: editedDraft(), name }];
         }
         if (singleEdge && (!edge?.edgeFinish || !body)) throw new Error('Select a source-owned edge on a body in this document.');
@@ -369,7 +371,7 @@ function StandardAuthoringPanel(props: Props) {
     try {
       const draftOperations = operations();
       const prerequisites = importedFinish && importedBody
-        ? await importedFinishPrerequisites(importedBody, importedFinish, sourceName, props.documents) : [];
+        ? await importedFinishPrerequisites(importedBody, importedFinish, sourceName, props.documents, { all: excludeSourceAnnotations, release: [] }) : [];
       if (ticket !== generation.current) return;
       const edit = await runtime.edit(source, [...prerequisites, ...draftOperations], sourceName, String(pending.revision));
       if (ticket !== generation.current) return;
@@ -447,12 +449,12 @@ function StandardAuthoringPanel(props: Props) {
       {isFeature && <>{importedFinish ? <section aria-label="Imported finish selection">
         <strong>{importedFinish.topology === 'Edge' ? 'STEP edge' : 'STEP face rim'} {importedFinish.entity}</strong>
         <p>Set the size, then Preview. Apply saves the finish in Firmament.</p>
-        {!geometryOnly(importedBody) && <label className="imported-geometry-consent">
+        {!geometryOnly(importedBody) && (excludeSourceAnnotations || !!error && /pmi-|PMI|annotations/i.test(error)) && <label className="imported-geometry-consent">
           <input type="checkbox" checked={excludeSourceAnnotations} onChange={event => {
             invalidate();
             setExcludeSourceAnnotations(event.target.checked);
           }} />
-          Exclude annotations from the imported STEP in this revision
+          Leave out every annotation of the original STEP
         </label>}
       </section> : singleEdge ? <section aria-label="Selected edge"><strong>{edge?.edgeFinish?.body} · {edge?.edgeFinish?.label}</strong><p>Only this edge is selected. Set the size and inspect the gold preview, then Apply.</p>
         <p className="edge-size-range">{props.edgeRange?.error ? `Size range unavailable: ${props.edgeRange.error}`
@@ -576,7 +578,7 @@ function StandardAuthoringPanel(props: Props) {
         : automaticPreview ? 'Preview updates as you edit. Apply when it’s ready.'
         : 'Click Preview to check this feature and enable Apply.'}</p>}
       <div className="authoring-actions">
-        <button disabled={!fieldsReady || !!importedFinish && !excludeSourceAnnotations || state === 'preparing' || !!placementError || !!placementReason && pending.action.kind === 'placement'} onClick={() => void runPreview()}>Preview</button>
+        <button disabled={!fieldsReady || state === 'preparing' || !!placementError || !!placementReason && pending.action.kind === 'placement'} onClick={() => void runPreview()}>Preview</button>
         <button className="primary" disabled={!prepared || state !== 'previewed' || !!placementError} title={failed ? 'Resolve the preview issue to enable Apply' : 'Apply the accepted preview'} onClick={() => prepared && props.onApply(prepared, title)}>Apply</button>
       </div>
     </footer>

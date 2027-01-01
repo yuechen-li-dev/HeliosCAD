@@ -814,7 +814,7 @@ for (const { target, kind } of [
     await page.getByRole('banner').locator('input[type=file]').setInputFiles(original);
     await expect(page.locator('.status-ready')).toContainText('Ready', { timeout: 120_000 });
     await page.getByRole('tab', { name: 'Graph', exact: true }).click();
-    await expect(page.locator('.imported-part-note').first()).toContainText('Pick a face to finish its outer rim');
+    await expect(page.locator('.imported-part-note').first()).toContainText('Pick a straight edge to finish it individually');
     await page.getByRole('button', { name: 'Top', exact: true }).click();
 
     const edge = target === 'edge';
@@ -822,9 +822,6 @@ for (const { target, kind } of [
     await clickWorld(page, edge ? [1, .5, 1] : [.5, .5, 1]);
     await page.getByRole('button', { name: kind + ' selected ' + target, exact: true }).click();
 
-    const consent = panel(page).getByRole('checkbox', { name: 'Exclude annotations from the imported STEP in this revision' });
-    await expect(panel(page).getByRole('button', { name: 'Preview', exact: true })).toBeDisabled();
-    await consent.check();
     const size = kind === 'Fillet' ? 'Radius' : 'Distance';
     const editName = `${edge ? 'edge' : 'rim'}-${kind.toLowerCase()}`;
     await panel(page).getByLabel(size, { exact: true }).fill('2');
@@ -849,7 +846,7 @@ for (const { target, kind } of [
     expect(applied.source).toContain('EdgeFinish<' + kind + '>');
     expect(applied.source).toMatch(edge ? /part\.edge\("#\d+"\)/ : /part\.face\("#\d+"\)/);
     expect(applied.source).toContain(edge ? 'SingleEdge' : 'Boundary');
-    expect(applied.source).toMatch(/geometryonly\s*:\s*true/i);
+    expect(applied.source).not.toMatch(/geometryonly/i);
     expect(applied.asset).toBe(refused.asset);
     const exported = await step(page, `imported-${editName}`, { min: [0, 0, 0], max: [1, 1, 1] });
     if (kind === 'Fillet') expect(exported).toContain('CYLINDRICAL_SURFACE');

@@ -76,8 +76,8 @@ export function importedFinishAdvice(
 ): string | null {
   const evidence = [error, ...diagnostics.map(d => [d.code, d.message, d.details].join(' '))].join('\n');
   const size = kind === 'fillet' ? 'Radius' : 'Distance';
-  if (/source-pmi|geometry-only revision/.test(evidence))
-    return 'Allow this revision to exclude annotations from the original STEP, then Preview again.';
+  if (/pmi-edit-contradicts-source|source-pmi/.test(evidence))
+    return 'A requirement of the original STEP contradicts this finish. Choose another size, or leave the original annotations out and Preview again.';
   if (/source-pin|pin-mismatch|original STEP file/.test(evidence))
     return 'Reopen the original STEP or a workspace with its matching source file, then pick the edge or face again.';
   if (/imported-finish-combination/.test(evidence))

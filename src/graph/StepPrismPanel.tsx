@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import type { StepPrism, StepSectionPattern } from '@aetheris/cad';
 import type { AuthoringProps } from './AuthoringPanel';
 import { useStepResize, type OffsetTarget } from './StepOffsetPanel';
-import { geometryOnly } from './importedEdgeFinish';
+import { plainRefusal, SourceRequirements, useSourceRequirements } from './SourceRequirements';
 import { rounded, type OffsetControl } from '../viewport/offsetControl';
 
 export interface PrismTarget extends Pick<OffsetTarget, 'entity' | 'node' | 'assetPath'> {
-  section: StepPrism; pattern?: StepSectionPattern; tolerance: number; hasPmi: boolean;
+  section: StepPrism; pattern?: StepSectionPattern; tolerance: number;
 }
 
 const labels = { height: 'Height', depth: 'Depth', width: 'Width X', length: 'Length Y', diameter: 'Diameter',
@@ -52,7 +52,7 @@ export function StepPrismPanel(props: AuthoringProps & { target: PrismTarget }) 
   const [active, setActive] = useState<Field>(vertical);
   const [reserve, setReserve] = useState('1');
   const [step, setStep] = useState(1);
-  const [exclude, setExclude] = useState(() => geometryOnly(node));
+  const requirements = useSourceRequirements(node);
   const minimum = Math.max(.1, 2 * target.tolerance);
   const read = (key: Field) => values[key].trim() ? Number(values[key]) : NaN;
   const size = read(vertical), w = read(circle ? 'diameter' : 'width'), l = read(circle ? 'diameter' : 'length');
@@ -67,18 +67,15 @@ export function StepPrismPanel(props: AuthoringProps & { target: PrismTarget }) 
     : p.kind === 'RoundedRect' && (r < minimum || Math.min(w,l) - 2*r < minimum - 1e-8)
       ? 'Reduce the corner radius or widen the profile to keep a straight edge.'
     : slot && (w-l)*Math.sign(p.width-p.length) < minimum ? 'Keep the slot longer than its width and retain its direction.' : '';
-  const reviewPmi = target.hasPmi && !exclude;
   const changes = fields.filter(k => read(k) !== Number(original[k]));
   const operation = removing ? (f.boss ? 'RemoveBoss' : 'RemovePocket') : (f.boss ? 'ResizeBoss' : 'ResizePocket');
   const chooseBore = removing && f.bores > 0 && !bores;
-  const key = reviewPmi || chooseBore ? null
+  const key = chooseBore ? null
     : removing ? (bores ? 'bores: ' + bores : '')
     : issue || !changes.length ? null : [...(pattern ? ['scope: Pattern'] : []), ...changes.map(k => k + ': ' + format(read(k)) + 'mm'),
     'clearance: ' + format(clear) + 'mm'].join('\n    ');
-  const result = useStepResize(props, target, operation, key, exclude);
-  const error = (!removing && issue) || (reviewPmi && (removing || changes.length)
-    ? 'Original annotations could be wrong after this edit. Exclude them for this revision, then reapply the requirements.'
-    : '') || result?.error?.replace(/^firmament-imported-holes:\s*((?:Resize|Suppress)\d+:\s*)?/, '');
+  const result = useStepResize(props, target, operation, key, requirements.exclusion);
+  const error = (!removing && issue) || plainRefusal(result?.error)?.replace(/^(?:Resize|Suppress)\d+:\s*/, '');
   const value = read(active);
   useEffect(() => {
     if (removing || pattern || ![w,l,r,x,y,size,value,clear].every(Number.isFinite)) { onOffset?.(null); return; }
@@ -138,11 +135,7 @@ export function StepPrismPanel(props: AuthoringProps & { target: PrismTarget }) 
         {[5,1,.5,.1,.01].map(s => <option key={s} value={s}>{s} mm</option>)}</select></label>}
       <label>Keep clear (mm)<input inputMode="decimal" value={reserve} onChange={e => setReserve(e.target.value)} /></label>
       </>}
-      {geometryOnly(node) && <p role="note">This revision excludes source annotations. Review the original STEP before manufacturing.</p>}
-      {!geometryOnly(node) && (target.hasPmi || exclude || !!result?.error?.match(/annotations|PMI|geometryOnly/i)) && <label className="imported-geometry-consent">
-        <input type="checkbox" checked={exclude} onChange={e => setExclude(e.target.checked)} />
-        Exclude original STEP annotations from the revised solid. Keep the original file for review.
-      </label>}
+      <SourceRequirements state={requirements} error={result?.error} />
     </div>
     <footer className="authoring-footer">
       <p role={error ? 'alert' : 'status'}>{error || (chooseBore ? 'Choose how to handle the bore to preview removal.' :

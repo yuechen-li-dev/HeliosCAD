@@ -854,19 +854,19 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   function editStepPattern(pattern: import('@aetheris/cad').StepHolePattern) {
     if (step && asset) beginAuthoring({ kind: 'holePattern', target: {
       pattern, entity: pattern.entity, node: step, assetPath: asset.path,
-      hasPmi: !!model?.mesh.annotations?.length, tolerance: asset.importTolerance ?? .001,
+      tolerance: asset.importTolerance ?? .001,
     } });
   }
   function editStepFinish(finish: import('@aetheris/cad').StepFinish | import('@aetheris/cad').StepCircularRim,
     initial?: 'Fillet' | 'Chamfer') {
     if (step && asset) beginAuthoring({ kind: 'finishEdit', target: {
       finish, initial, entity: finish.entity, node: step, assetPath: asset.path,
-      hasPmi: !!model?.mesh.annotations?.length, tolerance: asset.importTolerance ?? .001,
+      tolerance: asset.importTolerance ?? .001,
     } });
   }
   function beginSection(section: import('@aetheris/cad').StepPrism, pattern?: import('@aetheris/cad').StepSectionPattern) {
     if (step && asset) beginAuthoring({ kind: 'prism', target: {
-      section, pattern, entity: section.entity, node: step, assetPath: asset.path, hasPmi: !!model?.mesh.annotations?.length,
+      section, pattern, entity: section.entity, node: step, assetPath: asset.path,
       tolerance: asset.importTolerance ?? .001,
     } });
   }
@@ -1181,6 +1181,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         [s.cap, ...s.walls].some(id => selectedSelection.faceId === 'face:' + id));
       const group = section && asset?.sectionPatterns?.find(p => p.members.includes(section.entity));
       const offset = label !== 'edge' && asset?.offsets?.find(o => selectedSelection.faceId === 'face:' + o.face);
+      const guide = offset ? offset.guide : undefined;
       const holeBlocked = picks.length !== 1 || !!blocked(gate, ['fields', 'idle', 'built', 'outline']);
       if (finish) return <div className="edge-feature-actions" role="group" aria-label="Selected finish">
         <button disabled={holeBlocked} onClick={() => editStepFinish(finish)}>Edit {finish.kind.toLowerCase()}…</button>
@@ -1202,12 +1203,13 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         {section && <button disabled={holeBlocked} onClick={() => beginSection(section)}>
           Edit {section.boss ? 'boss' : section.profile.kind === 'Slot' ? 'slot' : 'pocket'}…
         </button>}
-        {step && asset && offset && !section && !bore && (offset.guide
+        {step && asset && !section && !bore && (guide && offset
           ? <button disabled={holeBlocked} onClick={() => beginAuthoring({ kind: 'offset', target: {
-              guide: offset.guide!, entity: offset.entity, node: step, assetPath: asset.path,
+              guide, entity: offset.entity, node: step, assetPath: asset.path,
               rim: previewRim(model?.mesh.definitions.find(d => d.id === selectedSelection.definitionId), selectedSelection.faceId),
             } })}>Move face…</button>
-          : <small>{offset.reason}</small>)}
+          : selectedSelection.support && importedTarget && <button disabled={holeBlocked} onClick={() => beginAuthoring({ kind: 'faceOffset', target: {
+              entity: Number(importedTarget.entity.slice(1)), node: step, assetPath: asset.path } })}>Move face…</button>)}
         {stepHoles && !bore && selectedSelection.support && <button disabled={!!reason} onClick={() => beginStepHole()}>Drill here…</button>}
         {ring ? <>
           <small>{ring.hole ? 'Hole entry' : 'Outer circle'} · Ø{Number(ring.diameter.toFixed(4))} mm</small>

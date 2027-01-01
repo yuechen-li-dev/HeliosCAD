@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { LanguageEdit, ModelSession, OutlineNode, StepOffsetGuide } from '@aetheris/cad';
 import type { AuthoringProps } from './AuthoringPanel';
-import { importedFinishPrerequisites } from './importedEdgeFinish';
+import { importedFinishPrerequisites, type SourceExclusion } from './importedEdgeFinish';
+import { plainRefusal, SourceRequirements, useSourceRequirements } from './SourceRequirements';
 import { type OffsetControl, rounded, snapSize } from '../viewport/offsetControl';
 import './stepOffset.css';
 
@@ -32,8 +33,10 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
     : '';
   const valid = !issue && Math.abs(distance) > 1e-6;
   const key = valid ? (relative ? 'offset: ' : 'size: ') + rounded(Number(input)) + 'mm\n    clearance: ' + rounded(Number(reserve)) + 'mm' : '';
-  const result = useStepResize(props, target, 'OffsetFace', key || null, false);
+  const requirements = useSourceRequirements(target.node);
+  const result = useStepResize(props, target, 'OffsetFace', key || null, requirements.exclusion);
   const current = Number.isFinite(size) ? size : g.size;
+  const error = plainRefusal(result?.error);
   useEffect(() => {
     const control: OffsetControl = { guide: g, rim, size: current, step, minimum, change, invalid: !!issue };
     onOffset?.(control);
@@ -72,10 +75,11 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
         {g.blind > 0 && <span>Blind holes ({g.blind}) keep their depth from this face.</span>}
         {g.through + g.blind > 0 && <span>Hole centers stay fixed across the face.</span>}
       </div>
+      <SourceRequirements state={requirements} error={result?.error} />
     </div>
     <footer className="authoring-footer">
       {result?.warnings?.map((warning, i) => <p key={i}>{warning}</p>)}
-      <p role={issue || result?.error ? 'alert' : 'status'}>{issue || result?.error ||
+      <p role={issue || error ? 'alert' : 'status'}>{issue || error ||
         (!key ? 'Choose a different size to preview.' : result?.edit ? 'Preview ready · STEP rechecked' : 'Checking the revised solid…')}</p>
       <div className="authoring-actions"><button onClick={() => change(g.size)}>Reset</button>
         <button className="primary" disabled={!result?.edit} onClick={() => result?.edit && props.onApply(result.edit, 'Move face ' + direction)}>Apply</button>
@@ -84,9 +88,49 @@ export function StepOffsetPanel(props: AuthoringProps & { target: OffsetTarget }
   </aside>;
 }
 
+export interface FaceTarget { node: OutlineNode; assetPath: string; entity: number }
+
+/** A flat face that is not an end of the part: a step, a pocket wall, a sloped side. Only its distance is asked for. */
+export function StepFaceOffsetPanel(props: AuthoringProps & { target: FaceTarget }) {
+  const { target } = props;
+  const [input, setInput] = useState('');
+  const [reserve, setReserve] = useState('0.1');
+  const distance = Number(input), clear = Number(reserve);
+  const issue = !input.trim() ? '' : !Number.isFinite(distance) ? 'Enter a distance in millimetres.' : !(clear > 0) ? 'Keep a clearance above zero.' : '';
+  const key = !input.trim() || issue || !distance ? null : 'offset: ' + rounded(distance) + 'mm\n    clearance: ' + rounded(clear) + 'mm';
+  const requirements = useSourceRequirements(target.node);
+  const result = useStepResize(props, target, 'OffsetFace', key, requirements.exclusion);
+  const error = issue || plainRefusal(result?.error);
+  return <aside className="authoring-panel offset-panel" aria-label="Move face">
+    <header><h2>Move face · STEP #{target.entity}</h2><button onClick={props.onCancel}>Cancel</button></header>
+    <div className="authoring-fields">
+      <p className="placement-hint">The face moves along its own normal. Its neighbors extend or trim to meet it, and rounds on it go along.</p>
+      <label>Offset (mm)<input autoFocus inputMode="decimal" value={input} placeholder="Positive adds material" onChange={e => setInput(e.target.value)}
+        onKeyDown={e => {
+          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+          e.preventDefault(); setInput(String(rounded((Number(input) || 0) + (e.key === 'ArrowUp' ? .5 : -.5))));
+        }} /></label>
+      <label>Keep clear (mm)<input inputMode="decimal" value={reserve} onChange={e => setReserve(e.target.value)} /></label>
+      <div className="offset-effects">
+        <strong>What stays</strong>
+        <span>Drilled recesses and flat blind holes keep their depth from this face.</span>
+        <span>Pockets keep their floor in place.</span>
+      </div>
+      <SourceRequirements state={requirements} error={result?.error} />
+    </div>
+    <footer className="authoring-footer">
+      {result?.warnings?.map((warning, i) => <p key={i}>{warning}</p>)}
+      <p role={error ? 'alert' : 'status'}>{error || (!key ? 'Enter a distance to preview.' : result?.edit ? 'Preview ready · STEP rechecked' : 'Checking the revised solid…')}</p>
+      <div className="authoring-actions">
+        <button className="primary" disabled={!result?.edit} onClick={() => result?.edit && props.onApply(result.edit, 'Move face #' + target.entity)}>Apply</button>
+      </div>
+    </footer>
+  </aside>;
+}
+
 export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 'node' | 'assetPath' | 'entity'>,
   operation: 'EditHolePattern' | 'OffsetFace' | 'ResizePocket' | 'ResizeBoss' | 'RemovePocket' | 'RemoveBoss' | 'RemoveFinish' | 'ReplaceFinish<Fillet>' | 'ReplaceFinish<Chamfer>' | 'EdgeFinish<Fillet>' | 'EdgeFinish<Chamfer>',
-  key: string | null, exclude: boolean, selector: 'Edge' | 'Face' = 'Face') {
+  key: string | null, exclude: SourceExclusion, selector: 'Edge' | 'Face' = 'Face') {
   const { pending, documents, sourceName, source, root, runtime, onPreview } = props;
   const { node, assetPath, entity } = target;
   const token = JSON.stringify([operation, selector, entity, key, exclude, pending.revision]);
@@ -97,12 +141,12 @@ export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 
     let model: ModelSession | null = null;
     const timer = setTimeout(async () => {
       try {
-        const pin = await importedFinishPrerequisites(node, { assetPath }, sourceName, documents);
+        const pin = await importedFinishPrerequisites(node, { assetPath }, sourceName, documents, exclude);
         let n = 1;
         const prefix = operation.startsWith('Remove') ? 'Suppress' : operation.startsWith('Replace') ? 'Refinish' : operation.startsWith('EdgeFinish') ? 'BreakRim' : operation === 'EditHolePattern' ? 'Mounts' : 'Resize';
         while (source.includes(prefix + n)) n++;
         const edit = await runtime.edit(source, [
-          ...pin.filter(op => exclude || op.kind === 'setField' && op.field === 'textSha256'),
+          ...pin,
           { kind: 'insertDeclaration', parent: node.parentId, source: `Modify ${node.name} {
   ${operation} ${prefix}${n} {
     on: ${node.name}.${selector}("#${entity}")${key ? '\n    ' + key : ''}
@@ -124,7 +168,8 @@ export function useStepResize(props: AuthoringProps, target: Pick<OffsetTarget, 
       } catch (e) { if (alive) setPreview({ key: token, error: e instanceof Error ? e.message : String(e) }); }
     }, 260);
     return () => { clearTimeout(timer); alive = false; setPreview(undefined); if (model) { onPreview(null); void model.dispose(); } };
-  }, [token, key, operation, selector, exclude, node, assetPath, sourceName, documents, runtime, source, entity, root, pending.revision, onPreview]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- token holds the exclusion by value
+  }, [token, key, operation, selector, node, assetPath, sourceName, documents, runtime, source, entity, root, pending.revision, onPreview]);
 
   return key !== null && preview?.key === token ? preview : undefined;
 }

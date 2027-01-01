@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { kernel } from '../src/test/kernel';
-import { apply, clickWorld, save } from './stepEditHelpers';
+import { apply, clickWorld, leaveOutIfRefused, save } from './stepEditHelpers';
 
 // Export in a separate session. The browser receives only the neutral file.
 async function loadStep(page: Page, folder: string, sourceName: string) {
@@ -62,9 +62,7 @@ test('Bearing mount STEP · resize hub and pocket, keep other pocket and reject 
   await expect(panel).toContainText('through bore');
   await expect(panel.getByLabel('Diameter (mm)')).toHaveValue('44');
   await panel.getByLabel('Diameter (mm)').fill('48');
-  await expect(panel.getByRole('alert')).toContainText('annotations');
-  await expect(panel.getByRole('button', { name:'Apply' })).toBeDisabled();
-  await panel.getByLabel('Exclude original STEP').check();
+  await leaveOutIfRefused(page);
   await panel.getByLabel('Center Y (mm)').fill('2');
   await panel.getByLabel('Height (mm)').focus();
   await page.getByRole('button', { name: 'Iso', exact: true }).click();
@@ -113,10 +111,7 @@ for (const mount of [false, true]) {
     await clickWorld(page, mount ? [-35,0,8] : [10,0,8]);
     await page.getByRole('button', { name: 'Edit pocket…', exact: true }).click();
     await panel.getByRole('button', {name: 'Remove pocket…'}).click();
-    if (mount) {
-      await expect(confirm).toBeDisabled();
-      await panel.getByLabel('Exclude original STEP').check();
-    }
+    if (mount) await leaveOutIfRefused(page);
     await apply(page);
     await expect(pockets).toHaveCount(mount ? 1 : 0);
     if (mount) await expect(pockets).toContainText('X 35');
@@ -129,11 +124,11 @@ for (const mount of [false, true]) {
       await panel.getByRole('button', {name: 'Remove boss…'}).click();
       await expect(confirm).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Drag face to resize' })).toHaveCount(0);
-      if (mount) await panel.getByLabel('Exclude original STEP').check();
-      await expect(confirm).toBeDisabled();
       await panel.getByRole('radio', {name: action === 'Keep' ? /Fill bore/ : /Keep bore/}).check();
+      if (mount) await leaveOutIfRefused(page);
       await expect(confirm).toBeEnabled();
       await panel.getByRole('radio', {name: new RegExp(action + ' bore')}).check();
+      if (mount) await leaveOutIfRefused(page);
       await expect(confirm).toBeEnabled();
       await page.getByRole('button', { name: 'Iso', exact: true }).click();
       await page.screenshot({path:test.info().outputPath(part + '-' + action + '.png')});
@@ -161,21 +156,18 @@ for (const mount of [false, true]) {
     await expect(panel).toContainText('4 connected faces');
     await expect(button('Apply')).toBeDisabled();
     await button('Remove').click();
-    if (mount) {
-      await expect(button('Apply')).toBeDisabled();
-      await panel.getByLabel('Exclude original STEP').check();
-    }
+    if (mount) await leaveOutIfRefused(page);
     await apply(page);
     await expect(rim).toHaveCount(0);
     await save(page, part + '-sharp');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await rim.click();
-    if (mount) await panel.getByLabel('Exclude original STEP').check();
     await button('Fillet').click();
     await panel.getByLabel('Radius (mm)').fill('20');
     await expect(panel.getByRole('alert')).toContainText(/Reduce|clearance/);
     await expect(button('Apply')).toBeDisabled();
     await panel.getByLabel('Radius (mm)').fill('2');
+    if (mount) await leaveOutIfRefused(page);
     await expect(button('Apply')).toBeEnabled();
     await page.getByRole('button', { name: 'Iso', exact: true }).click();
     // Wait for the isometric camera so the capture shows the new round in profile.
@@ -225,11 +217,11 @@ for (const mount of [false, true]) {
     await page.getByRole('button', { name: 'Edges', exact: true }).click();
     await clickWorld(page, mount ? [0,-11,28] : [-16,-3,18]);
     await page.getByRole('button', { name: 'Fillet hole entry', exact: true }).click();
-    if (mount) await panel.getByLabel('Exclude original STEP').check();
     await panel.getByLabel('Radius (mm)').fill('15');
     await expect(panel.getByRole('alert')).toContainText('straight wall');
     await expect(panel.getByRole('button',{name:'Apply'})).toBeDisabled();
     await panel.getByLabel('Radius (mm)').fill('1');
+    if (mount) await leaveOutIfRefused(page);
     await expect(panel.getByRole('button',{name:'Apply'})).toBeEnabled();
     await page.screenshot({path: test.info().outputPath(part + '-entry-preview.png')});
     await apply(page);
@@ -283,8 +275,6 @@ test('D6 · pick one counterbore and revise all four on a neutral mount', async 
   await expect(pitch).toHaveValue('106');
   await expect(panel.getByLabel('Pitch Y (mm)')).toHaveValue('66');
   await pitch.fill('120');
-  await expect(panel.getByRole('alert')).toContainText('annotations');
-  await panel.getByLabel('Exclude original STEP').check();
   await expect(panel.getByRole('alert')).toContainText('Hole 1');
   await expect(confirm).toBeDisabled();
   await pitch.fill('104');
@@ -292,6 +282,7 @@ test('D6 · pick one counterbore and revise all four on a neutral mount', async 
   await panel.getByLabel('Shaft diameter (mm)').fill('7');
   await panel.getByLabel('Counterbore diameter (mm)').fill('12');
   await panel.getByLabel('Counterbore depth (mm)').fill('6');
+  await leaveOutIfRefused(page);
   await expect(confirm).toBeEnabled();
   await page.screenshot({path:test.info().outputPath('mount-pattern.png')});
   await apply(page);
@@ -322,12 +313,12 @@ test('D6 · choose both pockets explicitly and keep the original hole pattern', 
   await expect(page.getByRole('button',{name:'Edit pocket…',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'Edit pattern · 2 pockets…'}).click();
   const panel = page.locator('.offset-panel');
-  await panel.getByLabel('Exclude original STEP').check();
   await expect(panel.getByLabel('Pitch X (mm)')).toHaveValue('70');
   await panel.getByLabel('Pitch X (mm)').fill('56');
   await expect(panel.getByRole('alert')).toContainText('nearby feature');
   await panel.getByLabel('Pitch X (mm)').fill('72');
   await panel.getByLabel('Depth (mm)').fill('7');
+  await leaveOutIfRefused(page);
   await expect(panel.getByRole('button',{name:'Apply'})).toBeEnabled();
   await page.screenshot({path:test.info().outputPath('pocket-pattern.png')});
   await apply(page);
@@ -336,4 +327,28 @@ test('D6 · choose both pockets explicitly and keep the original hole pattern', 
   await page.getByRole('button',{name:/Edit pocket pattern · 2 × 1/}).click();
   await expect(panel.getByLabel('Pitch X (mm)')).toHaveValue('72');
   await expect(panel.getByLabel('Depth (mm)')).toHaveValue('7');
+});
+
+test('Move a face that is not an end of the part, and leave out only what contradicts it', async ({page}) => {
+  await loadStep(page, 'bearing-mount', 'showcase-bearing-mount.firmament');
+  await clickWorld(page, [-55, 20, 14]); // the plate's top, around the hub and both pockets
+  await page.getByRole('button', { name: 'Move face…', exact: true }).click();
+  const panel = page.locator('.offset-panel');
+  await expect(panel).toContainText('rounds on it go along');
+  await panel.getByLabel('Offset (mm)').fill('-40');
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  await panel.getByLabel('Offset (mm)').fill('1.5');
+  const ready = panel.getByRole('button', { name: 'Apply', exact: true }); const release = panel.getByRole('button', { name: /^Leave out .*#\d+/ });
+  for (let i = 0; i < 6; i++) {
+    await expect(async () => expect(await release.isVisible() || await ready.isEnabled()).toBe(true)).toPass({ timeout: 60_000 });
+    if (await ready.isEnabled()) break;
+    await release.click();
+    await expect(release).toHaveCount(0);
+  }
+  await page.getByRole('button', { name: 'Iso', exact: true }).click();
+  await page.screenshot({path:test.info().outputPath('moved-deck.png')});
+  await apply(page);
+  const text = await save(page, 'moved-deck');
+  expect(text).toMatch(/_TOLERANCE|DIMENSIONAL_SIZE|DATUM/);
 });

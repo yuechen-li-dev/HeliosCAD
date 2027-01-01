@@ -2,11 +2,11 @@ import { useState } from 'react';
 import type { StepFinish, StepCircularRim } from '@aetheris/cad';
 import type { AuthoringProps } from './AuthoringPanel';
 import { useStepResize, type OffsetTarget } from './StepOffsetPanel';
-import { geometryOnly } from './importedEdgeFinish';
+import { plainRefusal, SourceRequirements, useSourceRequirements } from './SourceRequirements';
 import { rounded } from '../viewport/offsetControl';
 
 export interface FinishTarget extends Pick<OffsetTarget, 'entity' | 'node' | 'assetPath'> {
-  finish: StepFinish | StepCircularRim; initial?: StepFinish['kind']; tolerance: number; hasPmi: boolean;
+  finish: StepFinish | StepCircularRim; initial?: StepFinish['kind']; tolerance: number;
 }
 
 export function StepFinishPanel(props: AuthoringProps & { target: FinishTarget }) {
@@ -19,7 +19,7 @@ export function StepFinishPanel(props: AuthoringProps & { target: FinishTarget }
   const [kind, setKind] = useState<StepFinish['kind'] | 'Remove'>(initial);
   const [input, setInput] = useState(String(initialSize));
   const [clearance, setClearance] = useState('0.1');
-  const [exclude, setExclude] = useState(() => geometryOnly(node));
+  const requirements = useSourceRequirements(node);
   const size = rounded(Number(input)), gap = rounded(Number(clearance));
   const remove = kind === 'Remove';
   const label = kind === 'Fillet' ? 'Radius' : 'Distance';
@@ -31,14 +31,14 @@ export function StepFinishPanel(props: AuthoringProps & { target: FinishTarget }
   const change = remove || kind !== finish.kind || size !== rounded(finish.size);
   const issue = !remove && (![size,gap].every(Number.isFinite) || Math.min(size,gap) <= target.tolerance)
     ? 'Enter a size and clearance above the STEP tolerance of ' + target.tolerance + ' mm.'
-    : change && target.hasPmi && !exclude ? 'Review and exclude the original annotations before changing the finish.' : '';
+    : '';
   const key = issue || !change ? null : remove ? ''
     : (add ? 'target: CircularRim\n    ' : '') + (kind === 'Fillet' ? 'radius' : 'distance') + ': ' + size + 'mm\n    clearance: ' + gap + 'mm';
   const operation = remove ? 'RemoveFinish' : add
     ? kind === 'Fillet' ? 'EdgeFinish<Fillet>' : 'EdgeFinish<Chamfer>'
     : kind === 'Fillet' ? 'ReplaceFinish<Fillet>' : 'ReplaceFinish<Chamfer>';
-  const result = useStepResize(props, target, operation, key, exclude, ring?.edgeSelector ? 'Edge' : 'Face');
-  const error = issue || result?.error?.replace(/^firmament-imported-finish:\s*((?:Refinish|Suppress|BreakRim)\d+:\s*)?/, '');
+  const result = useStepResize(props, target, operation, key, requirements.exclusion, ring?.edgeSelector ? 'Edge' : 'Face');
+  const error = issue || plainRefusal(result?.error)?.replace(/^(?:Refinish|Suppress|BreakRim)\d+:\s*/, '');
   const action = remove ? 'Remove ' + initial.toLowerCase() : (add ? 'Add ' : 'Change to ') + kind.toLowerCase();
   return <aside className="authoring-panel offset-panel" aria-label="Edit edge finish">
     <header><h2>{add ? 'Add finish' : 'Edit ' + initial.toLowerCase()} · {scope}</h2><button onClick={props.onCancel}>Cancel</button></header>
@@ -61,11 +61,7 @@ export function StepFinishPanel(props: AuthoringProps & { target: FinishTarget }
         <label>Keep clear (mm)<input inputMode="decimal" value={clearance} onChange={e => setClearance(e.target.value)} /></label>
         <p>{kind === 'Fillet' ? 'The round meets both faces tangentially.' : 'The same distance is measured on each face.'}</p>
       </>}
-      {geometryOnly(node) ? <p role="note">This revision excludes source annotations. Keep the original STEP for review.</p>
-        : (target.hasPmi || exclude || !!error?.match(/annotations|PMI|geometryOnly/i)) && <label className="imported-geometry-consent">
-          <input type="checkbox" checked={exclude} onChange={e => setExclude(e.target.checked)} />
-          Exclude original STEP annotations from this revision. Review and reapply the requirements.
-        </label>}
+      <SourceRequirements state={requirements} error={result?.error} />
     </div>
     <footer className="authoring-footer">
       <p role={error ? 'alert' : 'status'}>{error || (!change ? 'Change the size, switch finish or choose Remove to preview.' :

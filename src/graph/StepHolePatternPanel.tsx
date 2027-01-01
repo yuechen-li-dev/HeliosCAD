@@ -2,11 +2,11 @@ import { useState } from 'react';
 import type { StepHolePattern } from '@aetheris/cad';
 import type { AuthoringProps } from './AuthoringPanel';
 import { useStepResize, type OffsetTarget } from './StepOffsetPanel';
-import { geometryOnly } from './importedEdgeFinish';
+import { plainRefusal, SourceRequirements, useSourceRequirements } from './SourceRequirements';
 import { rounded } from '../viewport/offsetControl';
 
 export interface HolePatternTarget extends Pick<OffsetTarget, 'entity' | 'node' | 'assetPath'> {
-  pattern: StepHolePattern; hasPmi: boolean; tolerance: number;
+  pattern: StepHolePattern; tolerance: number;
 }
 
 type Field = { key: string; label: string; value: number; unit: 'mm' | 'deg' | '' };
@@ -15,7 +15,7 @@ export function StepHolePatternPanel(props: AuthoringProps & { target: HolePatte
   const { target } = props;
   const { pattern: p, node } = target;
   const [draft, setDraft] = useState<Record<string,string>>({});
-  const [exclude, setExclude] = useState(() => geometryOnly(node));
+  const requirements = useSourceRequirements(node);
   const [u, v] = ['X','Y','Z'].filter((_, i) => i !== p.axis);
   const circle = p.layout === 'Circle';
   const fields: Field[] = [];
@@ -59,9 +59,8 @@ export function StepHolePatternPanel(props: AuthoringProps & { target: HolePatte
   }
   if (count < (circle ? 4 : 3) || count > 128) issue ||= 'Choose ' + (circle ? 4 : 3) + ' to 128 holes.';
   const changed = changes.some(line => !line.startsWith('clearance:'));
-  if (changed && target.hasPmi && !exclude) issue ||= 'Review and exclude the original annotations to preview this revision.';
-  const result = useStepResize(props, target, 'EditHolePattern', issue || !changed ? null : changes.join('\n    '), exclude);
-  const error = issue || result?.error?.replace(/^firmament-imported-pattern:\s*(?:Mounts\d+:\s*)?/, '');
+  const result = useStepResize(props, target, 'EditHolePattern', issue || !changed ? null : changes.join('\n    '), requirements.exclusion);
+  const error = issue || plainRefusal(result?.error)?.replace(/^Mounts\d+:\s*/, '');
   const render = ({key,label,value,unit}: Field) => <label key={key}>{label}{unit && ' (' + unit + ')'}
     <input inputMode={unit ? 'decimal' : 'numeric'} value={draft[key] ?? value} onFocus={e => e.target.select()}
       onChange={e => setDraft({ ...draft, [key]: e.target.value })} />
@@ -77,11 +76,7 @@ export function StepHolePatternPanel(props: AuthoringProps & { target: HolePatte
       {fields.slice(0, layoutEnd).map(render)}
       <strong>All holes</strong>
       {fields.slice(layoutEnd).map(render)}
-      {geometryOnly(node) ? <p role="note">This revision excludes source annotations.</p> :
-        (target.hasPmi || exclude || /annotations|PMI|geometryOnly/i.test(error ?? '')) && <label className="imported-geometry-consent">
-          <input type="checkbox" checked={exclude} onChange={e => setExclude(e.target.checked)} />
-          Exclude original STEP annotations from this revision. Review and reapply the requirements.
-        </label>}
+      <SourceRequirements state={requirements} error={result?.error} />
     </div>
     <footer className="authoring-footer">
       <p role={error ? 'alert' : 'status'}>{error || (!changed ? 'Change the layout or hole dimensions to preview.' :

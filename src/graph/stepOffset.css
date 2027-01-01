@@ -25,6 +25,8 @@
 .offset-panel .active-dimension { border-left: 3px solid var(--gold); padding-left: 9px; font-weight: 600; }
 .offset-panel .authoring-fields .imported-geometry-consent { grid-template-columns: auto 1fr; align-items: start; line-height: 1.4; }
 .offset-panel .imported-geometry-consent input { width: auto; }
+.offset-panel .authoring-fields .source-requirements { display: grid; gap: 8px; }
+.offset-panel .source-requirements button { text-align: left; white-space: normal; }
 
 .offset-panel .bore-options { border: 1px solid var(--border); margin: 0; padding: 8px; }
 .offset-panel .authoring-fields .bore-options label {

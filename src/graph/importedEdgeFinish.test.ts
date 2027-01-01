@@ -5,11 +5,16 @@ import { importedFinishPrerequisites } from './importedEdgeFinish';
 const body = { id: 'Edit/part', fields: [] };
 const target = { assetPath: '../assets/stock.step' };
 
-it('pins the relative source asset and records annotation consent in the revision operations', async () => {
+it('pins the relative source asset, and leaves annotations out only when asked', async () => {
   const step = 'ISO-10303-21;\r\nDATA;\r\nENDSEC;\r\n';
-  expect(await importedFinishPrerequisites(body, target, 'parts/edit.firmament', { 'assets/stock.step': step })).toEqual([
-    { kind: 'setField', node: body.id, field: 'textSha256', value: JSON.stringify(await stepTextSha256(step)) },
+  const pin = { kind: 'setField', node: body.id, field: 'textSha256', value: JSON.stringify(await stepTextSha256(step)) };
+  expect(await importedFinishPrerequisites(body, target, 'parts/edit.firmament', { 'assets/stock.step': step })).toEqual([pin]);
+  expect(await importedFinishPrerequisites(body, target, 'parts/edit.firmament', { 'assets/stock.step': step }, { all: true, release: [] })).toEqual([
+    pin,
     { kind: 'setField', node: body.id, field: 'geometryOnly', value: 'true' },
+  ]);
+  expect(await importedFinishPrerequisites(body, target, 'parts/edit.firmament', { 'assets/stock.step': step }, { all: false, release: ['#270'] })).toEqual([
+    pin, { kind: 'setField', node: body.id, field: 'releasePmi', value: '["#270"]' },
   ]);
 });
 

@@ -29,3 +29,12 @@ export async function save(page: Page, name: string) {
   expect(text).toMatch(/ORIENTED_EDGE\('',\s*\*,\s*\*,/);
   return text;
 }
+
+/** An edit keeps the source's requirements. If one contradicts it, leave the annotations out to go on testing the shape. */
+export async function leaveOutIfRefused(page: Page) {
+  const panel = page.locator('.authoring-panel');
+  const all = panel.getByLabel('Leave out every annotation');
+  const ready = panel.getByRole('button', { name: 'Apply', exact: true });
+  await expect(async () => expect(await all.isVisible() || await ready.isEnabled()).toBe(true)).toPass({ timeout: 60_000 });
+  if (await all.isVisible() && !await all.isChecked()) await all.check();
+}
