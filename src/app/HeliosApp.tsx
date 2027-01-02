@@ -74,6 +74,7 @@ import { TutorialPanel } from '../learn/TutorialPanel';
 import type { PlacementActions, PlacementGuide } from '../viewport/featurePlacement';
 import { navigate } from '../navigation';
 import { AreaIcon, WorkspaceTitle, type DesignArea } from './Workspaces';
+import { isPlanFile, planFileFor } from '../project/plan';
 import { generatedSetup, presetFor, type Preset } from '../cam/presets';
 import { saveFile } from '../platform/saveFile';
 import { DxfImport } from './DxfImport';
@@ -85,6 +86,7 @@ const LearnCenter = lazy(() => import('../learn/LearnCenter').then(m => ({ defau
 const FeaWorkspace = lazy(() => import('../fea/FeaWorkspace'));
 const CompareView = lazy(() => import('../compare/CompareView'));
 const QualityWorkspace = lazy(() => import('../quality/QualityWorkspace'));
+const ProjectWorkspace = lazy(() => import('../project/ProjectWorkspace'));
 const CamWorkspace = lazy(() => import('../cam/CamWorkspace'));
 const PlateCam = lazy(() => import('../cam/PlateCam'));
 type PlateSession = { revision:number; open:boolean; previous?:import('../cam/plateReview').Baseline;
@@ -150,6 +152,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   const readDxf = useCallback((...args: Parameters<typeof runtime.readDxf>) => runtime.readDxf(...args), [runtime]);
   const draftFea = useCallback((text: string) => runtime.draftFea(text), [runtime]);
   const [quality, setQuality] = useState<ReturnType<typeof snapshot> | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
   const camHelp = useRef<HTMLDialogElement>(null);
   const [showSetup,setShowSetup]=useState(false);
   const [generating, setGenerating] = useState(false);
@@ -208,8 +211,9 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
   // Outside the graph, an operation being authored docks its panel beside the viewport instead of switching views.
   const shellLayout = useShellLayout(editorMode === 'graph' ? 'graph' : 'source', editorMode, !!pendingAuthoring && editorMode !== 'graph');
   const [pendingGraphFields, setPendingGraphFields] = useState(false);
+  const [planEdit, setPlanEdit] = useState(0);
   const draft = useLocalDraft(!!onShowcase && !project, initialWorkspace?.draftId, workspaceTitle,
-    sourceRevision, dirtyFiles.size > 0, snapshot, pendingGraphFields || !!pendingAuthoring);
+    sourceRevision + planEdit, dirtyFiles.size > 0, snapshot, pendingGraphFields || !!pendingAuthoring);
   const graphFieldsPending = useRef(false);
   const onPendingGraphFields = useCallback((pending: boolean) => {
     graphFieldsPending.current = pending; setPendingGraphFields(pending);
@@ -1552,19 +1556,36 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
     unavailable: camAction.unavailable,
     run: () => { setExportOpen(false); setQuality(snapshot()); },
   };
+  // The project file is text beside the design. Changing it never rebuilds the model.
+  const planDocuments = () => ({ ...projectDocuments.current, [sourceName]: source });
+  const planFile = Object.keys(planDocuments()).find(isPlanFile) ?? planFileFor(projectRoot.current ?? sourceName);
+  const writePlan = (text: string) => {
+    if (planFile === sourceName) { editSource(text); return; }
+    projectRoot.current ??= sourceName;
+    projectDocuments.current = { ...planDocuments(), [planFile]: text };
+    setProjectFileNames(sourceFiles(projectDocuments.current)); setSaveState('Unsaved');
+    setDirtyFiles(files => { const next = new Set(files); if (text === savedSources.current[planFile]) next.delete(planFile); else next.add(planFile); return next; });
+    setPlanEdit(edit => edit + 1);
+  };
+  const projectAction: PaletteCommand = {
+    id: 'project', label: 'Project', detail: 'Deliverables, who owes them, revisions sent and the emails behind them',
+    unavailable: documentControlsHint ?? (project ? 'A project plan needs the local workspace. Cloud projects hold one source file.' : null),
+    run: () => { setExportOpen(false); setPlanOpen(true); },
+  };
   // Consume a home-page request only once, after the initial build has settled.
   const launchArea = useEffectEvent((area:DesignArea) => {
-    const command = area === 'CAM' ? camAction : area === 'FEA' ? feaAction : qualityAction;
+    const command = area === 'Project' ? projectAction : area === 'CAM' ? camAction : area === 'FEA' ? feaAction : qualityAction;
     if (!command.unavailable) command.run();
   });
   useEffect(() => {
-    if (pendingArea.current === 'Design' || busy || buildStarted !== null) return;
+    // The plan is readable long before the model is built.
+    if (pendingArea.current === 'Design' || pendingArea.current !== 'Project' && (busy || buildStarted !== null)) return;
     const area = pendingArea.current;
     pendingArea.current = 'Design';
     launchArea(area);
   }, [busy, buildStarted]);
   const paletteCommands: PaletteCommand[] = [
-    camAction, feaAction, qualityAction,
+    projectAction, camAction, feaAction, qualityAction,
     { id: 'learn', label: 'Learn Firmament', detail: 'Tutorials and full language reference · F1', run: () => setLearnPage('helios/learning.md') },
     { id: 'new-sketch', label: 'New IntelliDraft part', detail: 'Draw a profile, trace it and extrude it', run: newIntelliDraft },
     { id: 'edit-sketch', label: 'Edit profile in IntelliDraft', detail: "Edit this part's Profile dimensions and construction", run: () => void openIntelliDraft() },
@@ -1628,7 +1649,7 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         <div className="area-tools" role="group" aria-label="Part workspaces">
           {model?.mesh.bom && <BomButton bill={model.mesh.bom} disabled={!!busy || sourceRevision !== displayRevision}
             locate={id => select(model.mesh.occurrences.find(o => o.id === id)?.semanticEntityId ?? id)} />}
-          {([['CAM',camAction],['FEA',feaAction],['Quality',qualityAction]] as const).map(([area,command])=>
+          {([['Project',projectAction],['CAM',camAction],['FEA',feaAction],['Quality',qualityAction]] as const).map(([area,command])=>
             <button key={area} disabled={!!command.unavailable} title={command.unavailable ?? command.detail}
               onClick={command.run}><AreaIcon area={area}/>{area}</button>)}
         </div>
@@ -1882,6 +1903,10 @@ export function HeliosApp({ project, initialWorkspace, initialArea = 'Design', c
         outline={outlineStudy} standalone={standaloneStudy}
         reference={gate.modelCurrent&&model?<DesignReference model={model} theme={theme}/>:null}
         onClose={()=>standaloneStudy&&onShowcase?onShowcase():setFea(false)}/>
+    </Suspense>}
+    {planOpen && <Suspense fallback={<div role="status" className="app-loading">Opening Project…</div>}>
+      <ProjectWorkspace key={planFile} part={partName} file={planFile} text={planDocuments()[planFile]} documents={planDocuments()} onWrite={writePlan} onClose={() => setPlanOpen(false)}
+        onOpen={name => { setPlanOpen(false); if (name !== sourceName) switchFile(name); setEditorMode('source'); }} />
     </Suspense>}
     {quality && model && <Suspense fallback={<div role="status" className="app-loading">Opening Quality…</div>}>
       <QualityWorkspace capability={study => runtime.capabilityStudy(study)} analyze={study => runtime.crossedGage(study)} model={model} theme={theme} part={partName} project={quality}

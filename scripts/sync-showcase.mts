@@ -12,6 +12,7 @@ const projects: Record<string, { origin: string; documents?: string[] }> = {
   guitar: { origin: 'fixtures/Canonical/AssemblyInterfaces/GuitarX0' },
   house: { origin: 'fixtures/Canonical/Scene/WarmModernHouse' },
   'bearing-mount': { origin: 'fixtures/Canonical/PMI', documents: ['showcase-bearing-mount.firmament'] },
+  'power-header': { origin: 'fixtures/Canonical/PowerHeader' },
   'spur-gear': { origin: 'fixtures/Canonical/Gears', documents: ['spur-basic.firmament'] },
   'turned-shaft': { origin: 'fixtures/Canonical/Revolve', documents: ['stepped-shaft.firmament'] },
   'seated-fastener': {
@@ -22,6 +23,7 @@ const projects: Record<string, { origin: string; documents?: string[] }> = {
   'twisted-sleeve': { origin: 'fixtures/Canonical/SectionChain', documents: ['hollow-loft-twist.firmament'] },
 };
 const local = [
+  { project: 'power-header', document: 'power-header.project.firmament' },
   { project: 'riser-stack', document: 'risers.firmament', adaptedFrom: 'fixtures/Regression/Reuse/preset-stack.firmament' },
   { project: 'planetary', document: 'stage.firmasm' },
   { project: 'planetary', document: 'carrier.firmament' },
@@ -31,6 +33,11 @@ const local = [
   { project: 'rounded-tray', document: 'rounded-tray.firmament', adaptedFrom: 'fixtures/Canonical/Hollow/rounded-tray.firmament' },
   { project: 'machined-block', document: '03-machined-block.firmament', adaptedFrom: 'fixtures/Canonical/Learn/03-machined-block.firmament' },
   { project: 'spacer', document: 'spacer.firmament' },
+];
+/** One Aetheris source shown under another name. */
+const renamed = [
+  { project: 'supported-bridge', document: 'stand.firmasm', origin: 'fixtures/Canonical/AssemblyInterfaces/supported-bridge.firmament' },
+  { project: 'tool-access', document: 'access.firmasm', origin: 'fixtures/Canonical/AssemblyInterfaces/tool-inventory.firmament' },
 ];
 const manifest: { project: string; origin: string; document: string; sha256: string; adaptedFrom?: string }[] = [];
 for (const [project, { origin, documents }] of Object.entries(projects)) {
@@ -43,6 +50,11 @@ for (const [project, { origin, documents }] of Object.entries(projects)) {
     await copyFile(source, join(destination, document));
     manifest.push({ project, origin: `${origin}/${document}`, document, sha256: hashSource(content) });
   }
+}
+for (const { project, document, origin } of renamed) {
+  const content = await readFile(join(aetheris, origin), 'utf8');
+  await writeFile(join(helios, 'fixtures/showcase', project, document), content);
+  manifest.push({ project, origin: `Aetheris/${origin}`, document, sha256: hashSource(content) });
 }
 await writeFile(join(helios, 'fixtures/showcase/bracket/bracket.firmament'), bracketSource);
 manifest.push({ project: 'bracket', origin: 'HeliosCAD/src/sdk/samples.ts#bracketSource', document: 'bracket.firmament', sha256: hashSource(bracketSource) });

@@ -117,6 +117,15 @@
     "description": "Open CAM to verify milling passes and prepare a LinuxCNC package. Inspect tolerances in Label."
   },
   {
+    "id": "power-header",
+    "title": "Power header",
+    "category": "Product design",
+    "kind": "Assembly",
+    "tier": "advanced",
+    "root": "power-header.firmament",
+    "description": "A molded header with its drawings, DFM review and toolmaking project. Open Project to see who owes what."
+  },
+  {
     "id": "atlas",
     "title": "Industrial ATLAS",
     "cardTitle": "ATLAS",

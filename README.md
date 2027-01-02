@@ -112,7 +112,8 @@ Expand the findings to see which edges need review.
 Export **STEP AP242** to carry supported PMI (dimensions, datums, and
 tolerances) with the geometry. Export annotated **GLB** for visible 3D
 callouts. **Save workspace** keeps the imported STEP file and the labels
-together so you can reopen them. [Label guide](docs/public/label.md) ·
+together so you can reopen them. [Project workspace](docs/public/project.md) ·
+[Label guide](docs/public/label.md) ·
 [Supported exports](docs/public/exports.md)
 
 ![A STEP part in Helios with a datum, a diameter tolerance, and the corresponding faces highlighted](docs/images/step-pmi-workspace.png)

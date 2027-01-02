@@ -1,0 +1,65 @@
+// What has to be delivered for the power header, by whom and when. Helios shows it as the Project workspace.
+// The part is real. The customer, the toolmaker, the people and the mail are invented.
+Project PowerHeader {
+  title: "Power header, 2 x 5";
+  number: "PH10";
+  customer: "Northwind";
+  us: "Aetheris";
+  asOf: 2027-02-09;
+  example: true;
+
+  Person Claude { name: "Claude"; company: "Aetheris"; email: "claude@aetheris.example"; role: "Design" }
+  Person Robin { name: "Robin Vale"; company: "Aetheris"; email: "robin.vale@aetheris.example"; role: "Program" }
+  Person Dana { name: "Dana Whit"; company: "Northwind"; email: "dana.whit@northwind.example"; role: "Mechanical lead"; approves: true }
+  Person Priya { name: "Priya Nair"; company: "Northwind"; email: "priya.nair@northwind.example"; role: "Electrical" }
+  Person Sam { name: "Sam Ortiz"; company: "Northwind"; email: "sam.ortiz@northwind.example"; role: "Purchasing" }
+  Person Ming { name: "Ming Zhou"; company: "Brightmold"; email: "ming@brightmold.example"; role: "Toolmaker" }
+
+  Milestone ToolRelease { title: "Tool release"; due: 2027-02-19 }
+  Milestone FirstSamples { title: "First samples"; due: 2027-04-02 }
+  Milestone PpapDate { title: "PPAP"; due: 2027-05-14 }
+
+  // ---- before steel is cut
+  Deliverable Volume {
+    kind: Question; title: "Yearly volume, and why not a catalog part"; status: Waiting; owner: Claude; waitingFor: Dana; since: 2027-01-25; start: 2027-01-25; due: 2027-02-01; milestone: ToolRelease;
+    note: "We assumed 250,000 a year. Below that, a catalog header is probably cheaper.";
+  }
+  Deliverable Drawings {
+    kind: Drawing; title: "Drawing set"; number: "PH10"; status: Waiting; owner: Claude; waitingFor: Dana; since: 2027-02-02; start: 2027-01-12; due: 2027-02-12; firstDue: 2027-02-05; milestone: ToolRelease; revision: "A";
+    files: ["power-header.drawing.firmament", "housing.drawing.firmament", "contact.drawing.firmament"];
+    note: "Please approve rev A, or mark what has to change.";
+    Sent S1 { revision: "P1"; date: 2027-01-18; to: [Dana, Ming]; mail: MailDrawingsP1 }
+    Sent S2 { revision: "A"; date: 2027-02-02; to: [Dana]; mail: MailDrawingsA; stamp: "4d83c96976d4" }
+  }
+  Deliverable DfmReview {
+    kind: DFM; title: "DFM review"; number: "PH10-DFM"; status: Working; owner: Claude; start: 2027-01-20; due: 2027-02-10; firstDue: 2027-01-29; milestone: ToolRelease; revision: "B"; needs: [Drawings];
+    files: ["housing.dfm.firmament"];
+    note: "Rev B takes back the hole pitch tolerance of DFM-04.";
+    Sent S1 { revision: "A"; date: 2027-01-26; to: [Dana, Ming] }
+  }
+  Deliverable BoardLayout {
+    kind: Electrical; title: "Board layout check"; number: "PH10-PCB"; status: Waiting; owner: Claude; waitingFor: Priya; since: 2027-02-01; start: 2027-02-01; due: 2027-02-08; milestone: ToolRelease;
+    files: ["board.firmament"];
+    note: "Please confirm the hole sizes on your Gerber: ten of 1.20, two of 1.05.";
+  }
+  Deliverable Resin { kind: Datasheet; title: "Resin datasheet, PA66 GF30"; status: Done; owner: Robin; start: 2027-01-12; due: 2027-01-22; milestone: ToolRelease }
+  Deliverable ToolQuote {
+    kind: Quote; title: "Tool quote"; status: Waiting; owner: Robin; waitingFor: Ming; since: 2027-02-05; start: 2027-01-28; due: 2027-02-12; milestone: ToolRelease; needs: [Drawings];
+    note: "Four cavities, three-plate tool, ten replaceable core pins.";
+  }
+  Deliverable Warp { kind: Simulation; title: "Fill and warp simulation"; status: Todo; owner: Ming; start: 2027-02-15; due: 2027-02-24; milestone: ToolRelease; needs: [Drawings]; note: "DFM-05: do the long walls bow inward?" }
+  Deliverable ToolOrder { kind: Tooling; title: "Tool order"; status: Todo; owner: Robin; start: 2027-02-15; due: 2027-02-19; milestone: ToolRelease; needs: [Volume, Drawings, DfmReview, ToolQuote] }
+
+  // ---- after that
+  Deliverable ProcessFlow { kind: ProcessFlow; title: "Assembly process flow"; status: Todo; owner: Robin; start: 2027-02-22; due: 2027-03-05; milestone: FirstSamples }
+  Deliverable Samples { kind: Samples; title: "First samples, 30 from each cavity"; status: Todo; owner: Ming; start: 2027-02-22; due: 2027-04-02; milestone: FirstSamples; needs: [ToolOrder] }
+  Deliverable PushOut { kind: TestReport; title: "Pin push-out and cracking report"; status: Todo; owner: Claude; start: 2027-04-05; due: 2027-04-16; milestone: PpapDate; needs: [Samples]; note: "DFM-02: choose the core pin size, 0.78, 0.80 or 0.82." }
+  Deliverable Ppap { kind: PPAP; title: "PPAP file"; status: Todo; owner: Robin; start: 2027-04-19; due: 2027-05-14; milestone: PpapDate; needs: [Samples, PushOut, ProcessFlow] }
+
+  // ---- mail: who, when, and the sentence that matters. The emails themselves stay in the mailbox.
+  Mail MailDrawingsP1 { date: 2027-01-18; from: "claude@aetheris.example"; to: ["dana.whit@northwind.example", "ming@brightmold.example"]; subject: "PH10 drawings, P1 for comments"; messageId: "p1-drawings@aetheris.example"; attachments: ["PH10 rev P1.pdf"]; quote: "These are for comments only. Please do not quote or cut anything from them."; about: [Drawings] }
+  Mail MailVolume { date: 2027-01-25; from: "claude@aetheris.example"; to: ["dana.whit@northwind.example"]; subject: "Two questions before we design a tool"; messageId: "volume@aetheris.example"; quote: "How many a year, and what can a catalog header not do for you?"; about: [Volume] }
+  Mail MailVolumeReply { date: 2027-01-27; from: "dana.whit@northwind.example"; to: ["claude@aetheris.example"]; subject: "RE: Two questions before we design a tool"; messageId: "volume-re1@northwind.example"; answers: ["volume@aetheris.example"]; quote: "Good question, let me check with product and come back to you."; about: [Volume] }
+  Mail MailDrawingsA { date: 2027-02-02; from: "claude@aetheris.example"; to: ["dana.whit@northwind.example"]; subject: "PH10 drawing set rev A for approval"; messageId: "a-drawings@aetheris.example"; attachments: ["power-header-drawings.pdf"]; quote: "Each tolerance now says how it is measured. Please approve, or mark what has to change."; about: [Drawings] }
+  Mail MailSam { date: 2027-02-04; from: "sam.ortiz@northwind.example"; to: ["robin.vale@aetheris.example"]; subject: "New vendor form"; messageId: "vendor-form@northwind.example"; attachments: ["vendor-form.xlsx"]; quote: "We need this before any purchase order can go out." }
+}

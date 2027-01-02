@@ -264,6 +264,60 @@
     "sha256": "80a99a4fa9fb8f5bc3a55e56d6f77b0659ef91086dbc70303a6d26809a5c1086"
   },
   {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/board.firmament",
+    "document": "board.firmament",
+    "sha256": "d35381ca0851a881bc33383742482c5e0581a90ba3021a636febbd6c362e31ce"
+  },
+  {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/contact.drawing.firmament",
+    "document": "contact.drawing.firmament",
+    "sha256": "17c6e18cb13718fc479a2c7b5448b9d773616b2b87418f2e276a49868720c482"
+  },
+  {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/contact.firmament",
+    "document": "contact.firmament",
+    "sha256": "3f2216f653ccf735dae1d0a135c2fdbaf07f849f3367ae8249b974306f02ead3"
+  },
+  {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/housing.dfm.firmament",
+    "document": "housing.dfm.firmament",
+    "sha256": "aab529454e0fa37c92f6f4bf284885d68b309850d8a3d43edc1310318141b0b1"
+  },
+  {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/housing.drawing.firmament",
+    "document": "housing.drawing.firmament",
+    "sha256": "523eca023e508115d189111d4fa099fabe0970d543bdd60e8121b00c8615f9bf"
+  },
+  {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/housing.firmament",
+    "document": "housing.firmament",
+    "sha256": "c3c8e2e02688e4d04a1b08791077653ad1d6d7266c28aba74b26718e8d8b153b"
+  },
+  {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/power-header.drawing.firmament",
+    "document": "power-header.drawing.firmament",
+    "sha256": "8a8e2996e1ccbbe5afc4ccc9643f90f758c678fd95792adda4392c95df15a0ad"
+  },
+  {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/power-header.firmament",
+    "document": "power-header.firmament",
+    "sha256": "9cf64ea67a0fde5d621788f99d594b8f3cd8d4cc7ae42d0b1a7e8449f5e70923"
+  },
+  {
+    "project": "power-header",
+    "origin": "fixtures/Canonical/PowerHeader/size.firmament",
+    "document": "size.firmament",
+    "sha256": "2531294ba73e90ba725ececb67281ffa3ecec85f6b88005d3cea79b3b69fad98"
+  },
+  {
     "project": "spur-gear",
     "origin": "fixtures/Canonical/Gears/spur-basic.firmament",
     "document": "spur-basic.firmament",
@@ -306,12 +360,6 @@
     "sha256": "5e6c3d668817dfacf399664bdf20c29150636416ac50e502472cb6be1c6ecbf8"
   },
   {
-    "project": "bracket",
-    "origin": "HeliosCAD/src/sdk/samples.ts#bracketSource",
-    "document": "bracket.firmament",
-    "sha256": "7e5b1f2de84f347fd1e2944a82a7f40c5dd12d278e23743b0dd787a72cfb3245"
-  },
-  {
     "project": "supported-bridge",
     "origin": "Aetheris/fixtures/Canonical/AssemblyInterfaces/supported-bridge.firmament",
     "document": "stand.firmasm",
@@ -322,6 +370,25 @@
     "origin": "Aetheris/fixtures/Canonical/AssemblyInterfaces/tool-inventory.firmament",
     "document": "access.firmasm",
     "sha256": "4def64418e6073c39e6d25a7e7e1cc90eea6d57265b2929d0ef3a42fea5e3bea"
+  },
+  {
+    "project": "bracket",
+    "origin": "HeliosCAD/src/sdk/samples.ts#bracketSource",
+    "document": "bracket.firmament",
+    "sha256": "7e5b1f2de84f347fd1e2944a82a7f40c5dd12d278e23743b0dd787a72cfb3245"
+  },
+  {
+    "project": "power-header",
+    "origin": "HeliosCAD/fixtures/showcase/power-header/power-header.project.firmament",
+    "document": "power-header.project.firmament",
+    "sha256": "0ad4efe1cb6d7403b522bc1c6be1f3e33cdf66baa810aaf592e574173883b965"
+  },
+  {
+    "project": "riser-stack",
+    "origin": "HeliosCAD/fixtures/showcase/riser-stack/risers.firmament",
+    "document": "risers.firmament",
+    "sha256": "18ce8e90e7e957b968af2a6b52ff746e76f7c9a4e15e578d3bc69dd8c5aaf95f",
+    "adaptedFrom": "fixtures/Regression/Reuse/preset-stack.firmament"
   },
   {
     "project": "planetary",
@@ -374,12 +441,5 @@
     "origin": "HeliosCAD/fixtures/showcase/spacer/spacer.firmament",
     "document": "spacer.firmament",
     "sha256": "db73077a8436bd2fc77ce1529d611472cb4a90efebcbc10bcea1f182f045cf64"
-  },
-  {
-    "project": "riser-stack",
-    "origin": "HeliosCAD/fixtures/showcase/riser-stack/risers.firmament",
-    "document": "risers.firmament",
-    "sha256": "18ce8e90e7e957b968af2a6b52ff746e76f7c9a4e15e578d3bc69dd8c5aaf95f",
-    "adaptedFrom": "fixtures/Regression/Reuse/preset-stack.firmament"
   }
 ]

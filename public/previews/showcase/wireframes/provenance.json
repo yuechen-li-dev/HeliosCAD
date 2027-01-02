@@ -280,5 +280,18 @@
     "background": "#f4f0e6",
     "view": "IsometricZUp",
     "sha256": "3ebc7e9fc519c337b855dde42bbd5aacf2f81da5ccb8857c1d196d5ab56f0df1"
+  },
+  {
+    "id": "power-header",
+    "source": "fixtures/showcase/power-header/power-header.firmament",
+    "kind": "Assembly",
+    "projection": "placed-topology-edges",
+    "hiddenBoundaries": [],
+    "occurrences": 11,
+    "edgeCount": 1101,
+    "state": {},
+    "background": "#f4f0e6",
+    "view": "IsometricZUp",
+    "sha256": "6f1e46ed78cc0880eb6b3f7144fdac5727f6a38b034f44984e505f313d1b688c"
   }
 ]

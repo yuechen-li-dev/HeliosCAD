@@ -5,8 +5,8 @@ import examples from './examples.json';
 import { kernel, kernelRuntime } from '../test/kernel';
 
 /** Heavy examples run on the production AOT runtime and on explicit slow runs.
- * The interpreted SDK can exceed its per-definition display budget on the planetary ring. */
-const slow = new Set(['bolt', 'guitar', 'perforated-cup', 'spur-gear', 'atlas', 'planetary']);
+ * The interpreted SDK can exceed its per-definition display budget on the planetary ring and the power header housing. */
+const slow = new Set(['bolt', 'guitar', 'perforated-cup', 'spur-gear', 'atlas', 'planetary', 'power-header']);
 const runSlow = kernelRuntime === 'aot' || !!process.env.HELIOS_KERNEL_SLOW;
 
 /** Every gallery example compiles with no errors, from the same intact documents the gallery opens. */
