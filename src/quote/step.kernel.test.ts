@@ -55,6 +55,7 @@ it('estimates a refused profile from its mesh and keeps CAM authoritative for th
   };
   const rough=await check(modes[0]);
   expect(rough.evidence?.error).toBeTruthy();
+  expect(rough.evidence?.geometryError).toBeUndefined();
   expect(rough.basis).toBe('Geometry');
   expect(rough.evidence?.shape?.boundsMm).toEqual([80,50,12]);
   expect(rough.range!.low.lotCents).toBeLessThan(rough.range!.high.lotCents);

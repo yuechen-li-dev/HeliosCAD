@@ -14,5 +14,4 @@ A design can carry a project plan: deliverables, owners, dates, revisions, appro
 Not done: sign-in to Microsoft Graph or Gmail, `.msg`, cloud projects, reading pictures. The phrase rules are English and were
 tried only on the invented mailbox in `fixtures/project-mail`.
 
-The example is the Aetheris power header. Its customer, people and mail are invented. On the interpreted development runtime
-its housing exceeds the five second display limit, so its compile test runs with the production runtime.
+The example is the Aetheris power header. Its customer, people and mail are invented.
